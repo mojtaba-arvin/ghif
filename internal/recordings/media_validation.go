@@ -111,7 +111,7 @@ func (s *Service) GetMediaValidation(ctx context.Context, recordingID, userID, d
 		&result.DeclaredDurationMS, &result.VerifiedContentType, &result.ContainerFormat, &result.Codec,
 		&result.SampleRate, &result.Channels, &result.BitsPerSample, &result.VerifiedDurationMS,
 		&result.DataBytes, &result.MetadataBytes, &result.ContentTypeMismatch, &result.DurationMismatch,
-		&result.ErrorCode,&result.ValidatedAt)
+		&result.ErrorCode, &result.ValidatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MediaValidation{}, ErrNotFound
 	}
