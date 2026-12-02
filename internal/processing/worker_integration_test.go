@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"encoding/json"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -228,5 +230,66 @@ func TestWorkerRetryReusesProviderIdempotencyKeyAfterRestart(t *testing.T) {
 	}
 	if state != "processing" {
 		t.Fatalf("recovered dispatch state=%s", state)
+	}
+}
+
+
+func TestWorkerFetchesAndPersistsEveryTranscriptPage(t *testing.T) {
+	ctx, pool := processingTestDB(t)
+	repository, err := NewRepository(pool)
+	if err != nil { t.Fatal(err) }
+	recording := insertProcessingRecording(t, ctx, pool, "accepted")
+	job, err := recording.enqueue(repository, ctx, "speech-v1", 3)
+	if err != nil { t.Fatal(err) }
+	audio := []byte("verified-audio-for-paged-transcript")
+	sum := sha256.Sum256(audio)
+	audioSHA := hex.EncodeToString(sum[:])
+	transcriptID := "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	assetID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	generated := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	all := make([]TranscriptSegment, 101)
+	for i := range all {
+		all[i] = TranscriptSegment{
+			SegmentID: fmt.Sprintf("00000000-0000-4000-8000-%012x", i+1),
+			StartMS: int64(i*1000), EndMS: int64(i*1000+500),
+			Text: fmt.Sprintf("segment-%03d", i), Words: []TranscriptWord{},
+		}
+	}
+	firstNext := 100
+	base := TranscriptResult{
+		SchemaVersion: "1.0.0", TranscriptID: transcriptID, Revision: 1, AssetID: assetID,
+		Language: "fa-IR", Text: "all 101 segments", Provider: "fixture-provider",
+		Model: "fixture-model", AudioSHA256: audioSHA, GeneratedAt: generated,
+		Speakers: []TranscriptSpeaker{}, TotalSegments: len(all), Limit: 100,
+	}
+	first := base
+	first.Offset = 0
+	first.Segments = append([]TranscriptSegment{}, all[:100]...)
+	first.NextOffset = &firstNext
+	second := base
+	second.Offset = 100
+	second.Segments = append([]TranscriptSegment{}, all[100:]...)
+	provider := &fakeProvider{resultPages: map[int]TranscriptResult{0: first, 100: second}}
+	worker, err := NewWorker(repository, provider, fakeMediaSource{data: audio}, WorkerConfig{
+		LeaseDuration: time.Minute, PollInterval: time.Second,
+		Retry: RetryPolicy{BaseDelay: time.Second, MaxDelay: time.Minute},
+	})
+	if err != nil { t.Fatal(err) }
+	if err = worker.RunOnce(ctx); err != nil { t.Fatal(err) }
+	provider.status = Status{SessionID: "9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01", State: "completed"}
+	if _, err = pool.Exec(ctx, "UPDATE processing_jobs SET next_attempt_at=now()-interval '1 second' WHERE id=$1", job.ID); err != nil { t.Fatal(err) }
+	if err = worker.RunOnce(ctx); err != nil { t.Fatal(err) }
+	var state string
+	if err = pool.QueryRow(ctx, "SELECT state FROM processing_jobs WHERE id=$1", job.ID).Scan(&state); err != nil { t.Fatal(err) }
+	if state != "succeeded" || provider.resultCalls != 2 {
+		t.Fatalf("paged result was not fully persisted: state=%s calls=%d", state, provider.resultCalls)
+	}
+	stored, err := repository.GetRecordingResult(ctx, recording.ID, recording.UserID, recording.DeviceID)
+	if err != nil { t.Fatal(err) }
+	var decoded map[string]any
+	if err = json.Unmarshal(stored.Result, &decoded); err != nil { t.Fatal(err) }
+	segments, ok := decoded["segments"].([]any)
+	if !ok || len(segments) != 101 {
+		t.Fatalf("persisted transcript lost pages: segments=%d", len(segments))
 	}
 }
