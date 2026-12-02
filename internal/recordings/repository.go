@@ -796,6 +796,14 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 		return err
 	}
 	defer tx.Rollback(ctx)
+
+	var finalObjectKey, recordingStatus, userID, deviceID string
+	if recordingID != "" {
+		if err = tx.QueryRow(ctx, "SELECT COALESCE(object_key,''),status,user_id::text,device_id::text FROM recordings WHERE id=$1 FOR UPDATE", recordingID).
+			Scan(&finalObjectKey, &recordingStatus, &userID, &deviceID); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.Exec(ctx, "UPDATE recording_cleanup_jobs SET state='succeeded',lease_until=NULL,updated_at=now() WHERE id=$1", jobID); err != nil {
 		return err
 	}
@@ -803,11 +811,6 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 		return err
 	}
 	if recordingID != "" {
-		var finalObjectKey, recordingStatus, userID, deviceID string
-		if err = tx.QueryRow(ctx, "SELECT COALESCE(object_key,''),status,user_id::text,device_id::text FROM recordings WHERE id=$1 FOR UPDATE", recordingID).
-			Scan(&finalObjectKey, &recordingStatus, &userID, &deviceID); err != nil {
-			return err
-		}
 		var pending int
 		if err = tx.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded'", recordingID).Scan(&pending); err != nil {
 			return err
