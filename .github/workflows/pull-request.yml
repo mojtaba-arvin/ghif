@@ -40,10 +40,31 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 scripts/check_pr_commit_messages.py
 
+  go-test:
+    name: Go tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify formatting
+        run: make fmt-check
+      - name: Run unit and race tests
+        run: go test -race ./...
+      - name: Run static analysis
+        run: go vet ./...
+
   policy-gate:
     name: Pull request policy gate
     if: always()
-    needs: [branch-name, commit-message]
+    needs: [branch-name, commit-message, go-test]
     runs-on: ubuntu-latest
     steps:
       - name: Check out exact PR head
@@ -55,4 +76,5 @@ jobs:
         env:
           BRANCH_RESULT: ${{ needs.branch-name.result }}
           COMMIT_RESULT: ${{ needs.commit-message.result }}
-        run: python3 scripts/check_policy_gate.py "$BRANCH_RESULT" "$COMMIT_RESULT"
+          GO_RESULT: ${{ needs.go-test.result }}
+        run: python3 scripts/check_policy_gate.py "$BRANCH_RESULT" "$COMMIT_RESULT" "$GO_RESULT"

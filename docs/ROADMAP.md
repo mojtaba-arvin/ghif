@@ -1,6 +1,6 @@
 # Ghif roadmap (2026-12)
 
-**Status:** project bootstrap only. This roadmap is a delivery plan, not a claim that backend services, APIs, migrations, infrastructure or contract compatibility already exist.
+**Status:** the initial Go HTTP foundation is implemented on a feature branch; PostgreSQL, migrations, object storage and product-domain capabilities are not yet implemented. This roadmap distinguishes merged evidence from planned work.
 
 ## Product goal
 
@@ -11,7 +11,7 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 ## G0 — Repository and architecture foundation
 
 - Confirm the project license before substantive public contributions. Current LICENSE is MIT; a previous plan considered Apache-2.0. No license change is made by this roadmap.
-- Establish Go toolchain/version, module layout, formatting, lint, unit-test and CI policy.
+- [In progress] Establish Go toolchain/version, module layout, formatting, static analysis, unit-test and CI policy. The initial Go module, HTTP entry point, configuration, JSON logging, health/readiness endpoints, graceful shutdown, tests and PR CI job are tracked in #13; they are not complete until that PR merges.
 - Define a modular-monolith architecture and ADRs; avoid premature microservices.
 - Add Docker Compose for local PostgreSQL and MinIO; no paid cloud dependency.
 - Define configuration, secret handling, structured logs, tracing, health/readiness and migrations.

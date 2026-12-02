@@ -1,0 +1,40 @@
+package httpapi
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestHealthAndReadinessEndpoints(t *testing.T) {
+	readiness := NewReadiness()
+	handler := NewHandler(readiness)
+
+	tests := []struct {
+		name       string
+		path       string
+		wantStatus int
+	}{
+		{name: "liveness", path: "/healthz", wantStatus: http.StatusOK},
+		{name: "not ready", path: "/readyz", wantStatus: http.StatusServiceUnavailable},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, test.path, nil))
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d", response.Code, test.wantStatus)
+			}
+			if response.Header().Get("Content-Type") != "application/json" {
+				t.Fatalf("unexpected content type: %q", response.Header().Get("Content-Type"))
+			}
+		})
+	}
+
+	readiness.SetReady(true)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("ready status = %d, want %d", response.Code, http.StatusOK)
+	}
+}

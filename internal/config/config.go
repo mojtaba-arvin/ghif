@@ -1,0 +1,54 @@
+package config
+
+import (
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	HTTPAddr        string
+	ShutdownTimeout time.Duration
+	LogLevel        slog.Level
+}
+
+func Load(getenv func(string) string) (Config, error) {
+	cfg := Config{
+		HTTPAddr:        ":8080",
+		ShutdownTimeout: 10 * time.Second,
+		LogLevel:        slog.LevelInfo,
+	}
+
+	if rawAddr := getenv("GHIF_HTTP_ADDR"); rawAddr != "" {
+		cfg.HTTPAddr = strings.TrimSpace(rawAddr)
+	}
+	if strings.TrimSpace(cfg.HTTPAddr) == "" {
+		return Config{}, fmt.Errorf("GHIF_HTTP_ADDR must not be empty")
+	}
+
+	if raw := strings.TrimSpace(getenv("GHIF_SHUTDOWN_TIMEOUT")); raw != "" {
+		timeout, err := time.ParseDuration(raw)
+		if err != nil || timeout <= 0 {
+			return Config{}, fmt.Errorf("GHIF_SHUTDOWN_TIMEOUT must be a positive duration")
+		}
+		cfg.ShutdownTimeout = timeout
+	}
+
+	if raw := strings.TrimSpace(getenv("GHIF_LOG_LEVEL")); raw != "" {
+		switch strings.ToLower(raw) {
+		case "debug":
+			cfg.LogLevel = slog.LevelDebug
+		case "info":
+			cfg.LogLevel = slog.LevelInfo
+		case "warn", "warning":
+			cfg.LogLevel = slog.LevelWarn
+		case "error":
+			cfg.LogLevel = slog.LevelError
+		default:
+			return Config{}, fmt.Errorf("GHIF_LOG_LEVEL must be debug, info, warn, or error")
+		}
+	}
+
+	return cfg, nil
+}
