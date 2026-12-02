@@ -26,6 +26,7 @@ func NewHTTPHandler(service *Service, authentication *identity.Service) http.Han
 	mux.HandleFunc("DELETE /v1/recordings/uploads/{sessionID}", service.handleCancelSession)
 	mux.HandleFunc("GET /v1/recordings", service.handleListRecordings)
 	mux.HandleFunc("GET /v1/recordings/{recordingID}", service.handleGetRecording)
+	mux.HandleFunc("GET /v1/recording-validations/{recordingID}", service.handleGetMediaValidation)
 	mux.HandleFunc("GET /v1/recording-events/{recordingID}", service.handleListEvents)
 	mux.HandleFunc("DELETE /v1/recordings/{recordingID}", service.handleDeleteRecording)
 	return authentication.RequireAuth(mux)
@@ -220,6 +221,8 @@ func writeRecordingError(w http.ResponseWriter, err error) {
 		status, code = http.StatusConflict, "state_conflict"
 	case errors.Is(err, ErrTooLarge):
 		status, code = http.StatusRequestEntityTooLarge, "too_large"
+	case errors.Is(err, ErrInvalidMedia):
+		status, code = http.StatusUnprocessableEntity, "invalid_media"
 	case errors.Is(err, ErrChecksumMismatch):
 		status, code = http.StatusUnprocessableEntity, "checksum_mismatch"
 	case errors.Is(err, ErrStorageUnavailable):
@@ -244,4 +247,18 @@ func (s *Service) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	writeRecordingJSON(w, http.StatusOK, struct {
 		Events []RecordingEvent `json:"events"`
 	}{Events: events})
+}
+
+func (s *Service) handleGetMediaValidation(w http.ResponseWriter, r *http.Request) {
+	principal, ok := recordingPrincipal(r)
+	if !ok {
+		writeRecordingError(w, identity.ErrUnauthorized)
+		return
+	}
+	validation, err := s.GetMediaValidation(r.Context(), r.PathValue("recordingID"), principal.UserID, principal.DeviceID)
+	if err != nil {
+		writeRecordingError(w, err)
+		return
+	}
+	writeRecordingJSON(w, http.StatusOK, validation)
 }

@@ -62,7 +62,7 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 	var source io.Reader = body
 	if partNumber == 1 {
 		prefix := make([]byte, 16)
-		if _, err = io.ReadFull(body, prefix); err != nil || !matchesAudioHeader(prefix, session.ContentType) {
+		if _, err = io.ReadFull(body, prefix); err != nil || !matchesSupportedMediaHeader(prefix) {
 			_ = s.FailPart(ctx, work, "invalid_audio_header")
 			return PartReceipt{}, ErrInvalidInput
 		}
@@ -90,6 +90,10 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 		return PartReceipt{}, err
 	}
 	return PartReceipt{PartNumber: partNumber, Size: work.ExpectedSize, SHA256: work.ExpectedHash, Status: "stored"}, nil
+}
+
+func matchesSupportedMediaHeader(header []byte) bool {
+	return len(header) >= 12 && string(header[:4]) == "RIFF" && string(header[8:12]) == "WAVE"
 }
 
 func matchesAudioHeader(header []byte, contentType string) bool {
@@ -125,6 +129,14 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 	}
 	head, headErr := s.store.Head(ctx, work.FinalObjectKey)
 	if headErr == nil && head.Size == work.Session.ExpectedSize && storageInfoHasHash(head, work.Session.ExpectedSHA256) {
+		if validationErr := s.validateFinalObject(ctx, work); validationErr != nil {
+			if errors.Is(validationErr, ErrInvalidMedia) {
+				if failErr := s.FailFinalize(ctx, work, "media_validation_rejected"); failErr != nil {
+					return Recording{}, fmt.Errorf("persist rejected media finalization: %w", failErr)
+				}
+			}
+			return Recording{}, validationErr
+		}
 		return s.CompleteFinalize(ctx, work, head)
 	}
 	if headErr != nil && !errors.Is(headErr, objectstore.ErrObjectNotFound) {
@@ -178,6 +190,14 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 		return Recording{}, ErrChecksumMismatch
 	}
 	info = head
+	if validationErr := s.validateFinalObject(ctx, work); validationErr != nil {
+		if errors.Is(validationErr, ErrInvalidMedia) {
+			if failErr := s.FailFinalize(ctx, work, "media_validation_rejected"); failErr != nil {
+				return Recording{}, fmt.Errorf("persist rejected media finalization: %w", failErr)
+			}
+		}
+		return Recording{}, validationErr
+	}
 	return s.CompleteFinalize(ctx, work, info)
 }
 
