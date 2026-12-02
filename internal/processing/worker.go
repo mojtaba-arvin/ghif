@@ -91,6 +91,34 @@ func(w *Worker)dispatch(ctx context.Context,job Job)error{
 		_,markErr:=w.repository.MarkFailure(ctx,job.ID,job.LeaseToken,"provider_session_integrity_mismatch",false,0)
 		return markErr
 	}
+	switch session.State {
+	case "completed":
+		return w.repository.MarkSucceeded(ctx,job.ID,job.LeaseToken)
+	case "queued","processing":
+		status,statusErr:=w.provider.Status(ctx,session.ID)
+		if statusErr!=nil{return w.fail(ctx,job,statusErr)}
+		if status.State=="completed"{return w.repository.MarkSucceeded(ctx,job.ID,job.LeaseToken)}
+		if status.Job==nil{return w.fail(ctx,job,ErrInvalidProviderResponse)}
+		return w.repository.MarkProcessing(ctx,job.ID,job.LeaseToken,session.ID,status.Job.ID,w.config.PollInterval)
+	case "failed":
+		status,statusErr:=w.provider.Status(ctx,session.ID)
+		if statusErr!=nil{return w.fail(ctx,job,statusErr)}
+		retryable:=status.Failure!=nil&&status.Failure.Retryable
+		code:="provider_failed";if status.Failure!=nil{code=status.Failure.Code}
+		_,markErr:=w.repository.MarkFailure(ctx,job.ID,job.LeaseToken,code,retryable,w.retryDelay(job.Attempts,0))
+		return markErr
+	case "cancelled":
+		return w.repository.MarkCancelled(ctx,job.ID,job.LeaseToken)
+	case "expired":
+		_,markErr:=w.repository.MarkFailure(ctx,job.ID,job.LeaseToken,"provider_session_expired",false,0)
+		return markErr
+	case "finalizing":
+		_,markErr:=w.repository.MarkFailure(ctx,job.ID,job.LeaseToken,"provider_finalizing",true,w.config.PollInterval)
+		return markErr
+	case "created","receiving":
+	default:
+		return w.fail(ctx,job,ErrInvalidProviderResponse)
+	}
 	if err=w.repository.SaveProviderSession(ctx,job.ID,job.LeaseToken,session.ID);err!=nil{return err}
 	if err=w.provider.Upload(ctx,session,media.Body,media.Size);err!=nil{return w.fail(ctx,job,err)}
 	accepted,err:=w.provider.Finalize(ctx,session)
