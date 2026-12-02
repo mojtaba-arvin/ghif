@@ -1,17 +1,14 @@
 # Local development
 
-Ghif's local infrastructure is PostgreSQL for metadata and MinIO for object bytes. Neither a cloud account nor a paid service is required. The pinned development image is a community-built MinIO image published through GHCR, not a first-party MinIO distribution; the upstream community server is no longer distributed as a public prebuilt image. Review the image source and AGPL-3.0 terms before mirroring or redistributing it. Production self-hosters may configure any compatible S3 service they are licensed and authorized to operate.
+Ghif uses PostgreSQL for metadata and MinIO for object bytes. Neither a cloud account nor a paid service is required for the local infrastructure. The pinned development image is a community-built MinIO image published through GHCR, not a first-party MinIO distribution; review its source and AGPL-3.0 terms before mirroring or redistributing it. Production self-hosters may configure any compatible S3 service they are licensed and authorized to operate.
 
 ## Start from a clean checkout
+
+Requires Go 1.24+, Docker Compose and a local Docker-compatible runtime.
 
 ```sh
 cp .env.example .env
 docker compose up -d
-```
-
-Wait until both services are healthy, then load the local environment and run the API:
-
-```sh
 set -a
 . ./.env
 set +a
@@ -19,24 +16,78 @@ make migrate-up
 make run
 ```
 
-The API also applies pending migrations at startup when `GHIF_DATABASE_URL` is configured. The explicit migration command is useful for controlled deploys and diagnostics:
+The API also applies pending migrations at startup when `GHIF_DATABASE_URL` is configured. The explicit migration commands are:
+- `make migrate-up`: apply pending migrations in ascending version order.
+- `make migrate-down`: roll back only the latest applied migration. Review data-loss implications before using it.
 
-- `make migrate-up` applies pending migrations in ascending version order.
-- `make migrate-down` rolls back only the latest applied migration. Review data-loss implications before using it.
+The API listens on `GHIF_HTTP_ADDR` (default `:8080`). Verify it:
 
-The API listens on `GHIF_HTTP_ADDR` (default `:8080`). `GET /healthz` reports process liveness. `GET /readyz` checks each configured dependency: PostgreSQL is pinged and the configured MinIO bucket is checked. If neither dependency is configured, readiness reflects process readiness only. A configured dependency that cannot initialize prevents startup; a dependency that later becomes unavailable makes readiness fail.
+```sh
+curl -i http://localhost:8080/healthz
+curl -i http://localhost:8080/readyz
+```
+
+`GET /healthz` reports process liveness. `GET /readyz` checks configured dependencies: PostgreSQL is pinged and the configured MinIO bucket is checked. If neither dependency is configured, readiness reflects process readiness only. A configured dependency that cannot initialize prevents startup; a dependency that later becomes unavailable makes readiness fail.
+
+## Authentication and device binding
+
+Authentication is disabled by default (`GHIF_AUTH_ENABLED=false`). In this mode, the API, PostgreSQL migrations, object storage and health endpoints run, but identity/device and recording routes are not mounted.
+
+To enable authentication, configure:
+- `GHIF_DATABASE_URL`.
+- Independent base64 secrets: `GHIF_AUTH_OTP_PEPPER`, `GHIF_AUTH_REFRESH_PEPPER`, and `GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY` (32-byte Ed25519 seed or 64-byte private key).
+- `GHIF_AUTH_ACCESS_TOKEN_KEY_ID`, `GHIF_AUTH_ISSUER` and `GHIF_AUTH_AUDIENCE`.
+- `GHIF_OTP_PROVIDER=kavenegar`, `GHIF_KAVENEGAR_API_KEY` and `GHIF_KAVENEGAR_TEMPLATE`.
+
+Generate independent local-only secrets with `openssl rand -base64 32`; never reuse one secret for multiple purposes or commit them. Example non-secret values: `GHIF_AUTH_ACCESS_TOKEN_KEY_ID=ed25519-local`, `GHIF_AUTH_ISSUER=ghif-local`, `GHIF_AUTH_AUDIENCE=ghif-api`.
+
+**There is currently no runtime local/fake OTP provider.** The deterministic in-memory fake is test-only. Enabling auth requires an owner-provided Kavenegar credential and template; no credentials are supplied here and no SMS is sent by CI. If you do not want to configure a real OTP provider, leave auth disabled and understand that recording APIs will remain unavailable.
+
+OTP/device API sequence when auth is enabled:
+1. `POST /v1/auth/otp/challenges` requests a challenge.
+2. The configured delivery provider sends the OTP.
+3. `POST /v1/auth/otp/verify` verifies the challenge and should include `client_device_id`, `display_name` and `platform` to bind the new session to a device.
+4. Use the returned bearer access token for `/v1/devices` and recording routes. Refresh via `POST /v1/auth/refresh`; logout via `POST /v1/auth/logout`.
+
+No OTP, refresh token, signing key or provider credential should be written to logs or source control.
+
+## Recording ingestion (Issue #18)
+
+Recording routes are mounted only when authentication is enabled and PostgreSQL plus an S3-compatible store are configured. The recording operations are device-bound and scoped to the authenticated user and active device.
+
+Routes on the Issue #18 implementation:
+- `POST /v1/recordings/uploads`: create an upload session; requires `Idempotency-Key`.
+- `PUT /v1/recordings/uploads/{sessionID}/parts/{partNumber}`: stream a bounded part with exact `Content-Length` and `X-Part-SHA256`.
+- `GET /v1/recordings/uploads/{sessionID}`: inspect session and accepted parts.
+- `POST /v1/recordings/uploads/{sessionID}/finalize`: finalize and verify the full object.
+- `DELETE /v1/recordings/uploads/{sessionID}`: cancel an open session.
+- `GET /v1/recordings` and `GET /v1/recordings/{recordingID}`: list/read owner- and device-scoped metadata.
+- `GET /v1/recordings/{recordingID}/events/history`: read lifecycle audit history.
+- `DELETE /v1/recordings/{recordingID}`: request asynchronous deletion.
+
+Defaults are 512 MiB maximum recording size, 8 MiB parts, 64 parts, at most 3 open sessions per device, at most 2 concurrent part writes per session, 24-hour session lifetime, 90-day retention and a 4-hour declared-duration cap. Configure through `GHIF_RECORDING_MAX_BYTES`, `GHIF_RECORDING_PART_BYTES`, `GHIF_RECORDING_MAX_PARTS`, `GHIF_RECORDING_SESSION_TTL`, `GHIF_RECORDING_RETENTION` and `GHIF_RECORDING_MAX_DURATION`.
+
+The server requires known Content-Length, allowlisted media declarations and matching initial container bytes. It computes part and full-recording SHA-256 while streaming and Head-verifies stored size/hash metadata before committing the uploaded state. `duration_ms` is a client-declared hint capped by configuration; Ghif does not independently parse audio to verify duration. Uploaded means durable, integrity-verified storage plus committed metadata, not processing success.
+
+This API is internal to the Ghif backend implementation. It is not a stable Remote Vault v1 contract, and mobile clients are not required to integrate yet.
 
 ## Integration tests
 
 The integration tests are opt-in outside CI. Provide disposable local services and set:
-
 - `GHIF_TEST_DATABASE_URL`
 - `GHIF_TEST_S3_ENDPOINT`
 - `GHIF_TEST_S3_ACCESS_KEY`
 - `GHIF_TEST_S3_SECRET_KEY`
 - `GHIF_TEST_S3_BUCKET`
 
-Then run `go test -race ./...`. The database test creates and drops an isolated schema. The object-store test writes and deletes a uniquely named fixture object.
+Then run:
+
+```sh
+go test -race ./...
+go vet ./...
+```
+
+Tests use synthetic WAV bytes, disposable PostgreSQL state and unique temporary MinIO buckets. They do not call Kavenegar, paid APIs, cloud storage or VoxPipe.
 
 ## Persistent data and reset warning
 
@@ -45,29 +96,16 @@ Compose uses named volumes `postgres-data` and `minio-data`. `docker compose dow
 ## Troubleshooting
 
 - Check service health with `docker compose ps` and logs with `docker compose logs postgres minio`.
-- If the API cannot connect, confirm the containers are healthy and that the host-side connection URL uses `localhost`, not the Compose service name.
-- If MinIO rejects credentials, ensure `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` match `GHIF_S3_ACCESS_KEY` / `GHIF_S3_SECRET_KEY` in your local `.env`.
+- If the API cannot connect, confirm containers are healthy and host-side connection URLs use `localhost`, not Compose service names.
+- If MinIO rejects credentials, ensure `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` match `GHIF_S3_ACCESS_KEY` / `GHIF_S3_SECRET_KEY` in `.env`.
 - If a migration fails, inspect the first failing SQL statement and `schema_migrations`; do not delete the migration ledger manually.
-- Do not expose the example credentials or bind the local services to public interfaces.
+- Do not expose example credentials or bind local services to public interfaces.
 
+## Explicit gaps
 
-## Identity and OTP
-
-Identity endpoints are disabled by default (`GHIF_AUTH_ENABLED=false`). To enable them, the deployment owner must provide:
-- PostgreSQL connection configuration.
-- Three base64 secrets: OTP verifier pepper, refresh-token pepper and an Ed25519 private-key seed (or 64-byte private key).
-- An access-token key ID, issuer and audience.
-- `GHIF_OTP_PROVIDER=kavenegar`, plus the owner's Kavenegar API key and verification template.
-
-Generate independent local-only secrets with `openssl rand -base64 32`; do not reuse the same value for OTP, refresh tokens and the Ed25519 seed. Example non-secret settings are `GHIF_AUTH_ACCESS_TOKEN_KEY_ID=ed25519-local`, `GHIF_AUTH_ISSUER=ghif-local` and `GHIF_AUTH_AUDIENCE=ghif-api`. Set `GHIF_AUTH_ENABLED=true` only after all required values are supplied through the deployment environment or secret manager.
-
-The optional Kavenegar adapter is never called in CI. The deterministic in-memory fake delivery provider is used by tests only. If auth is disabled, no identity routes are mounted. If auth is enabled, OTP delivery requires the configured owner-provided provider; no plaintext OTP, refresh token or provider key is written to application logs or PostgreSQL.
-
-
-## Recording ingestion (issue #18 implementation branch)
-
-The recording API is mounted only when identity is enabled and PostgreSQL plus an S3-compatible store are configured. Start the local Compose services from `.env.example`, then provide owner-managed identity secrets and local MinIO credentials in your untracked `.env`. Kavenegar credentials are optional only if the owner chooses that delivery provider; CI and tests use no SMS provider or production credentials.
-
-Recording limits are server-owned and configurable with `GHIF_RECORDING_MAX_BYTES`, `GHIF_RECORDING_PART_BYTES`, `GHIF_RECORDING_MAX_PARTS`, `GHIF_RECORDING_SESSION_TTL`, `GHIF_RECORDING_RETENTION` and `GHIF_RECORDING_MAX_DURATION`. Defaults are 512 MiB per recording, 8 MiB per part, 64 parts, 24-hour upload sessions, 90-day retention and a 4-hour declared-duration cap. The server requires known Content-Length, verifies each part and the concatenated SHA-256, and never accepts an object key from the client.
-
-For local integration tests, set `GHIF_TEST_DATABASE_URL`, `GHIF_TEST_S3_ENDPOINT`, `GHIF_TEST_S3_ACCESS_KEY`, `GHIF_TEST_S3_SECRET_KEY` and `GHIF_TEST_S3_BUCKET` to the disposable Compose PostgreSQL/MinIO services. Tests create unique temporary MinIO buckets and synthetic WAV bytes; they do not contact cloud services or send SMS. The recording endpoints remain unavailable when identity or object storage is not configured.
+- No runtime fake/development OTP delivery provider.
+- No playback/download endpoint.
+- No audio duration parser or independently verified duration.
+- No durable processing jobs or VoxPipe adapter yet; see [Processing adapter design](design/PROCESSING_ADAPTER_DESIGN.md).
+- No account deletion or user-controlled retention overrides.
+- No object-store List/multipart support; cleanup inventory is PostgreSQL-backed.
