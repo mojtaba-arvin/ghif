@@ -17,7 +17,7 @@ func TestNormalizePhone(t *testing.T) {
 }
 
 func TestNormalizePhoneRejectsInvalidInput(t *testing.T) {
-	for _, value := range []string{"", "123", "not-a-number", "+999123456789"} {
+	for _, value := range []string{"", "123", "not-a-number", "+999123456789", "+1 202 555 0123 ext 4"} {
 		if _, err := NormalizePhone(value, ""); err == nil {
 			t.Fatalf("expected %q to be rejected", value)
 		}
