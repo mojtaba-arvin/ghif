@@ -103,6 +103,26 @@ These routes are independent of processing and VoxPipe. Byte ranges are not impl
 
 The initial accepted-media set is RIFF/WAVE PCM only. The server parses container/codec metadata and actual duration independently; client MIME and duration remain untrusted hints. Unsupported, malformed, truncated or over-limit assets are rejected and cannot be enqueued for processing. There is no transcoding or speech-model execution.
 
-## Processing (Issue #19 scaffold)
+## Processing worker (Issue #45)
 
-Processing is optional and disabled by default. The current worker/provider scaffold does not start from cmd/ghif, recording finalization does not enqueue a processing job, and no Ghif storage-backed VerifiedMediaSource or production VoxPipe tenant credential mapping is configured. Upload validation and authorized media retrieval work independently of VoxPipe. Do not expect transcripts or processing status endpoints. See docs/design/PROCESSING_WORKER_IMPLEMENTATION.md for the current boundary and limitations.
+Processing remains optional and disabled by default in the API. Recording finalization creates a durable job only after server-side WAV validation and verified storage checks; upload success still does not mean processing has completed.
+
+The separate `ghif-worker` process is available through an opt-in Compose profile. To use it, add the deployment owner's real VoxPipe service-client configuration to the untracked `.env` file:
+
+- `GHIF_VOXPIPE_BASE_URL`
+- `GHIF_VOXPIPE_OIDC_TOKEN_URL`
+- `GHIF_VOXPIPE_OIDC_CLIENT_ID` and `GHIF_VOXPIPE_OIDC_CLIENT_SECRET`
+- `GHIF_VOXPIPE_OIDC_ISSUER`, `GHIF_VOXPIPE_OIDC_AUDIENCE` and `GHIF_VOXPIPE_OIDC_TENANT_ID`
+- Optional `GHIF_VOXPIPE_OIDC_SCOPE` (must remain exactly `ingestion:read ingestion:write`)
+
+The worker fails closed if processing is enabled without PostgreSQL, object storage, an absolute secure token endpoint, the configured tenant mapping or the exact ingestion-only scopes. No Ghif end-user JWT is forwarded. Keep the provider client secret out of Git and logs.
+
+Start only the worker profile:
+
+```sh
+docker compose --profile processing up worker
+```
+
+The profile starts the worker with a local Go 1.24 toolchain container and the repository mounted read-only-by-convention for development; it does not publish a production image. The API and database/object-store services remain independently operable. The worker's liveness and readiness endpoints are available at `http://localhost:8081/healthz` and `http://localhost:8081/readyz`. Readiness requires PostgreSQL, the configured object bucket and the VoxPipe service endpoint to be reachable.
+
+Processing remains disabled in normal `docker compose up`. Do not enable the profile until an operator has supplied and verified real service credentials and the tenant mapping. CI uses fake providers and disposable storage; it does not prove a live VoxPipe deployment or transcription quality. The authenticated result API and transcript persistence remain separate Issue #45 acceptance work. See docs/design/PROCESSING_WORKER_IMPLEMENTATION.md for the worker/provider boundary.
