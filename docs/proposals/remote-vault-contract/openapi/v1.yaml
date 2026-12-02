@@ -1,0 +1,295 @@
+openapi: 3.1.0
+info:
+  title: Remote Vault Contract
+  version: 1.0.0-draft.1
+  description: Draft-only independent user recording and resumable upload contract. Not stable or published.
+servers:
+  - url: https://vault.example.invalid
+security:
+  - bearerAuth: []
+paths:
+  /v1/devices:
+    get:
+      operationId: listDevices
+      responses:
+        "200":
+          description: Devices owned by the authenticated subject
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/Device"}
+    post:
+      operationId: registerDevice
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [client_device_id]
+              properties:
+                client_device_id: {type: string, minLength: 1, maxLength: 128}
+                display_name: {type: string, maxLength: 128}
+                platform: {type: string, enum: [android, ios, web, desktop, other]}
+      responses:
+        "201": {description: Device registered, content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "200": {description: Idempotent replay, content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/devices/{device_id}:
+    delete:
+      operationId: revokeDevice
+      parameters:
+        - {$ref: "#/components/parameters/DeviceId"}
+      responses:
+        "204": {description: Device and its sessions revoked}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /v1/recordings:
+    get:
+      operationId: listRecordings
+      parameters:
+        - {name: cursor, in: query, required: false, schema: {type: string, maxLength: 2048}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: One stable page of owned recordings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, limit]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Recording"}}
+                  next_cursor: {type: [string, "null"]}
+                  limit: {type: integer}
+  /v1/recordings/{recording_id}:
+    get:
+      operationId: getRecording
+      parameters:
+        - {$ref: "#/components/parameters/RecordingId"}
+      responses:
+        "200": {description: Owned recording, content: {application/json: {schema: {$ref: "#/components/schemas/Recording"}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      operationId: deleteRecording
+      parameters:
+        - {$ref: "#/components/parameters/RecordingId"}
+      responses:
+        "202": {description: Durable deletion scheduled, content: {application/json: {schema: {$ref: "#/components/schemas/DeletionStatus"}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /v1/recordings/{recording_id}/uploads:
+    post:
+      operationId: createUpload
+      parameters:
+        - {$ref: "#/components/parameters/RecordingId"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_size_bytes, expected_sha256]
+              properties:
+                expected_size_bytes: {type: integer, minimum: 1}
+                expected_sha256: {type: string, pattern: "^[a-fA-F0-9]{64}$"}
+                content_type_hint: {type: string, maxLength: 128}
+                recorded_at: {type: string, format: date-time}
+                duration_ms: {type: integer, minimum: 1}
+      responses:
+        "201": {description: Upload session created, content: {application/json: {schema: {$ref: "#/components/schemas/UploadSession"}}}}
+        "200": {description: Idempotent replay, content: {application/json: {schema: {$ref: "#/components/schemas/UploadSession"}}}}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/PayloadTooLarge"}
+  /v1/uploads/{upload_id}:
+    get:
+      operationId: getUpload
+      parameters:
+        - {$ref: "#/components/parameters/UploadId"}
+      responses:
+        "200": {description: Upload state and durable part receipts, content: {application/json: {schema: {$ref: "#/components/schemas/UploadSession"}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      operationId: cancelUpload
+      parameters:
+        - {$ref: "#/components/parameters/UploadId"}
+      responses:
+        "202": {description: Cancellation and staged-object cleanup scheduled}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /v1/uploads/{upload_id}/parts/{part_number}:
+    put:
+      operationId: putUploadPart
+      parameters:
+        - {$ref: "#/components/parameters/UploadId"}
+        - name: part_number
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+        - name: Content-Range
+          in: header
+          required: true
+          schema: {type: string, pattern: "^bytes [0-9]+-[0-9]+/[0-9]+$"}
+        - name: Digest
+          in: header
+          required: true
+          schema: {type: string, pattern: "^sha-256=[A-Za-z0-9+/]+={0,2}$"}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "200": {description: Durable part receipt, content: {application/json: {schema: {$ref: "#/components/schemas/PartReceipt"}}}}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/PayloadTooLarge"}
+        "422": {$ref: "#/components/responses/IntegrityMismatch"}
+  /v1/uploads/{upload_id}/complete:
+    post:
+      operationId: completeUpload
+      parameters:
+        - {$ref: "#/components/parameters/UploadId"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200": {description: Completed and verified recording, content: {application/json: {schema: {$ref: "#/components/schemas/Recording"}}}}
+        "202": {description: Finalization in progress, content: {application/json: {schema: {$ref: "#/components/schemas/UploadSession"}}}}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/IntegrityMismatch"}
+  /v1/recording-deletions/{deletion_id}:
+    get:
+      operationId: getDeletionStatus
+      parameters:
+        - name: deletion_id
+          in: path
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        "200": {description: Deletion progress, content: {application/json: {schema: {$ref: "#/components/schemas/DeletionStatus"}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, minLength: 16, maxLength: 128}
+    DeviceId:
+      name: device_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
+    RecordingId:
+      name: recording_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
+    UploadId:
+      name: upload_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
+  schemas:
+    Device:
+      type: object
+      additionalProperties: false
+      required: [device_id, client_device_id, platform, created_at, revoked]
+      properties:
+        device_id: {type: string}
+        client_device_id: {type: string}
+        display_name: {type: string}
+        platform: {type: string}
+        created_at: {type: string, format: date-time}
+        revoked: {type: boolean}
+    Recording:
+      type: object
+      additionalProperties: false
+      required: [recording_id, state, created_at, expected_size_bytes]
+      properties:
+        recording_id: {type: string}
+        state: {type: string, enum: [created, uploading, finalizing, available, deletion_pending, deleted, failed, expired]}
+        created_at: {type: string, format: date-time}
+        recorded_at: {type: [string, "null"], format: date-time}
+        expected_size_bytes: {type: integer}
+        size_bytes: {type: [integer, "null"]}
+        sha256: {type: [string, "null"], pattern: "^[a-f0-9]{64}$"}
+        content_type: {type: [string, "null"]}
+        duration_ms: {type: [integer, "null"]}
+        error_code: {type: [string, "null"]}
+    UploadSession:
+      type: object
+      additionalProperties: false
+      required: [upload_id, recording_id, state, part_size_bytes, part_count, expires_at, received_parts]
+      properties:
+        upload_id: {type: string}
+        recording_id: {type: string}
+        state: {type: string, enum: [open, finalizing, completed, cancelled, expired, failed]}
+        part_size_bytes: {type: integer}
+        part_count: {type: integer}
+        expires_at: {type: string, format: date-time}
+        received_parts: {type: array, items: {$ref: "#/components/schemas/PartReceipt"}}
+        error_code: {type: [string, "null"]}
+    PartReceipt:
+      type: object
+      additionalProperties: false
+      required: [part_number, size_bytes, sha256, received_at]
+      properties:
+        part_number: {type: integer}
+        size_bytes: {type: integer}
+        sha256: {type: string, pattern: "^[a-f0-9]{64}$"}
+        received_at: {type: string, format: date-time}
+    DeletionStatus:
+      type: object
+      additionalProperties: false
+      required: [deletion_id, state, requested_at]
+      properties:
+        deletion_id: {type: string}
+        state: {type: string, enum: [pending, completed, retention_exception, failed]}
+        requested_at: {type: string, format: date-time}
+        completed_at: {type: [string, "null"], format: date-time}
+        retention_exception_code: {type: [string, "null"]}
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, retryable, request_id]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            retryable: {type: boolean}
+            request_id: {type: string}
+  responses:
+    Conflict:
+      description: Idempotency, part or state conflict
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    NotFound:
+      description: Resource not found or not owned by the caller
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    PayloadTooLarge:
+      description: Request or object exceeds server policy
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    IntegrityMismatch:
+      description: Received bytes failed independent integrity verification
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
