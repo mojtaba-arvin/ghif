@@ -176,7 +176,7 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	audio := syntheticWAV()
 	fullHashBytes := sha256.Sum256(audio)
 	fullHash := hex.EncodeToString(fullHashBytes[:])
-	createBody, _ := json.Marshal(CreateRequest{ContentType: "audio/wav", ExpectedSize: int64(len(audio)), ExpectedSHA256: fullHash, DurationMS: 1})
+	createBody, _ := json.Marshal(CreateRequest{ContentType: "audio/mpeg", ExpectedSize: int64(len(audio)), ExpectedSHA256: fullHash, DurationMS: 1})
 	headers := map[string]string{"Idempotency-Key": "recording-upload-key-0001"}
 	created := performRecordingRequest(handler, http.MethodPost, "/v1/recordings/uploads", owner.token, createBody, headers)
 	if created.Code != http.StatusCreated {
@@ -245,7 +245,7 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	}
 	if validation.State != "accepted" || validation.VerifiedContentType != "audio/wav" ||
 		validation.ContainerFormat != "riff-wav" || validation.Codec != "pcm_s16le" ||
-		validation.VerifiedDurationMS != 1 || validation.DurationMismatch || validation.ContentTypeMismatch {
+		validation.VerifiedDurationMS != 1 || validation.DurationMismatch || !validation.ContentTypeMismatch {
 		t.Fatalf("unexpected verified media metadata: %+v", validation)
 	}
 	validationResponse := performRecordingRequest(handler, http.MethodGet,
