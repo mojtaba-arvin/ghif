@@ -150,17 +150,30 @@ func (r *Repository) GetRecordingResult(ctx context.Context, recordingID, userID
 	var resultID *string
 	var rawResult []byte
 	var resultHash *string
+	var allowed bool
+	err = tx.QueryRow(ctx, "SELECT true FROM users WHERE id=$1 AND deletion_state='active' FOR SHARE", userID).Scan(&allowed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RecordingResult{}, ErrRecordingNotFound
+	}
+	if err != nil {
+		return RecordingResult{}, err
+	}
+	err = tx.QueryRow(ctx, "SELECT true FROM devices WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL FOR SHARE", deviceID, userID).Scan(&allowed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RecordingResult{}, ErrRecordingNotFound
+	}
+	if err != nil {
+		return RecordingResult{}, err
+	}
 	err = tx.QueryRow(ctx, `SELECT r.id::text,COALESCE(j.state,'not_enqueued'),
 		COALESCE(j.last_error_code,''),pr.id::text,pr.result_json,pr.result_sha256
 		FROM recordings r
-		JOIN users u ON u.id=r.user_id AND u.deletion_state='active'
-		JOIN devices d ON d.id=r.device_id AND d.revoked_at IS NULL
 		LEFT JOIN processing_jobs j ON j.recording_id=r.id
 		LEFT JOIN processing_results pr ON pr.job_id=j.id
 		WHERE r.id=$1 AND r.user_id=$2 AND r.device_id=$3
 			AND r.status NOT IN ('deletion_pending','deleted')
 		ORDER BY j.created_at DESC NULLS LAST LIMIT 1
-		FOR SHARE OF r,d`, recordingID, userID, deviceID).Scan(
+		FOR SHARE OF r`, recordingID, userID, deviceID).Scan(
 		&response.RecordingID, &jobState, &lastErrorCode, &resultID, &rawResult, &resultHash,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
