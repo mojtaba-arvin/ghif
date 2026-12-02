@@ -1,0 +1,278 @@
+package recordings
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mojtaba-arvin/ghif/internal/database"
+	"github.com/mojtaba-arvin/ghif/internal/identity"
+	"github.com/mojtaba-arvin/ghif/internal/objectstore"
+)
+
+type testPrincipal struct {
+	userID string
+	deviceID string
+	token string
+}
+
+func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore.MinIO, *pgxpool.Pool, testPrincipal, testPrincipal, context.Context) {
+	t.Helper()
+	databaseURL := os.Getenv("GHIF_TEST_DATABASE_URL")
+	endpoint := os.Getenv("GHIF_TEST_S3_ENDPOINT")
+	if databaseURL == "" || endpoint == "" {
+		t.Skip("recording integration services are not configured")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	t.Cleanup(cancel)
+	pool, err := database.Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err = database.MigrateUp(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	store, err := objectstore.NewMinIO(ctx, objectstore.MinIOConfig{
+		Endpoint: endpoint,
+		AccessKey: os.Getenv("GHIF_TEST_S3_ACCESS_KEY"),
+		SecretKey: os.Getenv("GHIF_TEST_S3_SECRET_KEY"),
+		Bucket: os.Getenv("GHIF_TEST_S3_BUCKET"),
+		Region: "us-east-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := Limits{MaxBytes: 128, PartBytes: 16, MaxParts: 8, SessionTTL: time.Hour, Retention: 24 * time.Hour, MaxDuration: time.Hour}
+	service, err := NewService(pool, store, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenManager, err := identity.NewTokenManager(privateKey, "test-key", "ghif-recordings-test", "ghif-recordings-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authService, err := identity.NewService(identity.NewRepository(pool), identity.DisabledDelivery{}, tokenManager,
+		[]byte("recording-test-otp-pepper-32-bytes"), []byte("recording-test-refresh-pepper-32"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := insertRecordingPrincipal(t, ctx, pool, tokenManager)
+	second := insertRecordingPrincipal(t, ctx, pool, tokenManager)
+	return service, NewHTTPHandler(service, authService), store, pool, first, second, ctx
+}
+
+func insertRecordingPrincipal(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tokens *identity.TokenManager) testPrincipal {
+	t.Helper()
+	userID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deviceID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	familyID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact := strings.ReplaceAll(userID, "-", "")
+	phone := "+1999" + compact[:10]
+	if _, err = pool.Exec(ctx, "INSERT INTO users(id,phone_e164) VALUES($1,$2)", userID, phone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "INSERT INTO devices(id,user_id,client_device_id,display_name,platform) VALUES($1,$2,$3,'Test device','other')",
+		deviceID, userID, "test-"+compact[:12]); err != nil {
+		t.Fatal(err)
+	}
+	refreshHash := make([]byte, 32)
+	if _, err = rand.Read(refreshHash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "INSERT INTO sessions(id,user_id,device_id,family_id,refresh_token_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6)",
+		sessionID, userID, deviceID, familyID, refreshHash, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	access, _, err := tokens.Issue(userID, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testPrincipal{userID: userID, deviceID: deviceID, token: access}
+}
+
+func syntheticWAV() []byte {
+	data := make([]byte, 46)
+	copy(data[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(data[4:8], 38)
+	copy(data[8:12], "WAVE")
+	copy(data[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(data[16:20], 16)
+	binary.LittleEndian.PutUint16(data[20:22], 1)
+	binary.LittleEndian.PutUint16(data[22:24], 1)
+	binary.LittleEndian.PutUint32(data[24:28], 8000)
+	binary.LittleEndian.PutUint32(data[28:32], 16000)
+	binary.LittleEndian.PutUint16(data[32:34], 2)
+	binary.LittleEndian.PutUint16(data[34:36], 16)
+	copy(data[36:40], "data")
+	binary.LittleEndian.PutUint32(data[40:44], 2)
+	data[44], data[45] = 0, 0
+	return data
+}
+
+func performRecordingRequest(handler http.Handler, method, path, token string, body []byte, headers map[string]string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, path, bytes.NewReader(body))
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	for key, value := range headers {
+		request.Header.Set(key, value)
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	return response
+}
+
+func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
+	service, handler, store, pool, owner, other, ctx := newRecordingIntegration(t)
+	audio := syntheticWAV()
+	fullHashBytes := sha256.Sum256(audio)
+	fullHash := hex.EncodeToString(fullHashBytes[:])
+	createBody, _ := json.Marshal(CreateRequest{ContentType: "audio/wav", ExpectedSize: int64(len(audio)), ExpectedSHA256: fullHash, DurationMS: 1})
+	headers := map[string]string{"Idempotency-Key": "recording-upload-key-0001"}
+	created := performRecordingRequest(handler, http.MethodPost, "/v1/recordings/uploads", owner.token, createBody, headers)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create session status=%d body=%s", created.Code, created.Body.String())
+	}
+	var session Session
+	if err := json.Unmarshal(created.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	replayed := performRecordingRequest(handler, http.MethodPost, "/v1/recordings/uploads", owner.token, createBody, headers)
+	var replayedSession Session
+	if replayed.Code != http.StatusCreated || json.Unmarshal(replayed.Body.Bytes(), &replayedSession) != nil || replayedSession.ID != session.ID {
+		t.Fatalf("idempotent create did not return original session: status=%d body=%s", replayed.Code, replayed.Body.String())
+	}
+	changedBody, _ := json.Marshal(CreateRequest{ContentType: "audio/wav", ExpectedSize: int64(len(audio)), ExpectedSHA256: strings.Repeat("a", 64), DurationMS: 1})
+	conflict := performRecordingRequest(handler, http.MethodPost, "/v1/recordings/uploads", owner.token, changedBody, headers)
+	if conflict.Code != http.StatusConflict {
+		t.Fatalf("idempotency conflict status=%d body=%s", conflict.Code, conflict.Body.String())
+	}
+	if _, _, err := service.GetSession(ctx, other.userID, other.deviceID, session.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-device session access=%v, want not found", err)
+	}
+
+	for partNumber, start := range []int{0, 16, 32} {
+		end := start + 16
+		if end > len(audio) {
+			end = len(audio)
+		}
+		part := audio[start:end]
+		partSum := sha256.Sum256(part)
+		partHash := hex.EncodeToString(partSum[:])
+		if partNumber == 0 {
+			badHeaders := map[string]string{"X-Part-SHA256": strings.Repeat("0", 64)}
+			bad := performRecordingRequest(handler, http.MethodPut, "/v1/recordings/uploads/"+session.ID+"/parts/1", owner.token, part, badHeaders)
+			if bad.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("bad checksum status=%d body=%s", bad.Code, bad.Body.String())
+			}
+		}
+		partHeaders := map[string]string{"X-Part-SHA256": partHash}
+		uploaded := performRecordingRequest(handler, http.MethodPut, "/v1/recordings/uploads/"+session.ID+"/parts/"+strconv.Itoa(partNumber+1), owner.token, part, partHeaders)
+		if uploaded.Code != http.StatusOK {
+			t.Fatalf("upload part %d status=%d body=%s", partNumber+1, uploaded.Code, uploaded.Body.String())
+		}
+		if partNumber == 0 {
+			duplicate := performRecordingRequest(handler, http.MethodPut, "/v1/recordings/uploads/"+session.ID+"/parts/1", owner.token, part, partHeaders)
+			if duplicate.Code != http.StatusOK {
+				t.Fatalf("duplicate part status=%d body=%s", duplicate.Code, duplicate.Body.String())
+			}
+		}
+	}
+
+	finalized := performRecordingRequest(handler, http.MethodPost, "/v1/recordings/uploads/"+session.ID+"/finalize", owner.token, nil, nil)
+	if finalized.Code != http.StatusOK {
+		t.Fatalf("finalize status=%d body=%s", finalized.Code, finalized.Body.String())
+	}
+	var recording Recording
+	if err := json.Unmarshal(finalized.Body.Bytes(), &recording); err != nil {
+		t.Fatal(err)
+	}
+	if recording.Status != "uploaded" || recording.Size != int64(len(audio)) || recording.SHA256 != fullHash {
+		t.Fatalf("unexpected finalized recording: %+v", recording)
+	}
+	if strings.Contains(finalized.Body.String(), "object_key") {
+		t.Fatal("object storage key leaked in API response")
+	}
+	otherAccess := performRecordingRequest(handler, http.MethodGet, "/v1/recordings/"+recording.ID, other.token, nil, nil)
+	if otherAccess.Code != http.StatusNotFound {
+		t.Fatalf("cross-user recording access status=%d body=%s", otherAccess.Code, otherAccess.Body.String())
+	}
+	var finalObjectKey string
+	if err := pool.QueryRow(ctx, "SELECT object_key FROM recordings WHERE id=$1", recording.ID).Scan(&finalObjectKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Head(ctx, finalObjectKey); err != nil {
+		t.Fatalf("final object missing after finalize: %v", err)
+	}
+	for i := 0; i < 10; i++ {
+		_ = service.ProcessCleanup(ctx)
+	}
+	deleted := performRecordingRequest(handler, http.MethodDelete, "/v1/recordings/"+recording.ID, owner.token, nil, nil)
+	if deleted.Code != http.StatusAccepted {
+		t.Fatalf("delete status=%d body=%s", deleted.Code, deleted.Body.String())
+	}
+	for i := 0; i < 10; i++ {
+		_ = service.ProcessCleanup(ctx)
+	}
+	got, err := service.GetRecording(ctx, recording.ID, owner.userID, owner.deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "deleted" || got.DeletedAt == nil {
+		t.Fatalf("recording not marked deleted: %+v", got)
+	}
+	var metadataCount int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM storage_objects WHERE object_key=$1", finalObjectKey).Scan(&metadataCount); err != nil {
+		t.Fatal(err)
+	}
+	if metadataCount != 0 {
+		t.Fatalf("storage metadata remains after deletion: %d", metadataCount)
+	}
+	if _, err = store.Head(ctx, finalObjectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
+		t.Fatalf("final object still exists after cleanup: %v", err)
+	}
+}
+
+func TestRecordingLimitsAndMediaHeader(t *testing.T) {
+	service, _, _, _, _, _, _ := newRecordingIntegration(t)
+	if err := service.ValidateCreateRequest(CreateRequest{ContentType: "video/mp4", ExpectedSize: 64, ExpectedSHA256: strings.Repeat("a", 64), DurationMS: 1}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("video content type = %v, want invalid input", err)
+	}
+	if !matchesAudioHeader(syntheticWAV()[:16], "audio/wav") {
+		t.Fatal("synthetic WAV header was rejected")
+	}
+	if matchesAudioHeader([]byte("not-an-audio-file"), "audio/wav") {
+		t.Fatal("invalid WAV header was accepted")
+	}
+}
