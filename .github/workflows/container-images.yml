@@ -1,0 +1,63 @@
+name: Container images
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "compose.yaml"
+      - "cmd/**"
+      - "internal/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/container-images.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "compose.yaml"
+      - "cmd/**"
+      - "internal/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/container-images.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build --pull --target api --build-arg VCS_REF="${GITHUB_SHA}" -t ghif-api:test .
+      - name: Build worker image
+        run: docker build --pull --target worker --build-arg VCS_REF="${GITHUB_SHA}" -t ghif-worker:test .
+      - name: Verify non-root runtime and minimal contents
+        run: |
+          test "$(docker image inspect ghif-api:test --format '{{.Config.User}}')" = "65532:65532"
+          test "$(docker image inspect ghif-worker:test --format '{{.Config.User}}')" = "65532:65532"
+          docker run --rm --entrypoint /ghif-healthcheck ghif-api:test http://127.0.0.1:1/healthz >/dev/null 2>&1 && exit 1 || true
+          docker run --rm --entrypoint /bin/sh ghif-api:test -c true >/dev/null 2>&1 && exit 1 || true
+      - name: Validate Compose model
+        run: docker compose config --quiet
+      - name: Start local API, PostgreSQL and MinIO
+        run: docker compose up -d --build api
+      - name: Verify API health and readiness
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8080/healthz >/dev/null && curl --fail --silent http://127.0.0.1:8080/readyz >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+      - name: Verify API runs as non-root
+        run: test "$(docker compose exec -T api id -u)" = "65532"
+      - name: Tear down disposable stack
+        if: always()
+        run: docker compose down -v
