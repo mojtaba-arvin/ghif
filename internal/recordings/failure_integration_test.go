@@ -153,16 +153,29 @@ func TestConcurrentIdempotencyAndDuplicateFinalize(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	finalResults := make([]Recording, 2)
+	finalErrors := make([]error, 2)
+	for i := range finalResults {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			finalResults[index], finalErrors[index] = service.Finalize(ctx, owner.userID, owner.deviceID, sessions[0].ID)
+		}(i)
+	}
+	wait.Wait()
+	for _, err := range finalErrors {
+		if err != nil {
+			t.Fatalf("concurrent finalize retry: %v", err)
+		}
+	}
+	if finalResults[0].ID != finalResults[1].ID ||
+		(finalResults[0].Status != "finalizing" && finalResults[0].Status != "uploaded") ||
+		(finalResults[1].Status != "finalizing" && finalResults[1].Status != "uploaded") {
+		t.Fatalf("concurrent finalize changed resource state: first=%+v second=%+v", finalResults[0], finalResults[1])
+	}
 	first, err := service.Finalize(ctx, owner.userID, owner.deviceID, sessions[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := service.Finalize(ctx, owner.userID, owner.deviceID, sessions[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.ID != second.ID || first.Status != "uploaded" || second.Status != "uploaded" {
-		t.Fatalf("duplicate finalize changed result: first=%+v second=%+v", first, second)
+	if err != nil || first.Status != "uploaded" {
+		t.Fatalf("finalize retry did not converge to uploaded: recording=%+v err=%v", first, err)
 	}
 	var recordingCount, objectCount int
 	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recordings WHERE id=$1", first.ID).Scan(&recordingCount); err != nil {
