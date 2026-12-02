@@ -31,7 +31,7 @@ The adapter does not invent a jobs endpoint, send a tenant ID, forward a Ghif en
 
 - No production credential/tenant mapping is configured. A deployment must provide a VoxPipe service bearer token whose verified principal maps to the correct tenant and has only the required scopes. The worker must not guess tenant IDs or reuse a Ghif user token.
 - No VerifiedMediaSource implementation is wired to Ghif storage yet.
-- No worker process is started by cmd/ghif; no processing jobs are auto-enqueued.
+- No processing worker is started by cmd/ghif and no processing jobs are auto-enqueued. The existing recording cleanup/retention workers remain separate.
 - No transcript/result retrieval or user-facing processing status API is implemented.
 - End-to-end dispatch, provider restart recovery and Compose validation remain pending exact CI and post-#35 integration.
 - Processing remains optional; upload, validation, playback and deletion must work when it is disabled.
