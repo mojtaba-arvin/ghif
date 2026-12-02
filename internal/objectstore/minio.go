@@ -25,6 +25,10 @@ func NewMinIO(ctx context.Context,cfg MinIOConfig)(*MinIO,error){
 	if !exists { if err=client.MakeBucket(ctx,cfg.Bucket,minio.MakeBucketOptions{Region:cfg.Region});err!=nil{return nil,fmt.Errorf("create object bucket: %w",err)} }
 	return &MinIO{client:client,bucket:cfg.Bucket},nil
 }
+func (s *MinIO) Check(ctx context.Context) error {
+	exists,err:=s.client.BucketExists(ctx,s.bucket);if err!=nil{return fmt.Errorf("check object bucket: %w",err)}
+	if !exists{return fmt.Errorf("object bucket is missing")};return nil
+}
 func (s *MinIO) Put(ctx context.Context,key string,body io.Reader,size int64,contentType string,metadata map[string]string)(ObjectInfo,error){
 	if err:=validateKey(key);err!=nil{return ObjectInfo{},err}
 	if size<0{return ObjectInfo{},fmt.Errorf("object size must be known and non-negative")}
