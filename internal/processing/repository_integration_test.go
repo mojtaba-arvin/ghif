@@ -248,6 +248,7 @@ func TestProcessingRepositoryFencesStaleLeaseAndBoundsRetries(t *testing.T) {
 		t.Fatalf("exhausted stale dispatch state=%s outbox=%s", exhaustedState, exhaustedOutbox)
 	}
 
+	var state string
 	retryRecording := insertProcessingRecording(t, ctx, pool, "accepted")
 	retryJob, err := retryRecording.enqueue(repository, ctx, "speech-v1", 2)
 	if err != nil {
