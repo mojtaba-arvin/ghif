@@ -19,12 +19,12 @@ var (
 )
 
 type AccountDeletionStatus struct {
-	State                     string    `json:"state"`
-	RequestedAt               time.Time `json:"requested_at"`
-	LocalRecordingsRemaining  int       `json:"local_recordings_remaining"`
-	PendingStorageCleanup     int       `json:"pending_storage_cleanup"`
-	ProviderErasurePending    int       `json:"provider_erasure_pending"`
-	CompletedAt               *time.Time `json:"completed_at,omitempty"`
+	State                    string     `json:"state"`
+	RequestedAt              time.Time  `json:"requested_at"`
+	LocalRecordingsRemaining int        `json:"local_recordings_remaining"`
+	PendingStorageCleanup    int        `json:"pending_storage_cleanup"`
+	ProviderErasurePending   int        `json:"provider_erasure_pending"`
+	CompletedAt              *time.Time `json:"completed_at,omitempty"`
 }
 
 func (s *Service) RequestAccountDeletion(ctx context.Context, userID, receipt string) (AccountDeletionStatus, error) {
