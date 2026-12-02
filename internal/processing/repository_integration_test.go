@@ -228,12 +228,24 @@ func TestProcessingRepositoryFencesStaleLeaseAndBoundsRetries(t *testing.T) {
 	if err = repository.SaveProviderSession(ctx, staleJob.ID, first.LeaseToken, sessionID); !errors.Is(err, ErrLeaseLost) {
 		t.Fatalf("stale worker update: %v", err)
 	}
-	state, err := repository.MarkFailure(ctx, staleJob.ID, second.LeaseToken, "temporary_error", true, 0)
-	if err != nil {
+	if _, err = pool.Exec(ctx, "UPDATE processing_outbox SET lease_until=now()-interval '1 second' WHERE job_id=$1", staleJob.ID); err != nil {
 		t.Fatal(err)
 	}
-	if state != "terminal_failure" {
-		t.Fatalf("stale recovery exhausted retry budget but state=%s", state)
+	if _, err = pool.Exec(ctx, "UPDATE processing_jobs SET lease_until=now()-interval '1 second' WHERE id=$1", staleJob.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repository.ClaimNext(ctx, time.Minute); !errors.Is(err, ErrNoJob) {
+		t.Fatalf("exhausted stale dispatch lease was reclaimed: %v", err)
+	}
+	var exhaustedState, exhaustedOutbox string
+	if err = pool.QueryRow(ctx, "SELECT state FROM processing_jobs WHERE id=$1", staleJob.ID).Scan(&exhaustedState); err != nil {
+		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, "SELECT state FROM processing_outbox WHERE job_id=$1", staleJob.ID).Scan(&exhaustedOutbox); err != nil {
+		t.Fatal(err)
+	}
+	if exhaustedState != "terminal_failure" || exhaustedOutbox != "completed" {
+		t.Fatalf("exhausted stale dispatch state=%s outbox=%s", exhaustedState, exhaustedOutbox)
 	}
 
 	retryRecording := insertProcessingRecording(t, ctx, pool, "accepted")
