@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import unittest
+
+from scripts.check_commit_message import validate_commit_message
+
+
+class CommitMessageTests(unittest.TestCase):
+    def test_valid_headers(self) -> None:
+        messages = (
+            "feat(ingestion): add resumable upload sessions",
+            "fix(storage): preserve committed object metadata",
+            "docs: clarify the repository policy",
+            "test(identity): cover expired OTP challenges",
+            "ci(workflows): validate every pull request commit",
+            "revert(api): restore previous error response",
+        )
+        for message in messages:
+            with self.subTest(message=message):
+                self.assertIsNone(validate_commit_message(message))
+
+    def test_valid_breaking_change(self) -> None:
+        message = (
+            "feat(api)!: remove the legacy response field\n\n"
+            "BREAKING CHANGE: clients must use the replacement field"
+        )
+        self.assertIsNone(validate_commit_message(message))
+
+    def test_rejects_unknown_type_and_malformed_header(self) -> None:
+        for message in (
+            "update(api): add a feature",
+            "Feat(api): add a feature",
+            "feat(API): add a feature",
+            "feat(api): Add a feature",
+            "feat(api) add a feature",
+            "feat(api): add a feature.",
+            "feat(api): updates",
+            "WIP",
+            "",
+        ):
+            with self.subTest(message=message):
+                self.assertIsNotNone(validate_commit_message(message))
+
+    def test_rejects_long_header(self) -> None:
+        message = "docs: " + ("a" * 95)
+        self.assertIsNotNone(validate_commit_message(message))
+
+    def test_breaking_marker_and_footer_must_match(self) -> None:
+        self.assertIsNotNone(
+            validate_commit_message("feat(api)!: remove a field")
+        )
+        self.assertIsNotNone(
+            validate_commit_message(
+                "feat(api): add a field\n\nBREAKING CHANGE: migration"
+            )
+        )
+        self.assertIsNotNone(
+            validate_commit_message(
+                "feat(api)!: remove a field\n\nBREAKING CHANGE:"
+            )
+        )
+        self.assertIsNotNone(
+            validate_commit_message(
+                "feat(api)!: remove a field\nBREAKING CHANGE: migration"
+            )
+        )
+
+    def test_pr_title_can_be_checked_without_commit_footer(self) -> None:
+        self.assertIsNone(
+            validate_commit_message(
+                "feat(api)!: remove the legacy response field",
+                require_breaking_footer=False,
+            )
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
