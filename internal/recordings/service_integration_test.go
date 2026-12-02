@@ -239,6 +239,25 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	if recording.Status != "uploaded" || recording.Size != int64(len(audio)) || recording.SHA256 != fullHash {
 		t.Fatalf("unexpected finalized recording: %+v", recording)
 	}
+	validation, err := service.GetMediaValidation(ctx, recording.ID, owner.userID, owner.deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if validation.State != "accepted" || validation.VerifiedContentType != "audio/wav" ||
+		validation.ContainerFormat != "riff-wav" || validation.Codec != "pcm_s16le" ||
+		validation.VerifiedDurationMS != 1 || validation.DurationMismatch || validation.ContentTypeMismatch {
+		t.Fatalf("unexpected verified media metadata: %+v", validation)
+	}
+	validationResponse := performRecordingRequest(handler, http.MethodGet,
+		"/v1/recordings/"+recording.ID+"/validation", owner.token, nil, nil)
+	if validationResponse.Code != http.StatusOK {
+		t.Fatalf("validation API status=%d body=%s", validationResponse.Code, validationResponse.Body.String())
+	}
+	otherValidation := performRecordingRequest(handler, http.MethodGet,
+		"/v1/recordings/"+recording.ID+"/validation", other.token, nil, nil)
+	if otherValidation.Code != http.StatusNotFound {
+		t.Fatalf("cross-user validation status=%d body=%s", otherValidation.Code, otherValidation.Body.String())
+	}
 	if strings.Contains(finalized.Body.String(), "object_key") {
 		t.Fatal("object storage key leaked in API response")
 	}
