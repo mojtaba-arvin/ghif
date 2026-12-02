@@ -131,7 +131,9 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 		return Recording{}, ErrStorageUnavailable
 	}
 	if headErr == nil {
-		_ = s.store.Delete(ctx, work.FinalObjectKey)
+		if deleteErr := s.store.Delete(ctx, work.FinalObjectKey); deleteErr != nil && !errors.Is(deleteErr, objectstore.ErrObjectNotFound) {
+			return Recording{}, ErrStorageUnavailable
+		}
 	}
 
 	readers := make([]io.ReadCloser, 0, len(work.Parts))
@@ -164,9 +166,12 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 		return Recording{}, ErrChecksumMismatch
 	}
 	head, err = s.store.Head(ctx, work.FinalObjectKey)
-	if err != nil || head.Size != work.Session.ExpectedSize || !storageInfoHasHash(head, work.Session.ExpectedSHA256) {
-		_ = s.FailFinalize(ctx, work, "recording_head_verification_failed")
+	if err != nil {
 		return Recording{}, ErrStorageUnavailable
+	}
+	if head.Size != work.Session.ExpectedSize || !storageInfoHasHash(head, work.Session.ExpectedSHA256) {
+		_ = s.FailFinalize(ctx, work, "recording_head_verification_failed")
+		return Recording{}, ErrChecksumMismatch
 	}
 	info = head
 	return s.CompleteFinalize(ctx, work, info)
