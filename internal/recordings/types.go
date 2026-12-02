@@ -88,7 +88,7 @@ func NewService(pool *pgxpool.Pool, store objectstore.Store, limits Limits) (*Se
 
 func (s *Service) ValidateCreateRequest(request CreateRequest) error {
 	request.ContentType = normalizeContentType(request.ContentType)
-	if !allowedContentType(request.ContentType) || request.ExpectedSize <= 0 || request.ExpectedSize > s.limits.MaxBytes ||
+	if !allowedContentType(request.ContentType) || request.ExpectedSize < 16 || request.ExpectedSize > s.limits.MaxBytes ||
 		!validSHA256(request.ExpectedSHA256) || request.DurationMS <= 0 ||
 		request.DurationMS > int64(s.limits.MaxDuration/time.Millisecond) {
 		return ErrInvalidInput
