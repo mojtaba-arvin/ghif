@@ -11,26 +11,26 @@ import (
 )
 
 type partWork struct {
-	ID string
-	RecordingID string
-	OperationID string
-	ObjectKey string
-	ExpectedSize int64
-	ExpectedHash string
+	ID            string
+	RecordingID   string
+	OperationID   string
+	ObjectKey     string
+	ExpectedSize  int64
+	ExpectedHash  string
 	AlreadyStored bool
-	ETag string
+	ETag          string
 }
 
 type finalizationWork struct {
-	Session Session
-	OperationID string
-	FinalObjectKey string
-	Parts []partWork
+	Session          Session
+	OperationID      string
+	FinalObjectKey   string
+	Parts            []partWork
 	AlreadyCompleted bool
-	InProgress bool
-	Recording Recording
-	UserID string
-	DeviceID string
+	InProgress       bool
+	Recording        Recording
+	UserID           string
+	DeviceID         string
 }
 
 func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempotencyKey string, request CreateRequest) (Session, error) {
@@ -853,7 +853,6 @@ func (s *Service) RetryCleanup(ctx context.Context, jobID, leaseToken, code stri
 	}
 	return nil
 }
-
 
 func insertRecordingEvent(ctx context.Context, tx pgx.Tx, recordingID, userID, deviceID, eventType, fromStatus, toStatus, actorType string) error {
 	var lockedID string
