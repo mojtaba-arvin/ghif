@@ -26,7 +26,7 @@ func NewHTTPHandler(service *Service, authentication *identity.Service) http.Han
 	mux.HandleFunc("DELETE /v1/recordings/uploads/{sessionID}", service.handleCancelSession)
 	mux.HandleFunc("GET /v1/recordings", service.handleListRecordings)
 	mux.HandleFunc("GET /v1/recordings/{recordingID}", service.handleGetRecording)
-	mux.HandleFunc("GET /v1/recordings/{recordingID}/validation", service.handleGetMediaValidation)
+	mux.HandleFunc("GET /v1/recording-validations/{recordingID}", service.handleGetMediaValidation)
 	mux.HandleFunc("GET /v1/recording-events/{recordingID}", service.handleListEvents)
 	mux.HandleFunc("DELETE /v1/recordings/{recordingID}", service.handleDeleteRecording)
 	return authentication.RequireAuth(mux)
