@@ -46,6 +46,7 @@ func migrateUp(ctx context.Context,pool *pgxpool.Pool,files fs.FS)error{
 }
 
 func migrateDownOne(ctx context.Context,pool *pgxpool.Pool,files fs.FS)error{
+	if _,err:=pool.Exec(ctx,`CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`);err!=nil{return fmt.Errorf("create migration ledger: %w",err)}
 	tx,err:=pool.Begin(ctx);if err!=nil{return fmt.Errorf("begin rollback: %w",err)}
 	if _,err=tx.Exec(ctx,"SELECT pg_advisory_xact_lock($1)",migrationAdvisoryLock);err!=nil{_ = tx.Rollback(ctx);return fmt.Errorf("lock migration runner: %w",err)}
 	var version int64
