@@ -13,8 +13,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strings"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,9 +38,9 @@ func (s *failDeleteOnceStore) Delete(ctx context.Context, key string) error {
 }
 
 type testPrincipal struct {
-	userID string
+	userID   string
 	deviceID string
-	token string
+	token    string
 }
 
 func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore.MinIO, *pgxpool.Pool, testPrincipal, testPrincipal, context.Context) {
@@ -65,11 +65,11 @@ func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore
 		t.Fatal(err)
 	}
 	store, err := objectstore.NewMinIO(ctx, objectstore.MinIOConfig{
-		Endpoint: endpoint,
+		Endpoint:  endpoint,
 		AccessKey: os.Getenv("GHIF_TEST_S3_ACCESS_KEY"),
 		SecretKey: os.Getenv("GHIF_TEST_S3_SECRET_KEY"),
-		Bucket: os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(bucketSuffix, "-", "")[:8],
-		Region: "us-east-1",
+		Bucket:    os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(bucketSuffix, "-", "")[:8],
+		Region:    "us-east-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +340,6 @@ func TestRecordingLimitsAndMediaHeader(t *testing.T) {
 		t.Fatal("invalid WAV header was accepted")
 	}
 }
-
 
 func TestFinalizationRecoversAfterObjectCommit(t *testing.T) {
 	service, _, store, _, owner, _, ctx := newRecordingIntegration(t)
