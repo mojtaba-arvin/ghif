@@ -33,21 +33,21 @@ type Config struct {
 	KavenegarAPIKey       string
 	KavenegarTemplate     string
 
-	RecordingMaxBytes     int64
-	RecordingPartBytes    int64
-	RecordingMaxParts     int
-	RecordingSessionTTL   time.Duration
-	RecordingRetention    time.Duration
+	RecordingMaxBytes    int64
+	RecordingPartBytes   int64
+	RecordingMaxParts    int
+	RecordingSessionTTL  time.Duration
+	RecordingRetention   time.Duration
 	RecordingMaxDuration time.Duration
 }
 
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		HTTPAddr:        ":8080",
-		ShutdownTimeout: 10 * time.Second,
-		LogLevel:        slog.LevelInfo,
-		S3Bucket:        "ghif-audio",
-		S3Region:        "us-east-1",
+		HTTPAddr:             ":8080",
+		ShutdownTimeout:      10 * time.Second,
+		LogLevel:             slog.LevelInfo,
+		S3Bucket:             "ghif-audio",
+		S3Region:             "us-east-1",
 		OTPProvider:          "disabled",
 		RecordingMaxBytes:    512 << 20,
 		RecordingPartBytes:   8 << 20,
