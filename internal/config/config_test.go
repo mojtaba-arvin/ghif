@@ -108,7 +108,6 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	}
 }
 
-
 func TestRecordingLimitsDefaultsAndValidation(t *testing.T) {
 	cfg, err := Load(func(string) string { return "" })
 	if err != nil {
