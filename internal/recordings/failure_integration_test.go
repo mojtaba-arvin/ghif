@@ -1,0 +1,177 @@
+package recordings
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"sync"
+	"testing"
+)
+
+func createSyntheticSession(t *testing.T, service *Service, owner testPrincipal, key string, audio []byte) (Session, string) {
+	t.Helper()
+	sum := sha256.Sum256(audio)
+	fullHash := hex.EncodeToString(sum[:])
+	session, err := service.CreateSession(context.Background(), owner.userID, owner.deviceID, key,
+		CreateRequest{ContentType: "audio/wav", ExpectedSize: int64(len(audio)), ExpectedSHA256: fullHash, DurationMS: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return session, fullHash
+}
+
+func TestStorageUnavailableAndPartialWritesNeverFinalize(t *testing.T) {
+	service, _, _, _, owner, _, ctx := newRecordingIntegration(t)
+	fake := newFakeStore()
+	service.store = fake
+	audio := syntheticWAV()
+	session, _ := createSyntheticSession(t, service, owner, "fake-store-failure-key-01", audio)
+	part := audio[:16]
+	partSum := sha256.Sum256(part)
+	partHash := hex.EncodeToString(partSum[:])
+
+	fake.failPut = true
+	if _, err := service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, 1, bytes.NewReader(part), int64(len(part)), partHash); !errors.Is(err, ErrStorageUnavailable) {
+		t.Fatalf("injected MinIO/storage outage = %v, want storage unavailable", err)
+	}
+	if _, err := service.Finalize(ctx, owner.userID, owner.deviceID, session.ID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("finalize after storage outage = %v, want conflict", err)
+	}
+	fake.failPut = false
+	fake.partialPut = true
+	if _, err := service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, 1, bytes.NewReader(part), int64(len(part)), partHash); !errors.Is(err, ErrStorageUnavailable) {
+		t.Fatalf("injected partial object write = %v, want storage unavailable", err)
+	}
+	fake.partialPut = false
+	if _, err := service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, 1, bytes.NewReader(part), int64(len(part)), partHash); err != nil {
+		t.Fatalf("retry after storage recovery: %v", err)
+	}
+	for partNumber, start := range []int{16, 32} {
+		end := start + 16
+		if end > len(audio) {
+			end = len(audio)
+		}
+		part = audio[start:end]
+		partSum = sha256.Sum256(part)
+		if _, err := service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, partNumber+2, bytes.NewReader(part), int64(len(part)), hex.EncodeToString(partSum[:])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recording, err := service.Finalize(ctx, owner.userID, owner.deviceID, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recording.Status != "uploaded" {
+		t.Fatalf("recording status=%s after recovery, want uploaded", recording.Status)
+	}
+}
+
+func TestTruncatedPartCannotBeFinalized(t *testing.T) {
+	service, _, _, _, owner, _, ctx := newRecordingIntegration(t)
+	service.store = newFakeStore()
+	audio := syntheticWAV()
+	session, _ := createSyntheticSession(t, service, owner, "truncated-upload-key-0001", audio)
+	part := audio[:8]
+	sum := sha256.Sum256(audio[:16])
+	if _, err := service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, 1, bytes.NewReader(part), 16, hex.EncodeToString(sum[:])); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("truncated first part = %v, want invalid input", err)
+	}
+	if _, err := service.Finalize(ctx, owner.userID, owner.deviceID, session.ID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("finalize truncated upload = %v, want conflict", err)
+	}
+	got, err := service.GetRecording(ctx, session.RecordingID, owner.userID, owner.deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status == "uploaded" {
+		t.Fatal("truncated upload was marked uploaded")
+	}
+}
+
+func TestConcurrentIdempotencyAndDuplicateFinalize(t *testing.T) {
+	service, _, _, pool, owner, _, ctx := newRecordingIntegration(t)
+	service.store = newFakeStore()
+	audio := syntheticWAV()
+	sum := sha256.Sum256(audio)
+	request := CreateRequest{ContentType: "audio/wav", ExpectedSize: int64(len(audio)), ExpectedSHA256: hex.EncodeToString(sum[:]), DurationMS: 1}
+	const key = "concurrent-idempotency-key-01"
+	var wait sync.WaitGroup
+	sessions := make([]Session, 2)
+	errs := make([]error, 2)
+	for i := range sessions {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			sessions[index], errs[index] = service.CreateSession(ctx, owner.userID, owner.deviceID, key, request)
+		}(i)
+	}
+	wait.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent idempotent create: %v", err)
+		}
+	}
+	if sessions[0].ID != sessions[1].ID {
+		t.Fatalf("concurrent idempotency created two sessions: %s != %s", sessions[0].ID, sessions[1].ID)
+	}
+
+	part := audio[:16]
+	partSum := sha256.Sum256(part)
+	partHash := hex.EncodeToString(partSum[:])
+	partErrors := make([]error, 2)
+	for i := range partErrors {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			_, partErrors[index] = service.UploadPart(ctx, owner.userID, owner.deviceID, sessions[0].ID, 1,
+				bytes.NewReader(part), int64(len(part)), partHash)
+		}(i)
+	}
+	wait.Wait()
+	successes := 0
+	for _, err := range partErrors {
+		if err == nil {
+			successes++
+		} else if !errors.Is(err, ErrConflict) {
+			t.Fatalf("concurrent duplicate part: %v", err)
+		}
+	}
+	if successes == 0 {
+		t.Fatal("both concurrent part uploads failed")
+	}
+	for partNumber, start := range []int{16, 32} {
+		end := start + 16
+		if end > len(audio) {
+			end = len(audio)
+		}
+		chunk := audio[start:end]
+		chunkSum := sha256.Sum256(chunk)
+		if _, err := service.UploadPart(ctx, owner.userID, owner.deviceID, sessions[0].ID, partNumber+2,
+			bytes.NewReader(chunk), int64(len(chunk)), hex.EncodeToString(chunkSum[:])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := service.Finalize(ctx, owner.userID, owner.deviceID, sessions[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.Finalize(ctx, owner.userID, owner.deviceID, sessions[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID != second.ID || first.Status != "uploaded" || second.Status != "uploaded" {
+		t.Fatalf("duplicate finalize changed result: first=%+v second=%+v", first, second)
+	}
+	var recordingCount, objectCount int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recordings WHERE id=$1", first.ID).Scan(&recordingCount); err != nil {
+		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM storage_objects WHERE object_key=(SELECT object_key FROM recordings WHERE id=$1)", first.ID).Scan(&objectCount); err != nil {
+		t.Fatal(err)
+	}
+	if recordingCount != 1 || objectCount != 1 {
+		t.Fatalf("duplicate finalize metadata counts: recordings=%d storage_objects=%d", recordingCount, objectCount)
+	}
+}
