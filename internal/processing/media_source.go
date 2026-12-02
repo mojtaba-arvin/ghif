@@ -2,10 +2,10 @@ package processing
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"hash"
-	"crypto/sha256"
 	"io"
 	"strings"
 
