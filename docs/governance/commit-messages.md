@@ -80,9 +80,56 @@ The workflow runs on PR open, synchronize, reopen, and edit events, so title edi
 
 ## Enforcement boundary and merge strategy
 
-Ghif currently allows squash merging. Therefore PR titles are validated as the squash commit subject. PR CI validates only after a PR exists; it does not prevent arbitrary ref creation. A local hook is advisory. Merge enforcement exists only if GitHub requires the aggregate `Pull request policy gate` check on `main`.
+Ghif uses squash merging, so PR titles are validated as the resulting commit subject. PR CI validates after a PR exists; it does not prevent arbitrary ref creation. A local hook is advisory.
 
-The available integration could not read branch protection (GitHub returned 403), so whether this aggregate check is required is **UNVERIFIED**. The repository currently has no visible rulesets. Do not describe the policy as required-at-merge enforcement until the required-check setting is independently verified.
+### Verified `main` ruleset state (2026-12-02)
+
+The repository has an active ruleset named `protected main` (ID `28536595`) targeting `refs/heads/main`. It currently enforces only:
+
+- `deletion`
+- `non_fast_forward`
+
+Its bypass actor list is empty and the connected user cannot bypass it. It does **not** currently contain a `required_status_checks` rule. The branch-protection endpoint returned 403, but the repository ruleset endpoint was readable. Therefore, the branch-name and commit-message CI checks are passing checks, but they are **not yet required at merge**.
+
+Issue [#11](https://github.com/mojtaba-arvin/ghif/issues/11) tracks the remaining ruleset change. The exact check-run context is `Pull request policy gate`, produced by GitHub Actions integration ID `15368`. After the ruleset is updated, verify it with `gh api repos/mojtaba-arvin/ghif/rulesets/28536595`.
+
+To preserve the existing protections and require the aggregate check, an administrator with repository Administration: write permission can run:
+
+```sh
+gh api --method PUT repos/mojtaba-arvin/ghif/rulesets/28536595 --input - <<'JSON'
+{
+  "name": "protected main",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/heads/main"],
+      "exclude": []
+    }
+  },
+  "bypass_actors": [],
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          {
+            "context": "Pull request policy gate",
+            "integration_id": 15368
+          }
+        ],
+        "strict_required_status_checks_policy": true
+      }
+    }
+  ]
+}
+JSON
+```
+
+This keeps the no-delete/no-force-push rules and adds strict validation from the GitHub Actions app without introducing bypass actors. Do not claim required-at-merge enforcement until the updated ruleset is read back and a fresh PR confirms it.
 
 There are no bot, merge-commit, or release-automation exceptions at this time. Keep any future exception narrow, explicit, tested, and documented.
 
