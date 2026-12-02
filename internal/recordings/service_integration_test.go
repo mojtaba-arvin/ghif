@@ -417,8 +417,17 @@ func TestExpiredUploadSessionSchedulesPartCleanup(t *testing.T) {
 	if recording.Status != "expired" {
 		t.Fatalf("recording status=%s, want expired", recording.Status)
 	}
-	if err = service.ProcessCleanup(ctx); err != nil {
-		t.Fatal(err)
+	for attempt := 0; attempt < 100; attempt++ {
+		err = service.ProcessCleanup(ctx)
+		if err == ErrNotFound {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if attempt == 99 {
+			t.Fatal("expired upload cleanup queue did not drain")
+		}
 	}
 	var pending int
 	if err = service.pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded'", session.RecordingID).Scan(&pending); err != nil {
