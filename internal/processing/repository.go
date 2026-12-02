@@ -1,0 +1,199 @@
+package processing
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var (
+	ErrNotEligible = errors.New("recording is not eligible for processing")
+	ErrLeaseLost   = errors.New("processing lease lost")
+)
+
+type Job struct {
+	ID                string
+	RecordingID       string
+	WorkflowVersion   string
+	Provider          string
+	State             string
+	Attempts          int
+	MaxAttempts       int
+	IdempotencyKey    string
+	ProviderSessionID string
+	ProviderJobID     string
+	LastErrorCode     string
+	LeaseToken        string
+}
+
+type Repository struct {
+	pool *pgxpool.Pool
+}
+
+func NewRepository(pool *pgxpool.Pool) (*Repository,error) {
+	if pool==nil{return nil,errors.New("processing database pool is required")}
+	return &Repository{pool:pool},nil
+}
+
+// Enqueue is intentionally separate from recording finalization. Callers must
+// invoke it only after the #35 accepted validation contract is committed.
+func(r *Repository)Enqueue(ctx context.Context,recordingID,workflowVersion string,maxAttempts int)(Job,error){
+	if !validUUID(recordingID)||len(workflowVersion)<1||len(workflowVersion)>64||maxAttempts<1||maxAttempts>20{return Job{},ErrNotEligible}
+	tx,err:=r.pool.Begin(ctx);if err!=nil{return Job{},err};defer tx.Rollback(ctx)
+	var eligible bool
+	err=tx.QueryRow(ctx,`SELECT true FROM recordings rec JOIN recording_media_validations v ON v.recording_id=rec.id
+		WHERE rec.id=$1 AND rec.status='uploaded' AND rec.deleted_at IS NULL AND v.state='accepted'
+		FOR SHARE OF rec`,recordingID).Scan(&eligible)
+	if errors.Is(err,pgx.ErrNoRows){return Job{},ErrNotEligible};if err!=nil{return Job{},err}
+	jobID,err:=newUUID();if err!=nil{return Job{},err}
+	idempotencyKey,err:=newUUID();if err!=nil{return Job{},err}
+	_,err=tx.Exec(ctx,`INSERT INTO processing_jobs(id,recording_id,workflow_version,provider,state,max_attempts,idempotency_key)
+		VALUES($1,$2,$3,'voxpipe','queued',$4,$5)
+		ON CONFLICT(recording_id,workflow_version) DO NOTHING`,jobID,recordingID,workflowVersion,maxAttempts,idempotencyKey)
+	if err!=nil{return Job{},err}
+	var job Job
+	err=tx.QueryRow(ctx,`SELECT id::text,recording_id::text,workflow_version,provider,state,attempts,max_attempts,idempotency_key,
+		COALESCE(provider_session_id::text,''),COALESCE(provider_job_id::text,''),COALESCE(last_error_code,'')
+		FROM processing_jobs WHERE recording_id=$1 AND workflow_version=$2 FOR UPDATE`,recordingID,workflowVersion).
+		Scan(&job.ID,&job.RecordingID,&job.WorkflowVersion,&job.Provider,&job.State,&job.Attempts,&job.MaxAttempts,
+			&job.IdempotencyKey,&job.ProviderSessionID,&job.ProviderJobID,&job.LastErrorCode)
+	if err!=nil{return Job{},err}
+	outboxID,err:=newUUID();if err!=nil{return Job{},err}
+	_,err=tx.Exec(ctx,`INSERT INTO processing_outbox(id,job_id,state) VALUES($1,$2,'pending')
+		ON CONFLICT(job_id) DO NOTHING`,outboxID,job.ID)
+	if err!=nil{return Job{},err}
+	if err=tx.Commit(ctx);err!=nil{return Job{},err}
+	return job,nil
+}
+
+func(r *Repository)ClaimNext(ctx context.Context,lease time.Duration)(Job,error){
+	if lease<=0{return Job{},errors.New("processing lease must be positive")}
+	token,err:=newUUID();if err!=nil{return Job{},err}
+	tx,err:=r.pool.Begin(ctx);if err!=nil{return Job{},err};defer tx.Rollback(ctx)
+	var job Job
+	err=tx.QueryRow(ctx,`SELECT j.id::text,j.recording_id::text,j.workflow_version,j.provider,j.state,j.attempts,j.max_attempts,
+		j.idempotency_key,COALESCE(j.provider_session_id::text,''),COALESCE(j.provider_job_id::text,''),COALESCE(j.last_error_code,'')
+		FROM processing_jobs j JOIN processing_outbox o ON o.job_id=j.id
+		WHERE ((o.state='pending' AND o.available_at<=now()) OR (o.state='leased' AND o.lease_until<=now()))
+			AND j.state IN ('queued','retryable_failure','dispatching')
+		ORDER BY o.available_at,j.created_at LIMIT 1 FOR UPDATE OF j,o SKIP LOCKED`).Scan(
+		&job.ID,&job.RecordingID,&job.WorkflowVersion,&job.Provider,&job.State,&job.Attempts,&job.MaxAttempts,
+		&job.IdempotencyKey,&job.ProviderSessionID,&job.ProviderJobID,&job.LastErrorCode)
+	if errors.Is(err,pgx.ErrNoRows){return Job{},ErrNoJob};if err!=nil{return Job{},err}
+	leaseUntil:=time.Now().UTC().Add(lease)
+	_,err=tx.Exec(ctx,`UPDATE processing_jobs SET state='dispatching',attempts=attempts+CASE WHEN state IN ('queued','retryable_failure') THEN 1 ELSE 0 END,
+		lease_token=$2,lease_until=$3,updated_at=now() WHERE id=$1`,job.ID,token,leaseUntil)
+	if err!=nil{return Job{},err}
+	_,err=tx.Exec(ctx,`UPDATE processing_outbox SET state='leased',lease_token=$2,lease_until=$3,attempts=attempts+1,updated_at=now() WHERE job_id=$1`,job.ID,token,leaseUntil)
+	if err!=nil{return Job{},err}
+	if err=tx.Commit(ctx);err!=nil{return Job{},err}
+	job.State="dispatching";job.Attempts++
+	job.LeaseToken=token
+	return job,nil
+}
+
+func(r *Repository)ClaimPollable(ctx context.Context,lease time.Duration)(Job,error){
+	if lease<=0{return Job{},errors.New("processing lease must be positive")}
+	token,err:=newUUID();if err!=nil{return Job{},err}
+	tx,err:=r.pool.Begin(ctx);if err!=nil{return Job{},err};defer tx.Rollback(ctx)
+	var job Job
+	err=tx.QueryRow(ctx,`SELECT id::text,recording_id::text,workflow_version,provider,state,attempts,max_attempts,idempotency_key,
+		COALESCE(provider_session_id::text,''),COALESCE(provider_job_id::text,''),COALESCE(last_error_code,'')
+		FROM processing_jobs WHERE state='processing' AND next_attempt_at<=now()
+			AND (lease_until IS NULL OR lease_until<=now())
+		ORDER BY next_attempt_at,created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
+		&job.ID,&job.RecordingID,&job.WorkflowVersion,&job.Provider,&job.State,&job.Attempts,&job.MaxAttempts,
+		&job.IdempotencyKey,&job.ProviderSessionID,&job.ProviderJobID,&job.LastErrorCode)
+	if errors.Is(err,pgx.ErrNoRows){return Job{},ErrNoJob};if err!=nil{return Job{},err}
+	_,err=tx.Exec(ctx,"UPDATE processing_jobs SET lease_token=$2,lease_until=$3,updated_at=now() WHERE id=$1",
+		job.ID,token,time.Now().UTC().Add(lease))
+	if err!=nil{return Job{},err}
+	if err=tx.Commit(ctx);err!=nil{return Job{},err}
+	job.LeaseToken=token
+	return job,nil
+}
+
+func(r *Repository)SaveProviderSession(ctx context.Context,jobID,leaseToken,sessionID string)error{
+	if !validUUID(sessionID){return ErrInvalidProviderResponse}
+	tag,err:=r.pool.Exec(ctx,`UPDATE processing_jobs SET provider_session_id=$3,updated_at=now()
+		WHERE id=$1 AND state='dispatching' AND lease_token=$2`,jobID,leaseToken,sessionID)
+	if err!=nil{return err};if tag.RowsAffected()!=1{return ErrLeaseLost};return nil
+}
+
+func(r *Repository)MarkProcessing(ctx context.Context,jobID,leaseToken,sessionID,providerJobID string,pollAfter time.Duration)error{
+	if !validUUID(sessionID)||!validUUID(providerJobID)||pollAfter<0{return ErrInvalidProviderResponse}
+	tx,err:=r.pool.Begin(ctx);if err!=nil{return err};defer tx.Rollback(ctx)
+	tag,err:=tx.Exec(ctx,`UPDATE processing_jobs SET state='processing',provider_session_id=$3,provider_job_id=$4,
+		lease_token=NULL,lease_until=NULL,next_attempt_at=$5,started_at=COALESCE(started_at,now()),updated_at=now()
+		WHERE id=$1 AND state='dispatching' AND lease_token=$2`,jobID,leaseToken,sessionID,providerJobID,time.Now().Add(pollAfter))
+	if err!=nil{return err};if tag.RowsAffected()!=1{return ErrLeaseLost}
+	_,err=tx.Exec(ctx,`UPDATE processing_outbox SET state='dispatched',lease_token=NULL,lease_until=NULL,updated_at=now() WHERE job_id=$1 AND lease_token=$2`,jobID,leaseToken)
+	if err!=nil{return err}
+	return tx.Commit(ctx)
+}
+
+func(r *Repository)SchedulePoll(ctx context.Context,jobID,leaseToken string,after time.Duration)error{
+	if after<0{return errors.New("poll delay cannot be negative")}
+	tag,err:=r.pool.Exec(ctx,`UPDATE processing_jobs SET lease_token=NULL,lease_until=NULL,next_attempt_at=$3,updated_at=now()
+		WHERE id=$1 AND state='processing' AND lease_token=$2`,jobID,leaseToken,time.Now().Add(after))
+	if err!=nil{return err};if tag.RowsAffected()!=1{return ErrLeaseLost};return nil
+}
+
+func(r *Repository)MarkSucceeded(ctx context.Context,jobID,leaseToken string)error{
+	tx,err:=r.pool.Begin(ctx);if err!=nil{return err};defer tx.Rollback(ctx)
+	tag,err:=tx.Exec(ctx,`UPDATE processing_jobs SET state='succeeded',lease_token=NULL,lease_until=NULL,
+		completed_at=now(),updated_at=now(),last_error_code=NULL WHERE id=$1 AND state IN ('dispatching','processing') AND lease_token=$2`,jobID,leaseToken)
+	if err!=nil{return err};if tag.RowsAffected()!=1{return ErrLeaseLost}
+	_,err=tx.Exec(ctx,`UPDATE processing_outbox SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now() WHERE job_id=$1`,jobID)
+	if err!=nil{return err};return tx.Commit(ctx)
+}
+
+func(r *Repository)MarkFailure(ctx context.Context,jobID,leaseToken,errorCode string,retryable bool,delay time.Duration)(string,error){
+	if delay<0{return "",errors.New("retry delay cannot be negative")}
+	code:=sanitizeCode(errorCode)
+	tx,err:=r.pool.Begin(ctx);if err!=nil{return "",err};defer tx.Rollback(ctx)
+	var attempts,maxAttempts int
+	err=tx.QueryRow(ctx,"SELECT attempts,max_attempts FROM processing_jobs WHERE id=$1 AND lease_token=$2 FOR UPDATE",jobID,leaseToken).Scan(&attempts,&maxAttempts)
+	if errors.Is(err,pgx.ErrNoRows){return "",ErrLeaseLost};if err!=nil{return "",err}
+	state:="terminal_failure"
+	if retryable&&attempts<maxAttempts{state="retryable_failure"}
+	next:=time.Now().Add(delay)
+	_,err=tx.Exec(ctx,`UPDATE processing_jobs SET state=$3,last_error_code=$4,next_attempt_at=$5,lease_token=NULL,lease_until=NULL,
+		completed_at=CASE WHEN $3='terminal_failure' THEN now() ELSE completed_at END,updated_at=now() WHERE id=$1 AND lease_token=$2`,
+		jobID,leaseToken,state,code,next)
+	if err!=nil{return "",err}
+	outboxState:="completed";if state=="retryable_failure"{outboxState="pending"}
+	_,err=tx.Exec(ctx,`UPDATE processing_outbox SET state=$2,available_at=$3,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE job_id=$1`,jobID,outboxState,next)
+	if err!=nil{return "",err}
+	if err=tx.Commit(ctx);err!=nil{return "",err}
+	return state,nil
+}
+
+func(r *Repository)MarkCancelled(ctx context.Context,jobID,leaseToken string)error{
+	tx,err:=r.pool.Begin(ctx);if err!=nil{return err};defer tx.Rollback(ctx)
+	tag,err:=tx.Exec(ctx,`UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL,completed_at=now(),updated_at=now()
+		WHERE id=$1 AND state NOT IN ('succeeded','terminal_failure','cancelled') AND lease_token=$2`,jobID,leaseToken)
+	if err!=nil{return err};if tag.RowsAffected()!=1{return ErrLeaseLost}
+	_,err=tx.Exec(ctx,`UPDATE processing_outbox SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now() WHERE job_id=$1`,jobID)
+	if err!=nil{return err};return tx.Commit(ctx)
+}
+
+func newUUID()(string,error){
+	var raw [16]byte
+	if _,err:=rand.Read(raw[:]);err!=nil{return "",err}
+	raw[6]=(raw[6]&0x0f)|0x40;raw[8]=(raw[8]&0x3f)|0x80
+	value:=hex.EncodeToString(raw[:])
+	return fmt.Sprintf("%s-%s-%s-%s-%s",value[:8],value[8:12],value[12:16],value[16:20],value[20:]),nil
+}
+
+func validUUID(value string)bool{
+	if len(value)!=36||value[8]!='-'||value[13]!='-'||value[18]!='-'||value[23]!='-'{return false}
+	decoded,err:=hex.DecodeString(strings.ReplaceAll(value,"-",""));return err==nil&&len(decoded)==16
+}
