@@ -26,10 +26,13 @@ type finalizationWork struct {
 	Parts []partWork
 	AlreadyCompleted bool
 	Recording Recording
+	UserID string
+	DeviceID string
 }
 
 func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempotencyKey string, request CreateRequest) (Session, error) {
 	request.ContentType = normalizeContentType(request.ContentType)
+	request.ExpectedSHA256 = strings.ToLower(request.ExpectedSHA256)
 	if err := s.ValidateCreateRequest(request); err != nil {
 		return Session{}, err
 	}
@@ -143,6 +146,7 @@ func (s *Service) GetSession(ctx context.Context, userID, deviceID, sessionID st
 }
 
 func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID string, partNumber int, partHash string) (Session, partWork, error) {
+	partHash = strings.ToLower(partHash)
 	if !validSHA256(partHash) {
 		return Session{}, partWork{}, ErrInvalidInput
 	}
@@ -167,14 +171,11 @@ func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID str
 		return Session{}, partWork{}, err
 	}
 	var work partWork
+	var status string
 	err = tx.QueryRow(ctx, `SELECT id,operation_id,object_key,expected_size,sha256_hex,status,COALESCE(etag,'')
 		FROM upload_parts WHERE session_id=$1 AND part_number=$2 FOR UPDATE`, sessionID, partNumber).
-		Scan(&work.ID, &work.OperationID, &work.ObjectKey, &work.ExpectedSize, &work.ExpectedHash, new(string), &work.ETag)
+		Scan(&work.ID, &work.OperationID, &work.ObjectKey, &work.ExpectedSize, &work.ExpectedHash, &status, &work.ETag)
 	if err == nil {
-		var status string
-		if err = tx.QueryRow(ctx, "SELECT status FROM upload_parts WHERE id=$1", work.ID).Scan(&status); err != nil {
-			return Session{}, partWork{}, err
-		}
 		if status == "stored" {
 			if work.ExpectedSize != size || work.ExpectedHash != partHash {
 				return Session{}, partWork{}, ErrConflict
@@ -265,6 +266,9 @@ func (s *Service) FailPart(ctx context.Context, work partWork, code string) erro
 	if err != nil {
 		return err
 	}
+	if tag.RowsAffected() != 1 {
+		return ErrConflict
+	}
 	jobID, err := newUUID()
 	if err != nil {
 		return err
@@ -299,7 +303,7 @@ func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID
 		if err = tx.Commit(ctx); err != nil {
 			return finalizationWork{}, err
 		}
-		return finalizationWork{Session: session, AlreadyCompleted: true, Recording: recording}, nil
+		return finalizationWork{Session: session, AlreadyCompleted: true, Recording: recording, UserID: userID, DeviceID: deviceID}, nil
 	}
 	if session.Status == "finalizing" {
 		var leaseUntil *time.Time
@@ -366,7 +370,7 @@ func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID
 	if err = tx.Commit(ctx); err != nil {
 		return finalizationWork{}, err
 	}
-	return finalizationWork{Session: session, OperationID: operationID, FinalObjectKey: finalKey, Parts: parts}, nil
+	return finalizationWork{Session: session, OperationID: operationID, FinalObjectKey: finalKey, Parts: parts, UserID: userID, DeviceID: deviceID}, nil
 }
 
 func (s *Service) CompleteFinalize(ctx context.Context, work finalizationWork, info objectstore.ObjectInfo) (Recording, error) {
@@ -412,7 +416,7 @@ func (s *Service) CompleteFinalize(ctx context.Context, work finalizationWork, i
 	if err = tx.Commit(ctx); err != nil {
 		return Recording{}, err
 	}
-	return s.GetRecording(ctx, work.Session.RecordingID, "", "")
+	return s.GetRecording(ctx, work.Session.RecordingID, work.UserID, work.DeviceID)
 }
 
 func (s *Service) FailFinalize(ctx context.Context, work finalizationWork, code string) error {
@@ -421,9 +425,12 @@ func (s *Service) FailFinalize(ctx context.Context, work finalizationWork, code 
 		return err
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, "UPDATE upload_sessions SET status='failed',finalize_lease_until=NULL,updated_at=now() WHERE id=$1 AND finalize_operation_id=$2", work.Session.ID, work.OperationID)
+	tag, err := tx.Exec(ctx, "UPDATE upload_sessions SET status='failed',finalize_lease_until=NULL,updated_at=now() WHERE id=$1 AND finalize_operation_id=$2", work.Session.ID, work.OperationID)
 	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrConflict
 	}
 	_, err = tx.Exec(ctx, "UPDATE recordings SET status='failed',updated_at=now() WHERE id=$1", work.Session.RecordingID)
 	if err != nil {
@@ -491,7 +498,11 @@ func enqueuePartCleanup(ctx context.Context, tx pgx.Tx, sessionID string) error 
 	return rows.Err()
 }
 
-func getRecordingTx(ctx context.Context, tx pgx.Tx, id, userID, deviceID string) (Recording, error) {
+type queryRower interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func getRecordingTx(ctx context.Context, tx queryRower, id, userID, deviceID string) (Recording, error) {
 	var recording Recording
 	err := tx.QueryRow(ctx, `SELECT id,status,content_type,COALESCE(actual_size,expected_size),COALESCE(sha256_hex,''),
 		COALESCE(duration_ms,0),created_at,uploaded_at,deleted_at FROM recordings
@@ -652,7 +663,7 @@ func (s *Service) ClaimCleanup(ctx context.Context) (string, string, string, err
 	var recordingID string
 	err = tx.QueryRow(ctx, `SELECT id,object_key,COALESCE(recording_id::text,'') FROM recording_cleanup_jobs
 		WHERE (state='pending' AND next_attempt_at<=now()) OR (state='running' AND lease_until<=now())
-		ORDER BY next_attempt_at FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&id, &key, &recordingID)
+		ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &key, &recordingID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", "", ErrNotFound
 	}
