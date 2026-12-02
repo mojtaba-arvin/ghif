@@ -9,17 +9,15 @@ cp .env.example .env
 docker compose up -d
 ```
 
-Wait until both services are healthy, then load the local environment and run the API:
+The default Compose stack builds and runs the API from the repository's production image target; operators do not need Go installed. The API waits for PostgreSQL and MinIO health, applies pending migrations at startup, and listens on `http://localhost:8080`.
 
 ```sh
-set -a
-. ./.env
-set +a
-make migrate-up
-make run
+docker compose ps
+curl --fail http://localhost:8080/healthz
+curl --fail http://localhost:8080/readyz
 ```
 
-The API also applies pending migrations at startup when `GHIF_DATABASE_URL` is configured. The explicit migration command is useful for controlled deploys and diagnostics:
+For controlled deploys and diagnostics, the explicit host-side migration command remains available to contributors who have Go installed:
 
 - `make migrate-up` applies pending migrations in ascending version order.
 - `make migrate-down` rolls back only the latest applied migration. Review data-loss implications before using it.
@@ -123,6 +121,24 @@ Start only the worker profile:
 docker compose --profile processing up worker
 ```
 
-The profile starts the worker with a local Go 1.24 toolchain container and the repository mounted read-only-by-convention for development; it does not publish a production image. The API and database/object-store services remain independently operable. The worker's liveness and readiness endpoints are available at `http://localhost:8081/healthz` and `http://localhost:8081/readyz`. Readiness requires PostgreSQL, the configured object bucket and the VoxPipe service endpoint to be reachable.
+The profile builds and starts the separate non-root worker image from the same pinned Go toolchain/source revision; it does not mount the source tree. The API and database/object-store services remain independently operable. The worker's liveness and readiness endpoints are available at `http://localhost:8081/healthz` and `http://localhost:8081/readyz`. Readiness requires PostgreSQL, the configured object bucket and the VoxPipe service endpoint to be reachable.
 
 Processing remains disabled in normal `docker compose up`. Do not enable the profile until an operator has supplied and verified real service credentials and the tenant mapping. CI uses fake providers and disposable storage; it does not prove a live VoxPipe deployment or transcription quality. The authenticated result API and transcript persistence remain separate Issue #45 acceptance work. See docs/design/PROCESSING_WORKER_IMPLEMENTATION.md for the worker/provider boundary.
+
+
+## Production-style container images (Issue #71)
+
+`Dockerfile` provides separate `api` and `worker` build targets from the same Go 1.24.0 toolchain. Both runtime targets use `scratch`, include only the static binary and CA trust bundle, and run as UID/GID 65532. The healthcheck helper probes the service's local `/healthz` endpoint. `.dockerignore` excludes environment files, private keys, recordings, local databases, backups and generated data from the build context.
+
+Default local deployment:
+
+```sh
+cp .env.example .env
+docker compose up -d --build
+curl --fail http://localhost:8080/healthz
+curl --fail http://localhost:8080/readyz
+```
+
+The API, PostgreSQL and MinIO run as containers. Authentication and processing remain disabled by default; health/readiness and infrastructure are available without paid services. To run the worker, supply the operator-owned VoxPipe client configuration in the untracked `.env` and explicitly select the `processing` profile. The worker image is separate and contains no source bind mount.
+
+CI builds both targets, verifies their non-root image configuration, validates Compose, starts the disposable API/PostgreSQL/MinIO stack and checks API health/readiness. The first release still needs a versioned tag, registry publication, SBOM/provenance attestation and digest-based upgrade/rollback evidence; a successful CI build alone is not a published production release.
