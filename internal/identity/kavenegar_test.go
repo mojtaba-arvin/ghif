@@ -6,11 +6,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 )
 
 func TestKavenegarDeliverySendsTemplatePayload(t *testing.T) {
 	var received url.Values
+	var mu sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			t.Errorf("method = %s", r.Method)
@@ -18,7 +20,9 @@ func TestKavenegarDeliverySendsTemplatePayload(t *testing.T) {
 		if err := r.ParseForm(); err != nil {
 			t.Errorf("parse form: %v", err)
 		}
+		mu.Lock()
 		received = r.PostForm
+		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"return":{"status":200}}`))
 	}))
@@ -31,8 +35,11 @@ func TestKavenegarDeliverySendsTemplatePayload(t *testing.T) {
 	if err = delivery.Send(context.Background(), "+12025550123", "004201"); err != nil {
 		t.Fatal(err)
 	}
-	if received.Get("receptor") != "+12025550123" || received.Get("token") != "004201" || received.Get("template") != "owner-template" {
-		t.Fatalf("unexpected provider payload: %v", received)
+	mu.Lock()
+	got := received
+	mu.Unlock()
+	if got.Get("receptor") != "+12025550123" || got.Get("token") != "004201" || got.Get("template") != "owner-template" {
+		t.Fatalf("unexpected provider payload: %v", got)
 	}
 }
 
