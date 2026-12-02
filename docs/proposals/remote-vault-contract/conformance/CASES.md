@@ -31,3 +31,11 @@ A conforming implementation MUST pass these cases for every supported language a
 | SIZE-001 | Oversized request or part | 413 before unbounded buffering |
 
 Each test MUST assert status, stable error code, ownership behavior and idempotency. Tests MUST NOT depend on a specific database schema, object-store product, mobile framework or cloud provider.
+
+| SESS-001 | Read current session | Returns only the current subject's session projection |
+| SESS-002 | Revoke current session | Current bearer token becomes unusable immediately |
+| ACCDEL-001 | Request account deletion | Sessions/devices are revoked before local cleanup begins |
+| ACCDEL-002 | Poll after session revocation | High-entropy deletion receipt authorizes status without a user JWT |
+| ACCDEL-003 | Provider erasure is outstanding | State remains `provider_pending`; no false completion |
+| ACCDEL-004 | Repeat same idempotency key and receipt | Same deletion operation is returned |
+| ACCDEL-005 | Use a different receipt for an existing operation | 409 conflict; no second deletion operation |
