@@ -94,6 +94,8 @@ func main() {
 		v1Routes.Handle("/v1/auth/", identityRoutes)
 		v1Routes.Handle("/v1/devices", identityRoutes)
 		v1Routes.Handle("/v1/devices/", identityRoutes)
+		v1Routes.Handle("/v1/account", identityRoutes)
+		v1Routes.Handle("/v1/account/", identityRoutes)
 
 		if storage != nil {
 			recordingService, serviceErr = recordings.NewService(dbPool, storage, recordings.Limits{
@@ -112,8 +114,9 @@ func main() {
 				logger.Error("processing status repository initialization failed", "error", repositoryErr)
 				os.Exit(2)
 			}
-			v1Routes.Handle("GET /v1/recordings/{recordingID}/processing",
-				processing.NewHTTPHandler(processingRepository, identityService))
+			processingRoutes := processing.NewHTTPHandler(processingRepository, identityService)
+			v1Routes.Handle("GET /v1/recordings/{recordingID}/processing", processingRoutes)
+			v1Routes.Handle("GET /v1/recordings/{recordingID}/processing/result", processingRoutes)
 			mediaDelivery, deliveryErr := mediadelivery.NewHTTPHandler(dbPool, storage, identityService, cfg.RecordingMaxBytes)
 			if deliveryErr != nil {
 				logger.Error("media delivery initialization failed", "error", deliveryErr)
