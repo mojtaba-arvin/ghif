@@ -42,7 +42,7 @@ func TestWorkerDispatchesOnlyVerifiedBytesAndPollsProviderCompletion(t *testing.
 	provider:=&fakeProvider{}
 	worker,err:=NewWorker(repository,provider,fakeMediaSource{data:audio},WorkerConfig{
 		LeaseDuration:time.Minute,PollInterval:time.Second,
-		Retry:RetryPolicy{MaxAttempts:3,BaseDelay:time.Second,MaxDelay:time.Minute},
+		Retry:RetryPolicy{BaseDelay:time.Second,MaxDelay:time.Minute},
 	})
 	if err!=nil{t.Fatal(err)}
 	if err=worker.RunOnce(ctx);err!=nil{t.Fatal(err)}
