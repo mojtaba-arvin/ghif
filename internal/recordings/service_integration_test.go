@@ -140,9 +140,9 @@ func insertRecordingPrincipal(t *testing.T, ctx context.Context, pool *pgxpool.P
 }
 
 func syntheticWAV() []byte {
-	data := make([]byte, 46)
+	data := make([]byte, 60)
 	copy(data[0:4], "RIFF")
-	binary.LittleEndian.PutUint32(data[4:8], 38)
+	binary.LittleEndian.PutUint32(data[4:8], 52)
 	copy(data[8:12], "WAVE")
 	copy(data[12:16], "fmt ")
 	binary.LittleEndian.PutUint32(data[16:20], 16)
@@ -153,7 +153,7 @@ func syntheticWAV() []byte {
 	binary.LittleEndian.PutUint16(data[32:34], 2)
 	binary.LittleEndian.PutUint16(data[34:36], 16)
 	copy(data[36:40], "data")
-	binary.LittleEndian.PutUint32(data[40:44], 2)
+	binary.LittleEndian.PutUint32(data[40:44], 16)
 	data[44], data[45] = 0, 0
 	return data
 }
@@ -176,7 +176,7 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	audio := syntheticWAV()
 	fullHashBytes := sha256.Sum256(audio)
 	fullHash := hex.EncodeToString(fullHashBytes[:])
-	createBody, _ := json.Marshal(CreateRequest{ContentType: "audio/wav", ExpectedSize: int64(len(audio)), ExpectedSHA256: fullHash, DurationMS: 1})
+	createBody, _ := json.Marshal(CreateRequest{ContentType: "audio/mpeg", ExpectedSize: int64(len(audio)), ExpectedSHA256: fullHash, DurationMS: 999})
 	headers := map[string]string{"Idempotency-Key": "recording-upload-key-0001"}
 	created := performRecordingRequest(handler, http.MethodPost, "/v1/recordings/uploads", owner.token, createBody, headers)
 	if created.Code != http.StatusCreated {
@@ -200,7 +200,7 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 		t.Fatalf("cross-device session access=%v, want not found", err)
 	}
 
-	for partNumber, start := range []int{0, 16, 32} {
+	for partNumber, start := range []int{0, 16, 32, 48} {
 		end := start + 16
 		if end > len(audio) {
 			end = len(audio)
@@ -238,6 +238,25 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	}
 	if recording.Status != "uploaded" || recording.Size != int64(len(audio)) || recording.SHA256 != fullHash {
 		t.Fatalf("unexpected finalized recording: %+v", recording)
+	}
+	validation, err := service.GetMediaValidation(ctx, recording.ID, owner.userID, owner.deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if validation.State != "accepted" || validation.VerifiedContentType != "audio/wav" ||
+		validation.ContainerFormat != "riff-wav" || validation.Codec != "pcm_s16le" ||
+		validation.VerifiedDurationMS != 1 || !validation.DurationMismatch || !validation.ContentTypeMismatch {
+		t.Fatalf("unexpected verified media metadata: %+v", validation)
+	}
+	validationResponse := performRecordingRequest(handler, http.MethodGet,
+		"/v1/recordings/"+recording.ID+"/validation", owner.token, nil, nil)
+	if validationResponse.Code != http.StatusOK {
+		t.Fatalf("validation API status=%d body=%s", validationResponse.Code, validationResponse.Body.String())
+	}
+	otherValidation := performRecordingRequest(handler, http.MethodGet,
+		"/v1/recordings/"+recording.ID+"/validation", other.token, nil, nil)
+	if otherValidation.Code != http.StatusNotFound {
+		t.Fatalf("cross-user validation status=%d body=%s", otherValidation.Code, otherValidation.Body.String())
 	}
 	if strings.Contains(finalized.Body.String(), "object_key") {
 		t.Fatal("object storage key leaked in API response")
@@ -351,7 +370,7 @@ func TestFinalizationRecoversAfterObjectCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for partNumber, start := range []int{0, 16, 32} {
+	for partNumber, start := range []int{0, 16, 32, 48} {
 		end := start + 16
 		if end > len(audio) {
 			end = len(audio)
@@ -435,5 +454,45 @@ func TestExpiredUploadSessionSchedulesPartCleanup(t *testing.T) {
 	}
 	if pending != 0 {
 		t.Fatalf("expired upload staging cleanup pending jobs=%d", pending)
+	}
+}
+
+func TestFinalizeRejectsMalformedMediaAndPersistsRejection(t *testing.T) {
+	service, handler, _, pool, owner, _, ctx := newRecordingIntegration(t)
+	audio := syntheticWAV()
+	binary.LittleEndian.PutUint32(audio[4:8], 1) // valid RIFF signature, impossible declared RIFF length
+	sum := sha256.Sum256(audio)
+	session, err := service.CreateSession(ctx, owner.userID, owner.deviceID, "reject-media-key-0001",
+		CreateRequest{ContentType: "audio/wav", ExpectedSize: int64(len(audio)), ExpectedSHA256: hex.EncodeToString(sum[:]), DurationMS: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for partNumber, start := range []int{0, 16, 32, 48} {
+		end := start + 16
+		if end > len(audio) {
+			end = len(audio)
+		}
+		part := audio[start:end]
+		partSum := sha256.Sum256(part)
+		if _, err = service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, partNumber+1,
+			bytes.NewReader(part), int64(len(part)), hex.EncodeToString(partSum[:])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response := performRecordingRequest(handler, http.MethodPost,
+		"/v1/recordings/uploads/"+session.ID+"/finalize", owner.token, nil, nil)
+	if response.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("malformed media finalize status=%d body=%s", response.Code, response.Body.String())
+	}
+	var state, errorCode, recordingStatus string
+	if err = pool.QueryRow(ctx, "SELECT state,error_code FROM recording_media_validations WHERE recording_id=$1", session.RecordingID).
+		Scan(&state, &errorCode); err != nil {
+		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", session.RecordingID).Scan(&recordingStatus); err != nil {
+		t.Fatal(err)
+	}
+	if state != "rejected" || errorCode != "malformed_media" || recordingStatus != "failed" {
+		t.Fatalf("invalid media was not rejected: validation=%s error=%s recording=%s", state, errorCode, recordingStatus)
 	}
 }
