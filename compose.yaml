@@ -24,7 +24,7 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-ghif-local}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-ghif-local-only-change-me}
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/live || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 20
