@@ -8,6 +8,7 @@ import (
 	"hash"
 	"io"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -37,7 +38,18 @@ func (s *StorageVerifiedMediaSource) OpenVerified(ctx context.Context, recording
 
 	var objectKey, expectedSHA, contentType string
 	var expectedSize int64
-	err := s.pool.QueryRow(ctx, `SELECT r.object_key,COALESCE(r.actual_size,0),COALESCE(r.sha256_hex,''),v.verified_content_type
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return VerifiedMedia{}, err
+	}
+	keepTransaction := false
+	defer func() {
+		if !keepTransaction {
+			_ = tx.Rollback(context.Background())
+		}
+	}()
+
+	err = tx.QueryRow(ctx, `SELECT r.object_key,COALESCE(r.actual_size,0),COALESCE(r.sha256_hex,''),v.verified_content_type
 		FROM recordings r
 		JOIN devices d ON d.id=r.device_id
 		JOIN recording_media_validations v ON v.recording_id=r.id
@@ -74,8 +86,13 @@ func (s *StorageVerifiedMediaSource) OpenVerified(ctx context.Context, recording
 	if err != nil {
 		return VerifiedMedia{}, err
 	}
+	reader := &verifiedObjectReader{
+		body: body, tx: tx, expectedSize: expectedSize,
+		expectedSHA: strings.ToLower(expectedSHA), hash: sha256.New(),
+	}
+	keepTransaction = true
 	return VerifiedMedia{
-		Body: &verifiedObjectReader{body: body, expectedSize: expectedSize, expectedSHA: strings.ToLower(expectedSHA), hash: sha256.New()},
+		Body: reader,
 		Size: expectedSize, SHA256: strings.ToLower(expectedSHA), ContentType: contentType,
 	}, nil
 }
@@ -92,6 +109,9 @@ func hasSHA256Metadata(metadata map[string]string, expected string) bool {
 
 type verifiedObjectReader struct {
 	body         io.ReadCloser
+	tx           pgx.Tx
+	closeOnce    sync.Once
+	closeErr     error
 	hash         hash.Hash
 	expectedSize int64
 	expectedSHA  string
@@ -131,7 +151,15 @@ func (r *verifiedObjectReader) Read(buffer []byte) (int, error) {
 }
 
 func (r *verifiedObjectReader) Close() error {
-	return r.body.Close()
+	r.closeOnce.Do(func() {
+		r.closeErr = r.body.Close()
+		if r.tx != nil {
+			if err := r.tx.Rollback(context.Background()); err != nil && !errors.Is(err, pgx.ErrTxClosed) && r.closeErr == nil {
+				r.closeErr = err
+			}
+		}
+	})
+	return r.closeErr
 }
 
 func (r *verifiedObjectReader) Verified() bool {
