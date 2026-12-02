@@ -7,7 +7,13 @@ import (
 	"time"
 )
 
+const (
+	DefaultWorkflowVersion = "speech-v1"
+	DefaultMaxAttempts     = 5
+)
+
 var (
+	ErrVerifiedMediaMismatch   = errors.New("verified media integrity mismatch")
 	ErrInvalidProviderResponse  = errors.New("invalid provider response")
 	ErrUnsafeUploadURL          = errors.New("unsafe provider upload url")
 	ErrProviderResponseTooLarge = errors.New("provider response too large")
