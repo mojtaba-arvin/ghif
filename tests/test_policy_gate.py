@@ -11,6 +11,8 @@ from scripts.check_policy_gate import policy_gate_passes
 class PolicyGateTests(unittest.TestCase):
     def test_gate_passes_only_when_all_jobs_succeed(self) -> None:
         self.assertTrue(policy_gate_passes("success", "success", "success"))
+        self.assertTrue(policy_gate_passes("success", "success", "success", "success"))
+        self.assertFalse(policy_gate_passes("success", "success", "success", "failure"))
 
     def test_gate_fails_for_every_non_success_dependency_state(self) -> None:
         cases = (
@@ -30,12 +32,12 @@ class PolicyGateTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         script = root / "scripts" / "check_policy_gate.py"
         passed = subprocess.run(
-            [sys.executable, str(script), "success", "success", "success"],
+            [sys.executable, str(script), "success", "success", "success", "success"],
             cwd=root, capture_output=True, text=True, check=False,
         )
         self.assertEqual(passed.returncode, 0)
         failed = subprocess.run(
-            [sys.executable, str(script), "success", "skipped", "success"],
+            [sys.executable, str(script), "success", "skipped", "success", "success"],
             cwd=root, capture_output=True, text=True, check=False,
         )
         self.assertEqual(failed.returncode, 1)
