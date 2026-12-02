@@ -66,6 +66,12 @@ func insertProcessingRecording(t *testing.T, ctx context.Context, pool *pgxpool.
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", recordingID)
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", userID)
+	})
 	if validationState != "" {
 		if validationState == "accepted" {
 			_, err = pool.Exec(ctx, `INSERT INTO recording_media_validations(recording_id,state,declared_content_type,declared_duration_ms,
