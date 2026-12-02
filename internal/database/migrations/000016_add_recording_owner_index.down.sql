@@ -1,0 +1,1 @@
+DROP INDEX recordings_owner_created_idx;
