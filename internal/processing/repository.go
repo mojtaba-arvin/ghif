@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -173,18 +174,22 @@ func (r *Repository) Retry(ctx context.Context, job Job, code string, delay time
 		return err
 	}
 	defer tx.Rollback(ctx)
+	var tag pgconn.CommandTag
 	if resetProvider {
-		_, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='retryable_failure',next_attempt_at=now()+$3::interval,
+		tag, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='retryable_failure',next_attempt_at=now()+$3::interval,
 			provider_session_id=NULL,provider_job_id=NULL,provider_idempotency_key=NULL,last_error_code=$4,
 			lease_until=NULL,lease_token=NULL,updated_at=now()
 			WHERE id=$1 AND lease_token=$2`, job.ID, job.LeaseToken, delay.String(), safeProviderCode(code))
 	} else {
-		_, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='retryable_failure',next_attempt_at=now()+$3::interval,
+		tag, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='retryable_failure',next_attempt_at=now()+$3::interval,
 			last_error_code=$4,lease_until=NULL,lease_token=NULL,updated_at=now()
 			WHERE id=$1 AND lease_token=$2`, job.ID, job.LeaseToken, delay.String(), safeProviderCode(code))
 	}
 	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrConflict
 	}
 	outboxID, err := newUUID()
 	if err != nil {
@@ -244,4 +249,14 @@ func (r *Repository) updateOne(ctx context.Context, query string, args ...any) e
 		return ErrConflict
 	}
 	return nil
+}
+
+func (r *Repository) RetryCancellation(ctx context.Context, job Job, code string, delay time.Duration) error {
+	if job.Attempts >= job.MaxAttempts {
+		return r.Terminal(ctx, job, "provider_cancel_failed")
+	}
+	return r.updateOne(ctx, `UPDATE processing_jobs SET state='cancel_requested',last_error_code=$3,
+		next_attempt_at=now()+$4::interval,lease_until=NULL,lease_token=NULL,updated_at=now()
+		WHERE id=$1 AND lease_token=$2 AND cancel_requested=TRUE`,
+		job.ID, job.LeaseToken, safeProviderCode(code), delay.String())
 }
