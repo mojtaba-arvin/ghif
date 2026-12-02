@@ -49,12 +49,11 @@ func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempoten
 	}
 	defer tx.Rollback(ctx)
 
-	var deviceActive bool
-	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM devices WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL)", deviceID, userID).Scan(&deviceActive); err != nil {
-		return Session{}, fmt.Errorf("check recording device: %w", err)
-	}
-	if !deviceActive {
+	var lockedDeviceID string
+	if err = tx.QueryRow(ctx, "SELECT id::text FROM devices WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL FOR UPDATE", deviceID, userID).Scan(&lockedDeviceID); errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, ErrNotFound
+	} else if err != nil {
+		return Session{}, fmt.Errorf("lock recording device: %w", err)
 	}
 
 	existing, loadErr := scanSession(tx.QueryRow(ctx, `SELECT id,recording_id,status,content_type,expected_size,expected_sha256,part_size,expected_parts,expires_at,created_at
@@ -194,6 +193,13 @@ func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID str
 			}
 			if leaseUntil != nil && time.Now().Before(*leaseUntil) {
 				return Session{}, partWork{}, ErrConflict
+			}
+			if err = enqueueOnePartCleanup(ctx, tx, work.ID, work.ObjectKey, "stale_part_attempt"); err != nil {
+				return Session{}, partWork{}, err
+			}
+			work.ObjectKey, err = newObjectKey("recordings/staging")
+			if err != nil {
+				return Session{}, partWork{}, err
 			}
 		}
 		if status != "pending" && status != "failed" {
@@ -474,6 +480,16 @@ func (s *Service) CancelSession(ctx context.Context, userID, deviceID, sessionID
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func enqueueOnePartCleanup(ctx context.Context, tx pgx.Tx, partID, key, code string) error {
+	jobID, err := newUUID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,part_id,state,last_error_code)
+		VALUES($1,$2,$3,'pending',$4) ON CONFLICT(object_key) DO NOTHING`, jobID, key, partID, code)
+	return err
 }
 
 func enqueuePartCleanup(ctx context.Context, tx pgx.Tx, sessionID string) error {
