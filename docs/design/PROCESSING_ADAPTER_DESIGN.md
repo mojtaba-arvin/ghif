@@ -1,6 +1,6 @@
 # Issue #19 — durable processing and VoxPipe Consumer adapter design
 
-**Status:** design only. No processing code, migrations, provider interface implementation, or guessed recording integration has been added. Implementation is blocked until #18 is merged and its finalized-recording read/stream API is audited on main.
+**Status:** design merged in PR #30. PR #42 adds the durable job/outbox repository, lease-fenced worker scaffold, provider-neutral contract and VoxPipe HTTP Consumer adapter. It remains optional and unmounted; enqueue is an explicit operation requiring #35 accepted validation, not a recording-finalization hook.
 
 ## Boundary and ownership
 
