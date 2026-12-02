@@ -107,3 +107,25 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 		t.Fatalf("identity configuration was not loaded: %+v", cfg)
 	}
 }
+
+
+func TestRecordingLimitsDefaultsAndValidation(t *testing.T) {
+	cfg, err := Load(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RecordingMaxBytes != 512<<20 || cfg.RecordingPartBytes != 8<<20 || cfg.RecordingMaxParts != 64 {
+		t.Fatalf("unexpected recording size defaults: %+v", cfg)
+	}
+	if cfg.RecordingSessionTTL != 24*time.Hour || cfg.RecordingRetention != 90*24*time.Hour || cfg.RecordingMaxDuration != 4*time.Hour {
+		t.Fatalf("unexpected recording duration defaults: %+v", cfg)
+	}
+	values := map[string]string{
+		"GHIF_RECORDING_MAX_BYTES":  "10",
+		"GHIF_RECORDING_PART_BYTES": "8",
+		"GHIF_RECORDING_MAX_PARTS":  "1",
+	}
+	if _, err = Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("inconsistent max bytes / part size / part count must be rejected")
+	}
+}
