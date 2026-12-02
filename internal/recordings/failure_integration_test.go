@@ -48,7 +48,7 @@ func TestStorageUnavailableAndPartialWritesNeverFinalize(t *testing.T) {
 	if _, err := service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, 1, bytes.NewReader(part), int64(len(part)), partHash); err != nil {
 		t.Fatalf("retry after storage recovery: %v", err)
 	}
-	for partNumber, start := range []int{16, 32} {
+	for partNumber, start := range []int{16, 32, 48} {
 		end := start + 16
 		if end > len(audio) {
 			end = len(audio)
@@ -150,7 +150,7 @@ func TestConcurrentIdempotencyAndDuplicateFinalize(t *testing.T) {
 	if successes == 0 {
 		t.Fatal("both concurrent part uploads failed")
 	}
-	for partNumber, start := range []int{16, 32} {
+	for partNumber, start := range []int{16, 32, 48} {
 		end := start + 16
 		if end > len(audio) {
 			end = len(audio)
