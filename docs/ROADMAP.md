@@ -1,6 +1,6 @@
 # Ghif roadmap (2026-12)
 
-**Status:** the initial Go HTTP foundation is implemented on a feature branch; PostgreSQL, migrations, object storage and product-domain capabilities are not yet implemented. This roadmap distinguishes merged evidence from planned work.
+**Status:** the initial Go HTTP foundation is merged to main (PR #14, commit `8f7809b8d3eb6ffeade6c2f32a45917b6f91cb53`). PostgreSQL, migrations, object storage and product-domain capabilities are not yet implemented. This roadmap distinguishes merged evidence from planned work.
 
 ## Product goal
 
@@ -11,7 +11,7 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 ## G0 — Repository and architecture foundation
 
 - Confirm the project license before substantive public contributions. Current LICENSE is MIT; a previous plan considered Apache-2.0. No license change is made by this roadmap.
-- [In progress] Establish Go toolchain/version, module layout, formatting, static analysis, unit-test and CI policy. The initial Go module, HTTP entry point, configuration, JSON logging, health/readiness endpoints, graceful shutdown, tests and PR CI job are tracked in #13; they are not complete until that PR merges.
+- [x] Establish Go toolchain/version, module layout, formatting, static analysis, unit-test and CI policy. The initial Go module, HTTP entry point, configuration, JSON logging, health/readiness endpoints, graceful shutdown, tests and PR CI job were merged in #13 / PR #14. The API is a runnable foundation, not yet a database-backed product.
 - Define a modular-monolith architecture and ADRs; avoid premature microservices.
 - Add Docker Compose for local PostgreSQL and MinIO; no paid cloud dependency.
 - Define configuration, secret handling, structured logs, tracing, health/readiness and migrations.
@@ -93,3 +93,5 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 - #1 — G0 project foundation and modular-monolith delivery.
 - #2 — standalone Remote Vault Contract repository/specification.
 - #3 — license decision (MIT vs Apache-2.0).
+- #13 — initial Go HTTP foundation (merged).
+- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (next implementation increment).
