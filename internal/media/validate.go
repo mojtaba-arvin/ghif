@@ -61,7 +61,7 @@ func ValidateWAV(ctx context.Context, source io.Reader, objectSize int64, limits
 	reader := contextReader{ctx: ctx, r: source}
 	var header [12]byte
 	if _, err := io.ReadFull(reader, header[:]); err != nil {
-		return Metadata{}, fmt.Errorf("%w: header: %v", ErrMalformed, err)
+		return Metadata{}, fmt.Errorf("%w: header: %w", ErrMalformed, err)
 	}
 	if string(header[0:4]) != "RIFF" || string(header[8:12]) != "WAVE" {
 		return Metadata{}, ErrUnsupported
@@ -81,7 +81,7 @@ func ValidateWAV(ctx context.Context, source io.Reader, objectSize int64, limits
 		}
 		var chunkHeader [8]byte
 		if _, err := io.ReadFull(reader, chunkHeader[:]); err != nil {
-			return Metadata{}, fmt.Errorf("%w: chunk header: %v", ErrMalformed, err)
+			return Metadata{}, fmt.Errorf("%w: chunk header: %w", ErrMalformed, err)
 		}
 		chunkSize := int64(binary.LittleEndian.Uint32(chunkHeader[4:8]))
 		paddedSize := chunkSize + (chunkSize & 1)
@@ -97,7 +97,7 @@ func ValidateWAV(ctx context.Context, source io.Reader, objectSize int64, limits
 			}
 			var format [16]byte
 			if _, err := io.ReadFull(reader, format[:]); err != nil {
-				return Metadata{}, fmt.Errorf("%w: format chunk: %v", ErrMalformed, err)
+				return Metadata{}, fmt.Errorf("%w: format chunk: %w", ErrMalformed, err)
 			}
 			if binary.LittleEndian.Uint16(format[0:2]) != 1 {
 				return Metadata{}, ErrUnsupported
@@ -127,7 +127,7 @@ func ValidateWAV(ctx context.Context, source io.Reader, objectSize int64, limits
 				return Metadata{}, ErrMalformed
 			}
 			if _, err := io.CopyN(io.Discard, reader, chunkSize); err != nil {
-				return Metadata{}, fmt.Errorf("%w: truncated audio data: %v", ErrMalformed, err)
+				return Metadata{}, fmt.Errorf("%w: truncated audio data: %w", ErrMalformed, err)
 			}
 			haveData = true
 			result.DataBytes = chunkSize
@@ -137,7 +137,7 @@ func ValidateWAV(ctx context.Context, source io.Reader, objectSize int64, limits
 				return Metadata{}, ErrMetadataTooLarge
 			}
 			if _, err := io.CopyN(io.Discard, reader, chunkSize); err != nil {
-				return Metadata{}, fmt.Errorf("%w: truncated metadata chunk: %v", ErrMalformed, err)
+				return Metadata{}, fmt.Errorf("%w: truncated metadata chunk: %w", ErrMalformed, err)
 			}
 		}
 		if result.MetadataBytes > limits.MaxMetadataBytes {
@@ -146,7 +146,7 @@ func ValidateWAV(ctx context.Context, source io.Reader, objectSize int64, limits
 		if chunkSize&1 == 1 {
 			var pad [1]byte
 			if _, err := io.ReadFull(reader, pad[:]); err != nil {
-				return Metadata{}, fmt.Errorf("%w: chunk padding: %v", ErrMalformed, err)
+				return Metadata{}, fmt.Errorf("%w: chunk padding: %w", ErrMalformed, err)
 			}
 		}
 	}
