@@ -245,8 +245,8 @@ func (r *Repository) RefreshSession(ctx context.Context, oldHash []byte, next Se
 	var expiresAt time.Time
 	var revokedAt *time.Time
 	var wasReplaced bool
-	err = tx.QueryRow(ctx, `SELECT id,user_id,COALESCE(device_id::text,''),family_id,expires_at,revoked_at,
-		replaced_by_session_id IS NOT NULL
+	err = tx.QueryRow(ctx, `SELECT s.id,s.user_id,COALESCE(s.device_id::text,''),s.family_id,s.expires_at,s.revoked_at,
+		s.replaced_by_session_id IS NOT NULL
 		FROM sessions s JOIN users u ON u.id=s.user_id AND u.deletion_state='active'
 		WHERE s.refresh_token_hash=$1 FOR UPDATE OF s`, oldHash).
 		Scan(&identity.SessionID, &identity.UserID, &identity.DeviceID, &identity.FamilyID, &expiresAt, &revokedAt, &wasReplaced)
