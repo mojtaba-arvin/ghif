@@ -38,6 +38,7 @@ func NewVoxPipeClient(cfg VoxPipeConfig) (*VoxPipeClient, error) {
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" ||
 		base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
 		(base.Path != "" && base.Path != "/") ||
+		(base.Scheme == "http" && !isLoopbackHost(base.Hostname())) ||
 		cfg.RequestTimeout <= 0 || cfg.MaxResponseBytes < 256 || cfg.MaxResponseBytes > 1<<20 {
 		return nil, errors.New("invalid VoxPipe client configuration")
 	}
