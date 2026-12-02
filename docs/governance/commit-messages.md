@@ -74,7 +74,7 @@ The `commit-message` job in `.github/workflows/pull-request.yml` validates:
 
 1. The PR title, because Ghif uses squash merges and the title becomes the resulting commit subject.
 2. Every commit message in the PR, not only the head commit. The validator follows GitHub's pagination links until the terminal page and fails closed on API, pagination, missing-data, or validation errors.
-3. The aggregate `pull-request-policy-gate` depends on both branch-name and commit-message validation and fails if either does not succeed.
+3. The aggregate `policy-gate` depends on both branch-name and commit-message validation and fails if either does not succeed.
 
 The workflow runs on PR open, synchronize, reopen, and edit events, so title edits are rechecked. It uses read-only repository/PR permissions and does not execute untrusted PR code. The scripts are checked out from the exact PR head; this is validation, not a trusted security control against malicious changes to the validator itself.
 
