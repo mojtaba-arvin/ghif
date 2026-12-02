@@ -1,23 +1,26 @@
 # syntax=docker/dockerfile:1.7
-# Pin the Go toolchain to the module's declared minimum; dependencies are pinned by go.mod/go.sum.
-FROM golang:1.24.0-bookworm AS build
+# The build image is pinned by digest; TARGETARCH lets BuildKit produce amd64 and arm64 binaries.
+FROM --platform=$BUILDPLATFORM golang:1.24.0-bookworm@sha256:b970e6d47c09fdd34179acef5c4fecaf6410f0b597a759733b3cbea04b4e604a AS build
 WORKDIR /src
-ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64
+ARG TARGETARCH
+ARG VCS_REF=unknown
+ARG SOURCE_DATE_EPOCH=0
+ENV CGO_ENABLED=0 GOOS=linux
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-ARG VCS_REF=unknown
-ARG SOURCE_DATE_EPOCH=0
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${VCS_REF}" -o /out/ghif ./cmd/ghif && \
-    go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${VCS_REF}" -o /out/ghif-worker ./cmd/ghif-worker && \
-    go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/ghif-healthcheck ./cmd/ghif-healthcheck
+RUN mkdir -p /out/tmp && chown 65532:65532 /out/tmp && \
+    GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${VCS_REF}" -o /out/ghif ./cmd/ghif && \
+    GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${VCS_REF}" -o /out/ghif-worker ./cmd/ghif-worker && \
+    GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/ghif-healthcheck ./cmd/ghif-healthcheck
 
 FROM scratch AS api
 LABEL org.opencontainers.image.title="Ghif API" org.opencontainers.image.source="https://github.com/mojtaba-arvin/ghif"
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/ghif /ghif
 COPY --from=build /out/ghif-healthcheck /ghif-healthcheck
+COPY --from=build --chown=65532:65532 /out/tmp /tmp
+ENV TMPDIR=/tmp
 USER 65532:65532
 EXPOSE 8080
 STOPSIGNAL SIGTERM
@@ -29,6 +32,8 @@ LABEL org.opencontainers.image.title="Ghif processing worker" org.opencontainers
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/ghif-worker /ghif-worker
 COPY --from=build /out/ghif-healthcheck /ghif-healthcheck
+COPY --from=build --chown=65532:65532 /out/tmp /tmp
+ENV TMPDIR=/tmp
 USER 65532:65532
 EXPOSE 8081
 STOPSIGNAL SIGTERM
