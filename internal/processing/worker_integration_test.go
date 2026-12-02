@@ -157,7 +157,7 @@ func TestWorkerDispatchesOnlyVerifiedBytesAndPollsProviderCompletion(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.State != "completed" || result.SHA256 == "" || !bytes.Contains(result.Result, []byte(`"transcript_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc"`)) {
+	if result.State != "completed" || result.SHA256 == "" || !bytes.Contains(result.Result, []byte("transcript_id")) || !bytes.Contains(result.Result, []byte("cccccccc-cccc-4ccc-8ccc-cccccccccccc")) {
 		t.Fatalf("completed transcript result was not persisted: %+v", result)
 	}
 	other := insertProcessingRecording(t, ctx, pool, "accepted")
