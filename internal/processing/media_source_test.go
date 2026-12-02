@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 )
@@ -105,5 +106,46 @@ func TestStorageVerifiedMediaSourceChecksOwnershipAndStreamIntegrity(t *testing.
 	_ = media.Body.Close()
 	if !errors.Is(err, ErrVerifiedMediaMismatch) {
 		t.Fatalf("tampered object stream error=%v, want integrity mismatch", err)
+	}
+}
+
+
+func TestStorageVerifiedMediaSourceHoldsReadLockUntilStreamClose(t *testing.T) {
+	ctx, pool := processingTestDB(t)
+	recording := insertProcessingRecording(t, ctx, pool, "accepted")
+	audio := []byte("verified-audio-object")
+	sum := sha256.Sum256(audio)
+	digest := hex.EncodeToString(sum[:])
+	if _, err := pool.Exec(ctx, "UPDATE recordings SET actual_size=$2,sha256_hex=$3 WHERE id=$1", recording.ID, len(audio), digest); err != nil {
+		t.Fatal(err)
+	}
+	objectKey := "recordings/final/" + recording.ID
+	store := &verifiedSourceStore{
+		objects:  map[string][]byte{objectKey: audio},
+		metadata: map[string]map[string]string{objectKey: {"sha256": digest}},
+	}
+	source, err := NewVerifiedMediaSource(pool, store, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	media, err := source.OpenVerified(ctx, recording.ID, recording.UserID, recording.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	blockedCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	_, updateErr := pool.Exec(blockedCtx, "UPDATE recordings SET status='deletion_pending' WHERE id=$1", recording.ID)
+	cancel()
+	if !errors.Is(updateErr, context.DeadlineExceeded) {
+		_ = media.Body.Close()
+		t.Fatalf("recording deletion update error=%v, want lock timeout while media is open", updateErr)
+	}
+	if err = media.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	releaseCtx, releaseCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer releaseCancel()
+	if _, err = pool.Exec(releaseCtx, "UPDATE recordings SET status='deletion_pending' WHERE id=$1", recording.ID); err != nil {
+		t.Fatalf("recording deletion did not proceed after stream close: %v", err)
 	}
 }
