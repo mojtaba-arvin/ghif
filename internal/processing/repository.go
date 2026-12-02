@@ -492,7 +492,9 @@ func (r *Repository) ListRecordingStatuses(ctx context.Context, recordingID, use
 			&status.CreatedAt, &status.UpdatedAt, &status.StartedAt, &status.CompletedAt); err != nil {
 			return nil, fmt.Errorf("scan recording processing status: %w", err)
 		}
-		status.LastErrorCode = sanitizeCode(status.LastErrorCode)
+		if status.LastErrorCode != "" {
+			status.LastErrorCode = sanitizeCode(status.LastErrorCode)
+		}
 		statuses = append(statuses, status)
 	}
 	if err = rows.Err(); err != nil {
