@@ -174,7 +174,7 @@ func TestProcessingLoadsLeastPrivilegeTenantScopedOIDCConfiguration(t *testing.T
 func TestProcessingRejectsUnsafeTenantScopeAndLease(t *testing.T) {
 	for name, mutate := range map[string]func(map[string]string){
 		"extra transcript permission": func(values map[string]string) {
-			values["GHIF_VOXPIPE_OIDC_SCOPE"] = "ingestion:read ingestion:write transcript:read"
+			values["GHIF_VOXPIPE_OIDC_SCOPE"] = "ingestion:read ingestion:write transcript:result:read transcript:read"
 		},
 		"lease shorter than provider timeout": func(values map[string]string) {
 			values["GHIF_PROCESSING_LEASE_DURATION"] = "5m"
