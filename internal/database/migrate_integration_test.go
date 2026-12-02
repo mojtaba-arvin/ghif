@@ -64,8 +64,8 @@ func TestMigrationsAndObjectMetadata(t *testing.T) {
 	if err = pool.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if count != 23 {
-		t.Fatalf("got %d migrations, want 23", count)
+	if count != 24 {
+		t.Fatalf("got %d migrations, want 24", count)
 	}
 	record := ObjectRecord{Key: "integration/object-1", Size: 4, ContentType: "audio/test", SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", ETag: "etag"}
 	if err = RecordObject(ctx, pool, record); err != nil {
