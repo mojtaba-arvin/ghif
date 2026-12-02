@@ -139,8 +139,17 @@ func TestOTPResendCooldownAndRateLimit(t *testing.T) {
 func TestDeliveryFailureInvalidatesChallenge(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
 	fake.SetError(ErrDeliveryUnavailable)
-	if _, _, err := service.RequestOTP(ctx, "+1 202 555 0188", "", "192.0.2.40"); !errors.Is(err, ErrDeliveryUnavailable) {
+	phone := "+1 202 555 0188"
+	if _, _, err := service.RequestOTP(ctx, phone, "", "192.0.2.40"); !errors.Is(err, ErrDeliveryUnavailable) {
 		t.Fatalf("delivery failure = %v", err)
+	}
+	var deliveryFailedAt, consumedAt *time.Time
+	if err := service.repository.pool.QueryRow(ctx, `SELECT delivery_failed_at,consumed_at FROM otp_challenges
+		WHERE phone_e164=$1 ORDER BY created_at DESC LIMIT 1`, "+12025550188").Scan(&deliveryFailedAt, &consumedAt); err != nil {
+		t.Fatal(err)
+	}
+	if deliveryFailedAt == nil || consumedAt == nil {
+		t.Fatal("failed delivery challenge must be invalidated")
 	}
 }
 
