@@ -37,7 +37,7 @@ func NewVoxPipeClient(cfg VoxPipeConfig) (*VoxPipeClient, error) {
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" ||
 		base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
 		(base.Path != "" && base.Path != "/") || strings.TrimSpace(cfg.BearerToken) == "" ||
-		cfg.RequestTimeout <= 0 || cfg.MaxResponseBytes < 256 {
+		cfg.RequestTimeout <= 0 || cfg.MaxResponseBytes < 256 || cfg.MaxResponseBytes > 1<<20 {
 		return nil, errors.New("invalid VoxPipe client configuration")
 	}
 	base.Path = ""
@@ -369,6 +369,9 @@ func sanitizeCode(value string) string {
 
 func parseRetryAfter(value string) time.Duration {
 	if seconds, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && seconds >= 0 {
+		if seconds > int((24*time.Hour)/time.Second) {
+			return 24 * time.Hour
+		}
 		return time.Duration(seconds) * time.Second
 	}
 	if at, err := http.ParseTime(value); err == nil {
