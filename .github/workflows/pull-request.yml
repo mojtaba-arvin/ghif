@@ -43,6 +43,32 @@ jobs:
   go-test:
     name: Go tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.2
+        env:
+          POSTGRES_DB: ghif
+          POSTGRES_USER: ghif
+          POSTGRES_PASSWORD: ghif-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ghif -d ghif"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      minio:
+        image: quay.io/minio/minio:RELEASE.2025-02-07T23-21-09Z
+        env:
+          MINIO_ROOT_USER: ghif-test
+          MINIO_ROOT_PASSWORD: ghif-test-secret
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "curl -f http://localhost:9000/minio/health/live || exit 1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - name: Check out exact PR head
         uses: actions/checkout@v4
@@ -56,7 +82,13 @@ jobs:
           cache: true
       - name: Verify formatting
         run: make fmt-check
-      - name: Run unit and race tests
+      - name: Run unit, race and local integration tests
+        env:
+          GHIF_TEST_DATABASE_URL: postgres://ghif:ghif-test-only@localhost:5432/ghif?sslmode=disable
+          GHIF_TEST_S3_ENDPOINT: localhost:9000
+          GHIF_TEST_S3_ACCESS_KEY: ghif-test
+          GHIF_TEST_S3_SECRET_KEY: ghif-test-secret
+          GHIF_TEST_S3_BUCKET: ghif-test-audio
         run: go test -race ./...
       - name: Run static analysis
         run: go vet ./...
