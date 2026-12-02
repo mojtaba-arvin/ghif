@@ -232,6 +232,9 @@ func (w *Worker) completeWithResult(ctx context.Context, job Job, sessionID stri
 	if err != nil {
 		return w.fail(ctx, job, err)
 	}
+	if first.SessionID != sessionID {
+		return w.fail(ctx, job, ErrInvalidProviderResponse)
+	}
 	switch first.State {
 	case "not_ready", "pending":
 		return w.repository.SchedulePoll(ctx, job.ID, job.LeaseToken, w.config.PollInterval)
@@ -275,8 +278,8 @@ func (w *Worker) completeWithResult(ctx context.Context, job Job, sessionID stri
 			_, err = w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, code, false, 0)
 			return err
 		}
-		if page.State != "completed" || page.Result == nil ||
-			!sameTranscriptMetadata(result, *page.Result) || page.Result.Offset != nextOffset {
+		if page.SessionID != sessionID || page.State != "completed" || page.Result == nil ||
+			!sameTranscriptMetadata(result, *page.Result) || page.Result.Offset != nextOffset || page.Result.Limit != 100 {
 			return w.fail(ctx, job, ErrInvalidProviderResponse)
 		}
 		result.Segments = append(result.Segments, page.Result.Segments...)
@@ -288,6 +291,9 @@ func (w *Worker) completeWithResult(ctx context.Context, job Job, sessionID stri
 	result.Offset = 0
 	result.Limit = 100
 	result.NextOffset = nil
+	if err = validateCompleteTranscriptResult(result); err != nil {
+		return w.fail(ctx, job, err)
+	}
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return w.fail(ctx, job, ErrInvalidProviderResponse)
@@ -322,6 +328,64 @@ func (w *Worker) completeWithResult(ctx context.Context, job Job, sessionID stri
 		return markErr
 	}
 	return w.repository.SaveResultAndSucceed(ctx, job.ID, job.LeaseToken, sessionID, result)
+}
+
+
+func validateCompleteTranscriptResult(result TranscriptResult) error {
+	if result.SchemaVersion != "1.0.0" || !validUUID(result.TranscriptID) || result.Revision < 1 ||
+		!validUUID(result.AssetID) || result.Language == "" || result.Provider == "" || result.Model == "" ||
+		!validDigest(result.AudioSHA256) || result.AudioSHA256 != strings.ToLower(result.AudioSHA256) ||
+		result.GeneratedAt.IsZero() || result.Speakers == nil || result.Segments == nil ||
+		result.TotalSegments < 0 || result.TotalSegments > 10000 || len(result.Segments) != result.TotalSegments ||
+		result.Offset != 0 || result.NextOffset != nil || len(result.Speakers) > 100 {
+		return ErrInvalidProviderResponse
+	}
+	speakers := make(map[string]struct{}, len(result.Speakers))
+	for _, speaker := range result.Speakers {
+		if !validUUID(speaker.SpeakerID) {
+			return ErrInvalidProviderResponse
+		}
+		if _, exists := speakers[speaker.SpeakerID]; exists {
+			return ErrInvalidProviderResponse
+		}
+		speakers[speaker.SpeakerID] = struct{}{}
+		if speaker.Confidence != nil && (*speaker.Confidence < 0 || *speaker.Confidence > 1) {
+			return ErrInvalidProviderResponse
+		}
+	}
+	segments := make(map[string]struct{}, len(result.Segments))
+	lastStart := int64(-1)
+	for _, segment := range result.Segments {
+		if !validUUID(segment.SegmentID) || segment.StartMS < 0 || segment.EndMS <= segment.StartMS ||
+			segment.StartMS < lastStart || segment.Words == nil || len(segment.Words) > 1000 {
+			return ErrInvalidProviderResponse
+		}
+		if _, exists := segments[segment.SegmentID]; exists {
+			return ErrInvalidProviderResponse
+		}
+		segments[segment.SegmentID] = struct{}{}
+		lastStart = segment.StartMS
+		if segment.Confidence != nil && (*segment.Confidence < 0 || *segment.Confidence > 1) {
+			return ErrInvalidProviderResponse
+		}
+		if segment.SpeakerID != nil {
+			if _, exists := speakers[*segment.SpeakerID]; !exists {
+				return ErrInvalidProviderResponse
+			}
+		}
+		lastWord := -1
+		for _, word := range segment.Words {
+			if word.WordIndex <= lastWord || word.StartMS < segment.StartMS || word.EndMS > segment.EndMS ||
+				word.EndMS <= word.StartMS || strings.TrimSpace(word.Text) == "" {
+				return ErrInvalidProviderResponse
+			}
+			if word.Confidence != nil && (*word.Confidence < 0 || *word.Confidence > 1) {
+				return ErrInvalidProviderResponse
+			}
+			lastWord = word.WordIndex
+		}
+	}
+	return nil
 }
 
 func sameTranscriptMetadata(a, b TranscriptResult) bool {
