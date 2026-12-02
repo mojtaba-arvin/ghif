@@ -123,7 +123,7 @@ func (r *Repository) MarkDeliveryFailed(ctx context.Context, challengeID string)
 	return err
 }
 
-func (r *Repository) VerifyChallenge(ctx context.Context, challengeID string, verifier, challengeRateKey, ipRateKey []byte, now time.Time, device *DeviceInput, session SessionInput) (AuthIdentity, error) {
+func (r *Repository) VerifyChallenge(ctx context.Context, challengeID string, verifier, challengeRateKey, ipRateKey, deviceRateKey []byte, now time.Time, device *DeviceInput, session SessionInput) (AuthIdentity, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return AuthIdentity{}, fmt.Errorf("begin otp verification: %w", err)
@@ -138,7 +138,14 @@ func (r *Repository) VerifyChallenge(ctx context.Context, challengeID string, ve
 	if err != nil {
 		return AuthIdentity{}, fmt.Errorf("consume verification ip rate limit: %w", err)
 	}
-	if challengeCount > 10 || ipCount > 30 {
+	deviceCount := 0
+	if len(deviceRateKey) > 0 {
+		deviceCount, err = consumeRateLimit(ctx, tx, deviceRateKey, now)
+		if err != nil {
+			return AuthIdentity{}, fmt.Errorf("consume verification device rate limit: %w", err)
+		}
+	}
+	if challengeCount > 10 || ipCount > 30 || deviceCount > 20 {
 		if err = tx.Commit(ctx); err != nil {
 			return AuthIdentity{}, err
 		}
