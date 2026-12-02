@@ -85,11 +85,8 @@ func (s *Service) VerifyOTP(ctx context.Context, challengeID, code, remoteIP str
 		return IssuedTokens{}, ErrUnauthorized
 	}
 	if device != nil {
-		device.ClientDeviceID = strings.TrimSpace(device.ClientDeviceID)
-		device.DisplayName = strings.TrimSpace(device.DisplayName)
-		device.Platform = strings.TrimSpace(device.Platform)
-		if device.ClientDeviceID == "" || len(device.ClientDeviceID) > 128 || len(device.DisplayName) > 128 || len(device.Platform) > 32 {
-			return IssuedTokens{}, ErrInvalidInput
+		if err := normalizeDeviceInput(device); err != nil {
+			return IssuedTokens{}, err
 		}
 	}
 	for _, char := range code {
@@ -172,11 +169,8 @@ func (s *Service) Logout(ctx context.Context, principal Principal) error {
 }
 
 func (s *Service) RegisterDevice(ctx context.Context, userID string, input DeviceInput) (Device, error) {
-	input.ClientDeviceID = strings.TrimSpace(input.ClientDeviceID)
-	input.DisplayName = strings.TrimSpace(input.DisplayName)
-	input.Platform = strings.TrimSpace(input.Platform)
-	if input.ClientDeviceID == "" || len(input.ClientDeviceID) > 128 || len(input.DisplayName) > 128 || len(input.Platform) > 32 {
-		return Device{}, ErrInvalidInput
+	if err := normalizeDeviceInput(&input); err != nil {
+		return Device{}, err
 	}
 	return s.repository.RegisterDevice(ctx, userID, input)
 }
@@ -200,4 +194,19 @@ func (s *Service) newRefreshToken() (string, []byte, error) {
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	hash := keyedDigest(s.refreshPepper, token)
 	return token, hash, nil
+}
+
+func normalizeDeviceInput(input *DeviceInput) error {
+	input.ClientDeviceID = strings.TrimSpace(input.ClientDeviceID)
+	input.DisplayName = strings.TrimSpace(input.DisplayName)
+	input.Platform = strings.ToLower(strings.TrimSpace(input.Platform))
+	if input.ClientDeviceID == "" || len(input.ClientDeviceID) > 128 || len(input.DisplayName) > 128 || len(input.Platform) > 32 {
+		return ErrInvalidInput
+	}
+	switch input.Platform {
+	case "", "android", "ios", "web", "desktop", "other":
+		return nil
+	default:
+		return ErrInvalidInput
+	}
 }
