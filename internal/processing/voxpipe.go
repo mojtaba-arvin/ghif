@@ -82,7 +82,7 @@ func (c *VoxPipeClient) Create(ctx context.Context, request CreateRequest, idemp
 }
 
 func (c *VoxPipeClient) Upload(ctx context.Context, session Session, body io.Reader, size int64) error {
-	if body==nil||size<1||session.ID==""||session.UploadURL==""||size!=session.ExpectedSizeBytes{return ErrInvalidProviderResponse}
+	if body==nil||size<1||!validUUID(session.ID)||session.UploadURL==""||size!=session.ExpectedSizeBytes{return ErrInvalidProviderResponse}
 	uploadURL,err:=c.resolveUploadURL(session.UploadURL,session.ID);if err!=nil{return err}
 	request,err:=http.NewRequestWithContext(ctx,http.MethodPut,uploadURL,body);if err!=nil{return err}
 	request.Header.Set("Authorization","Bearer "+c.token)
@@ -204,11 +204,11 @@ func decodeBounded(reader io.Reader,max int64,destination any)error{
 	return nil
 }
 
-func(c *VoxPipeClient)resolveUploadURL(raw string)(string,error){
+func(c *VoxPipeClient)resolveUploadURL(raw,sessionID string)(string,error){
 	reference,err:=url.Parse(raw);if err!=nil{return "",ErrUnsafeUploadURL}
 	resolved:=c.base.ResolveReference(reference)
-	if !sameOrigin(c.base,resolved)||resolved.User!=nil||resolved.Fragment!=""||
-		(resolved.Scheme!="http"&&resolved.Scheme!="https")||resolved.Host==""{
+	if !sameOrigin(c.base,resolved)||resolved.User!=nil||resolved.Fragment!=""||resolved.RawQuery!=""||
+		(resolved.Scheme!="http"&&resolved.Scheme!="https")||resolved.Host==""||resolved.Path!="/v1/ingestions/"+sessionID+"/content"{
 		return "",ErrUnsafeUploadURL
 	}
 	return resolved.String(),nil
