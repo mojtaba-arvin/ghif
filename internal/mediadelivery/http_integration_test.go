@@ -73,7 +73,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err != nil { t.Fatal(err) }
 
 	makePrincipal := func() (string,string) {
-		userID, deviceID, sessionID, familyID := newTestUUID(t), uuid.NewString(), uuid.NewString(), uuid.NewString()
+		userID, deviceID, sessionID, familyID := newTestUUID(t), newTestUUID(t), newTestUUID(t), newTestUUID(t)
 		phone := "+1999" + strings.ReplaceAll(userID, "-", "")[:10]
 		if _, err := pool.Exec(ctx, "INSERT INTO users(id,phone_e164) VALUES($1,$2)", userID, phone); err != nil { t.Fatal(err) }
 		if _, err := pool.Exec(ctx, "INSERT INTO devices(id,user_id,client_device_id,display_name,platform) VALUES($1,$2,$3,'Delivery test','other')",
@@ -93,7 +93,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	audio[28]=0x80; audio[29]=0x3e; audio[32]=2; audio[34]=16
 	copy(audio[36:40],"data"); audio[40]=16
 	sum:=sha256.Sum256(audio); digest:=hex.EncodeToString(sum[:])
-	recordingID, objectKey:=uuid.NewString(),"recordings/final/"+uuid.NewString()
+	recordingID, objectKey:=newTestUUID(t),"recordings/final/"+newTestUUID(t)
 	if _,err=store.Put(ctx,objectKey,bytes.NewReader(audio),int64(len(audio)),"audio/wav",map[string]string{"sha256":digest});err!=nil{t.Fatal(err)}
 	if _,err=pool.Exec(ctx,`INSERT INTO recordings(id,user_id,device_id,status,content_type,expected_size,actual_size,expected_sha256,sha256_hex,object_key,duration_ms,uploaded_at)
 		SELECT $1,u.id,d.id,'uploaded','audio/mpeg',$2,$2,$3,$3,$4,999,now()
