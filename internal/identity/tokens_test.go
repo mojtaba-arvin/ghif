@@ -50,3 +50,15 @@ func TestAccessTokenValidation(t *testing.T) {
 		t.Fatal("tampered token must be rejected")
 	}
 }
+
+
+func TestTokenManagerRejectsInconsistentPrivateKey(t *testing.T) {
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private[len(private)-1] ^= 0xff
+	if _, err = NewTokenManager(private, "key-1", "ghif-test", "ghif-api"); err == nil {
+		t.Fatal("inconsistent ed25519 private key must be rejected")
+	}
+}
