@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -64,6 +65,60 @@ func requestAndVerify(t *testing.T, service *Service, fake *FakeDelivery, ctx co
 		t.Fatal(err)
 	}
 	return tokens
+}
+
+func TestAccountDeletionRevokesIdentityAndReturnsReceiptStatus(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0198", "192.0.2.98", &DeviceInput{
+		ClientDeviceID: "delete-me-device", DisplayName: "Personal phone", Platform: "ios",
+	})
+	principal, err := service.Authenticate(ctx, tokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x5a}, 32))
+	status, err := service.RequestAccountDeletion(ctx, principal.UserID, receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.State != "completed" || status.LocalRecordingsRemaining != 0 || status.ProviderErasurePending != 0 {
+		t.Fatalf("unexpected no-recording deletion state: %+v", status)
+	}
+	if _, err = service.Authenticate(ctx, tokens.AccessToken); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("account access remained active after deletion: %v", err)
+	}
+	var phone *string
+	var deletionState string
+	if err = service.repository.pool.QueryRow(ctx, "SELECT phone_e164,deletion_state FROM users WHERE id=$1", principal.UserID).Scan(&phone, &deletionState); err != nil {
+		t.Fatal(err)
+	}
+	if phone != nil || deletionState != "completed" {
+		t.Fatalf("account PII/state after local completion: phone=%v state=%s", phone, deletionState)
+	}
+	var revokedDevices, retainedSessions, otpChallenges int
+	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM devices WHERE user_id=$1 AND revoked_at IS NOT NULL AND display_name=''", principal.UserID).Scan(&revokedDevices); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM sessions WHERE user_id=$1 AND revoked_at IS NULL", principal.UserID).Scan(&retainedSessions); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM otp_challenges WHERE phone_e164=$1", "+12025550198").Scan(&otpChallenges); err != nil {
+		t.Fatal(err)
+	}
+	if revokedDevices != 1 || retainedSessions != 0 || otpChallenges != 0 {
+		t.Fatalf("identity cleanup incomplete: revoked_devices=%d active_sessions=%d otp_challenges=%d", revokedDevices, retainedSessions, otpChallenges)
+	}
+	repeated, err := service.RequestAccountDeletion(ctx, principal.UserID, receipt)
+	if err != nil || repeated.State != "completed" {
+		t.Fatalf("same receipt must be idempotent: status=%+v err=%v", repeated, err)
+	}
+	if _, err = service.RequestAccountDeletion(ctx, principal.UserID, base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x6b}, 32))); !errors.Is(err, ErrDeletionConflict) {
+		t.Fatalf("different receipt for existing deletion = %v, want conflict", err)
+	}
+	lookedUp, err := service.GetAccountDeletionStatus(ctx, receipt)
+	if err != nil || lookedUp.State != "completed" {
+		t.Fatalf("receipt status lookup: status=%+v err=%v", lookedUp, err)
+	}
 }
 
 func TestOTPVerifyAndDeviceOwnership(t *testing.T) {

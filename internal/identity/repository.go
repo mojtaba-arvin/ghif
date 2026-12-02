@@ -199,7 +199,11 @@ func (r *Repository) VerifyChallenge(ctx context.Context, challengeID string, ve
 	}
 	var userID string
 	err = tx.QueryRow(ctx, `INSERT INTO users(id,phone_e164) VALUES($1,$2)
-		ON CONFLICT(phone_e164) DO UPDATE SET updated_at=now() RETURNING id`, generatedUserID, phone).Scan(&userID)
+		ON CONFLICT(phone_e164) DO UPDATE SET updated_at=now()
+		WHERE users.deletion_state='active' RETURNING id`, generatedUserID, phone).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AuthIdentity{}, ErrUnauthorized
+	}
 	if err != nil {
 		return AuthIdentity{}, fmt.Errorf("create or load user: %w", err)
 	}
@@ -241,9 +245,10 @@ func (r *Repository) RefreshSession(ctx context.Context, oldHash []byte, next Se
 	var expiresAt time.Time
 	var revokedAt *time.Time
 	var wasReplaced bool
-	err = tx.QueryRow(ctx, `SELECT id,user_id,COALESCE(device_id::text,''),family_id,expires_at,revoked_at,
-		replaced_by_session_id IS NOT NULL
-		FROM sessions WHERE refresh_token_hash=$1 FOR UPDATE`, oldHash).
+	err = tx.QueryRow(ctx, `SELECT s.id,s.user_id,COALESCE(s.device_id::text,''),s.family_id,s.expires_at,s.revoked_at,
+		s.replaced_by_session_id IS NOT NULL
+		FROM sessions s JOIN users u ON u.id=s.user_id AND u.deletion_state='active'
+		WHERE s.refresh_token_hash=$1 FOR UPDATE OF s`, oldHash).
 		Scan(&identity.SessionID, &identity.UserID, &identity.DeviceID, &identity.FamilyID, &expiresAt, &revokedAt, &wasReplaced)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if commitErr := tx.Commit(ctx); commitErr != nil {
@@ -290,8 +295,10 @@ func (r *Repository) SessionPrincipal(ctx context.Context, sessionID, userID str
 	var deviceID string
 	var active bool
 	err := r.pool.QueryRow(ctx, `SELECT COALESCE(s.device_id::text,''), (s.revoked_at IS NULL AND s.expires_at>now()
-		AND (s.device_id IS NULL OR d.revoked_at IS NULL))
-		FROM sessions s LEFT JOIN devices d ON d.id=s.device_id
+		AND (s.device_id IS NULL OR d.revoked_at IS NULL)
+		AND u.deletion_state='active')
+		FROM sessions s JOIN users u ON u.id=s.user_id
+		LEFT JOIN devices d ON d.id=s.device_id
 		WHERE s.id=$1 AND s.user_id=$2`, sessionID, userID).Scan(&deviceID, &active)
 	return deviceID, err == nil && active
 }
