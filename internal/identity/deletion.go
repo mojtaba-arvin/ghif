@@ -160,6 +160,9 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 		WHERE o.job_id=j.id AND rec.user_id=$1 AND j.state='cancelled'`, userID); err != nil {
 		return fmt.Errorf("close processing outbox entries: %w", err)
 	}
+	if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE user_id=$1", userID); err != nil {
+		return fmt.Errorf("purge local transcript results: %w", err)
+	}
 
 	rows, err := tx.Query(ctx, `SELECT id::text,device_id::text,COALESCE(object_key,''),status
 		FROM recordings WHERE user_id=$1 AND status<>'deleted' ORDER BY created_at FOR UPDATE`, userID)
