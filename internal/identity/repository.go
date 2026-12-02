@@ -115,6 +115,9 @@ func consumeRateLimit(ctx context.Context, tx pgx.Tx, key []byte, now time.Time)
 			window_started_at=CASE WHEN auth_rate_limits.window_started_at <= $2 - interval '1 minute' THEN $2 ELSE auth_rate_limits.window_started_at END,
 			updated_at=$2
 		RETURNING request_count`, key, now).Scan(&count)
+	if err == nil && count == 1 {
+		_, err = tx.Exec(ctx, "DELETE FROM auth_rate_limits WHERE updated_at < $1 - interval '24 hours'", now)
+	}
 	return count, err
 }
 
