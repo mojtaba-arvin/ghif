@@ -228,3 +228,35 @@ func TestHTTPAuthResponsesDoNotExposePhoneOrOTP(t *testing.T) {
 		t.Fatalf("device list status = %d, body=%s", devicesResponse.Code, devicesResponse.Body.String())
 	}
 }
+
+
+func TestOTPAttemptLimitLocksChallenge(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	challengeID, _, err := service.RequestOTP(ctx, "+1 202 555 0197", "", "192.0.2.97")
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, ok := fake.Last()
+	if !ok {
+		t.Fatal("fake provider did not capture otp")
+	}
+	wrong := "000000"
+	if wrong == message.Code {
+		wrong = "111111"
+	}
+	for attempt := 0; attempt < otpMaxAttempts; attempt++ {
+		if _, err = service.VerifyOTP(ctx, challengeID, wrong, "192.0.2.97", nil); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("wrong code attempt %d = %v", attempt+1, err)
+		}
+	}
+	if _, err = service.VerifyOTP(ctx, challengeID, message.Code, "192.0.2.97", nil); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("correct code after lockout = %v, want unauthorized", err)
+	}
+	var attempts int16
+	if err = service.repository.pool.QueryRow(ctx, "SELECT attempts FROM otp_challenges WHERE id=$1", challengeID).Scan(&attempts); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != otpMaxAttempts {
+		t.Fatalf("stored attempts = %d, want %d", attempts, otpMaxAttempts)
+	}
+}
