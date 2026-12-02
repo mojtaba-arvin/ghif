@@ -35,7 +35,7 @@ class CommitMessageTests(unittest.TestCase):
             "Feat(api): add a feature",
             "feat(API): add a feature",
             "feat(api): Add a feature",
-            "feat(api): \\tadd a feature",
+            "feat(api): \tadd a feature",
             "feat(api) add a feature",
             "feat(api): add a feature.",
             "feat(api): updates",
