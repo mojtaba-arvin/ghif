@@ -28,8 +28,11 @@ Merged on `main` (December 2026):
 
 Under implementation:
 - Explicitly managed processing worker process, health/readiness and operator controls (#45).
-- Owner-configured, least-privilege VoxPipe service authentication and tenant mapping (PR #63 is in validation; no real provider credentials are included).
-- Processing status/result retrieval, transcript/derived-artifact persistence and end-to-end worker restart/retry acceptance (#45).
+- Authenticated owner/device-scoped local processing status API (PR #70).
+- Owner-configured, least-privilege VoxPipe service authentication, managed worker and opt-in development Compose profile (PR #66 is in exact-head CI; no real provider credentials are included).
+- Complete transcript/result retrieval and persistence depends on the tenant-safe VoxPipe contract tracked by #67 / VoxPipe #303; worker restart/retry and live provider acceptance remain outstanding (#45).
+- Account deletion and provider-side erasure guarantees remain outstanding (#46, #68 / VoxPipe #304).
+- Production API/worker images and full Docker Compose deployment remain outstanding (#71).
 
 Not implemented yet:
 - Account deletion and complete cross-resource privacy lifecycle (#46).
@@ -115,6 +118,9 @@ PostgreSQL/MinIO integration tests use disposable local services. They do not re
 - [Issue #46 — account deletion and privacy lifecycle](https://github.com/mojtaba-arvin/ghif/issues/46)
 - [Issue #47 — backup/restore runbook](https://github.com/mojtaba-arvin/ghif/issues/47)
 - [Issue #49 — automated paired restore drill](https://github.com/mojtaba-arvin/ghif/issues/49)
+- [Issue #67 — tenant-safe processing result retrieval](https://github.com/mojtaba-arvin/ghif/issues/67)
+- [Issue #68 — provider-side erasure and retention](https://github.com/mojtaba-arvin/ghif/issues/68)
+- [Issue #71 — production Docker images and full Compose deployment](https://github.com/mojtaba-arvin/ghif/issues/71)
 
 ## Governance and license
 
