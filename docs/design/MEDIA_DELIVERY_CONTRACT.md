@@ -2,8 +2,8 @@
 
 ## Routes
 
-- `GET /v1/recordings/{recordingID}/media` streams the validated media inline.
-- `GET /v1/recordings/{recordingID}/download` streams the same bytes as an attachment.
+- `GET /v1/recording-media/{recordingID}` streams the validated media inline.
+- `GET /v1/recording-downloads/{recordingID}` streams the same bytes as an attachment.
 
 Both routes require the existing Ghif bearer access token and a principal with an active device. The recording must belong to both the authenticated user and the authenticated device, be `uploaded`, have no deletion timestamp, and have an explicit `recording_media_validations.state='accepted'` row. Processing state and VoxPipe availability are not consulted.
 
