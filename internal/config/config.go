@@ -12,19 +12,19 @@ import (
 )
 
 type Config struct {
-	HTTPAddr                 string
-	ShutdownTimeout          time.Duration
-	LogLevel                 slog.Level
+	HTTPAddr        string
+	ShutdownTimeout time.Duration
+	LogLevel        slog.Level
 	DatabaseURL     string
 	S3Endpoint      string
 	S3AccessKey     string
 	S3SecretKey     string
-	S3Bucket                 string
-	S3Region                 string
+	S3Bucket        string
+	S3Region        string
 	S3UseSSL        bool
 
 	AuthEnabled           bool
-	OTPProvider              string
+	OTPProvider           string
 	OTPPepper             []byte
 	RefreshTokenPepper    []byte
 	AccessTokenPrivateKey []byte
@@ -34,12 +34,12 @@ type Config struct {
 	KavenegarAPIKey       string
 	KavenegarTemplate     string
 
-	RecordingMaxBytes        int64
-	RecordingPartBytes       int64
-	RecordingMaxParts        int
-	RecordingSessionTTL      time.Duration
-	RecordingRetention       time.Duration
-	RecordingMaxDuration     time.Duration
+	RecordingMaxBytes    int64
+	RecordingPartBytes   int64
+	RecordingMaxParts    int
+	RecordingSessionTTL  time.Duration
+	RecordingRetention   time.Duration
+	RecordingMaxDuration time.Duration
 
 	ProcessingEnabled        bool
 	ProcessingConcurrency    int
@@ -63,28 +63,28 @@ type Config struct {
 
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		HTTPAddr:                 ":8080",
-		ShutdownTimeout:          10 * time.Second,
-		LogLevel:                 slog.LevelInfo,
-		S3Bucket:                 "ghif-audio",
-		S3Region:                 "us-east-1",
-		OTPProvider:              "disabled",
-		RecordingMaxBytes:        512 << 20,
-		RecordingPartBytes:       8 << 20,
-		RecordingMaxParts:        64,
-		RecordingSessionTTL:      24 * time.Hour,
-		RecordingRetention:       90 * 24 * time.Hour,
-		RecordingMaxDuration:     4 * time.Hour,
-		ProcessingConcurrency:    1,
-		ProcessingPollInterval:   15 * time.Second,
-		ProcessingLeaseDuration:  15 * time.Minute,
+		HTTPAddr                : ":8080",
+		ShutdownTimeout         : 10 * time.Second,
+		LogLevel                : slog.LevelInfo,
+		S3Bucket                : "ghif-audio",
+		S3Region                : "us-east-1",
+		OTPProvider             : "disabled",
+		RecordingMaxBytes       : 512 << 20,
+		RecordingPartBytes      : 8 << 20,
+		RecordingMaxParts       : 64,
+		RecordingSessionTTL     : 24 * time.Hour,
+		RecordingRetention      : 90 * 24 * time.Hour,
+		RecordingMaxDuration    : 4 * time.Hour,
+		ProcessingConcurrency   : 1,
+		ProcessingPollInterval  : 15 * time.Second,
+		ProcessingLeaseDuration : 15 * time.Minute,
 		ProcessingRetryBaseDelay: 5 * time.Second,
-		ProcessingRetryMaxDelay:  5 * time.Minute,
-		WorkerHTTPAddr:           ":8081",
-		VoxPipeScope:             "ingestion:read ingestion:write",
-		VoxPipeTokenTimeout:      10 * time.Second,
-		VoxPipeRequestTimeout:    5 * time.Minute,
-		VoxPipeMaxResponseBytes:  1 << 20,
+		ProcessingRetryMaxDelay : 5 * time.Minute,
+		WorkerHTTPAddr          : ":8081",
+		VoxPipeScope            : "ingestion:read ingestion:write",
+		VoxPipeTokenTimeout     : 10 * time.Second,
+		VoxPipeRequestTimeout   : 5 * time.Minute,
+		VoxPipeMaxResponseBytes : 1 << 20,
 	}
 	var err error
 	if raw := getenv("GHIF_HTTP_ADDR"); raw != "" {
