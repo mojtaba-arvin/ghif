@@ -1,13 +1,11 @@
 package recordings
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -92,7 +90,7 @@ func (s *Service) ValidateCreateRequest(request CreateRequest) error {
 	request.ContentType = normalizeContentType(request.ContentType)
 	if !allowedContentType(request.ContentType) || request.ExpectedSize <= 0 || request.ExpectedSize > s.limits.MaxBytes ||
 		!validSHA256(request.ExpectedSHA256) || request.DurationMS <= 0 ||
-		time.Duration(request.DurationMS)*time.Millisecond > s.limits.MaxDuration {
+		request.DurationMS > int64(s.limits.MaxDuration/time.Millisecond) {
 		return ErrInvalidInput
 	}
 	return nil
