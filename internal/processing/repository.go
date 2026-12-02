@@ -207,10 +207,24 @@ func (r *Repository) ClaimPollable(ctx context.Context, lease time.Duration) (Jo
 	}
 	defer tx.Rollback(ctx)
 
+	_, err = tx.Exec(ctx, `WITH exhausted AS (
+		UPDATE processing_jobs j SET state='terminal_failure',last_error_code='poll_lease_recovery_exhausted',
+			lease_token=NULL,lease_until=NULL,completed_at=now(),updated_at=now()
+		WHERE j.state='processing' AND j.lease_until<=now() AND j.attempts>=j.max_attempts
+		RETURNING j.id
+	)
+	UPDATE processing_outbox o SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now()
+	WHERE o.job_id IN (SELECT id FROM exhausted)`)
+	if err != nil {
+		return Job{}, err
+	}
+
 	var job Job
+	var staleLease bool
 	err = tx.QueryRow(ctx, `SELECT j.id::text,j.recording_id::text,r.user_id::text,r.device_id::text,
 		j.workflow_version,j.provider,j.state,j.attempts,j.max_attempts,j.idempotency_key,
-		COALESCE(j.provider_session_id::text,''),COALESCE(j.provider_job_id::text,''),COALESCE(j.last_error_code,'')
+		COALESCE(j.provider_session_id::text,''),COALESCE(j.provider_job_id::text,''),COALESCE(j.last_error_code,''),
+		j.lease_until IS NOT NULL
 		FROM processing_jobs j JOIN recordings r ON r.id=j.recording_id
 		WHERE j.state='processing' AND j.next_attempt_at<=now()
 			AND (j.lease_until IS NULL OR j.lease_until<=now())
@@ -218,20 +232,23 @@ func (r *Repository) ClaimPollable(ctx context.Context, lease time.Duration) (Jo
 		LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(
 		&job.ID, &job.RecordingID, &job.UserID, &job.DeviceID, &job.WorkflowVersion, &job.Provider,
 		&job.State, &job.Attempts, &job.MaxAttempts, &job.IdempotencyKey,
-		&job.ProviderSessionID, &job.ProviderJobID, &job.LastErrorCode)
+		&job.ProviderSessionID, &job.ProviderJobID, &job.LastErrorCode, &staleLease)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNoJob
 	}
 	if err != nil {
 		return Job{}, err
 	}
-	_, err = tx.Exec(ctx, "UPDATE processing_jobs SET lease_token=$2,lease_until=$3,updated_at=now() WHERE id=$1",
+	_, err = tx.Exec(ctx, "UPDATE processing_jobs SET attempts=attempts+CASE WHEN lease_until IS NOT NULL THEN 1 ELSE 0 END,lease_token=$2,lease_until=$3,updated_at=now() WHERE id=$1",
 		job.ID, token, time.Now().UTC().Add(lease))
 	if err != nil {
 		return Job{}, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return Job{}, err
+	}
+	if staleLease {
+		job.Attempts++
 	}
 	job.LeaseToken = token
 	return job, nil
