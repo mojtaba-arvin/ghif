@@ -251,3 +251,13 @@ func TestVoxPipeClientRejectsUnboundedResponseConfiguration(t *testing.T) {
 		t.Fatal("expected response limit above 1 MiB to be rejected")
 	}
 }
+
+func TestVoxPipeRejectsRemoteHTTPBaseURL(t *testing.T) {
+	_, err := NewVoxPipeClient(VoxPipeConfig{
+		BaseURL: "http://voxpipe.example", BearerToken: "test-token",
+		RequestTimeout: time.Second, MaxResponseBytes: 4096,
+	})
+	if err == nil {
+		t.Fatal("remote VoxPipe API URL must require HTTPS")
+	}
+}
