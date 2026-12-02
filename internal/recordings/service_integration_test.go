@@ -370,7 +370,7 @@ func TestFinalizationRecoversAfterObjectCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for partNumber, start := range []int{0, 16, 32} {
+	for partNumber, start := range []int{0, 16, 32, 48} {
 		end := start + 16
 		if end > len(audio) {
 			end = len(audio)
