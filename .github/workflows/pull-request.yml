@@ -23,18 +23,36 @@ jobs:
           BRANCH_NAME: ${{ github.head_ref }}
         run: python3 scripts/check_branch_name.py "$BRANCH_NAME"
 
+  commit-message:
+    name: Commit message
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Run validator unit tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Validate PR title and every commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/check_pr_commit_messages.py
+
   policy-gate:
     name: Pull request policy gate
     if: always()
-    needs: [branch-name]
+    needs: [branch-name, commit-message]
     runs-on: ubuntu-latest
     steps:
-      - name: Require branch policy validation
+      - name: Require all policy validation jobs
         env:
           BRANCH_RESULT: ${{ needs.branch-name.result }}
+          COMMIT_RESULT: ${{ needs.commit-message.result }}
         run: |
-          if [ "$BRANCH_RESULT" != "success" ]; then
-            echo "Branch policy validation did not succeed: $BRANCH_RESULT" >&2
+          if [ "$BRANCH_RESULT" != "success" ] || [ "$COMMIT_RESULT" != "success" ]; then
+            echo "Policy validation did not succeed (branch=$BRANCH_RESULT, commits=$COMMIT_RESULT)" >&2
             exit 1
           fi
           echo "All configured pull-request policy checks passed."
