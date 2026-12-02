@@ -20,6 +20,7 @@ var (
 	ErrTooLarge           = errors.New("recording upload too large")
 	ErrChecksumMismatch   = errors.New("recording checksum mismatch")
 	ErrStorageUnavailable = errors.New("recording storage unavailable")
+	ErrInvalidMedia       = errors.New("recording media validation failed")
 )
 
 type Limits struct {
@@ -69,6 +70,27 @@ type RecordingEvent struct {
 	ToStatus   string    `json:"to_status"`
 	ActorType  string    `json:"actor_type"`
 	CreatedAt  time.Time `json:"created_at"`
+}
+
+
+type MediaValidation struct {
+	RecordingID        string     `json:"recording_id"`
+	State              string     `json:"state"`
+	DeclaredContentType string     `json:"declared_content_type"`
+	DeclaredDurationMS int64      `json:"declared_duration_ms"`
+	VerifiedContentType string    `json:"verified_content_type,omitempty"`
+	ContainerFormat    string     `json:"container_format,omitempty"`
+	Codec              string     `json:"codec,omitempty"`
+	SampleRate         int        `json:"sample_rate,omitempty"`
+	Channels           int        `json:"channels,omitempty"`
+	BitsPerSample      int        `json:"bits_per_sample,omitempty"`
+	VerifiedDurationMS int64     `json:"verified_duration_ms,omitempty"`
+	DataBytes          int64      `json:"data_bytes,omitempty"`
+	MetadataBytes      int64      `json:"metadata_bytes,omitempty"`
+	ContentTypeMismatch bool      `json:"content_type_mismatch"`
+	DurationMismatch    bool      `json:"duration_mismatch"`
+	ErrorCode           string    `json:"error_code,omitempty"`
+	ValidatedAt         time.Time `json:"validated_at"`
 }
 
 type PartReceipt struct {
