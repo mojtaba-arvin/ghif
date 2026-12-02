@@ -26,6 +26,7 @@ func NewHTTPHandler(service *Service, authentication *identity.Service) http.Han
 	mux.HandleFunc("DELETE /v1/recordings/uploads/{sessionID}", service.handleCancelSession)
 	mux.HandleFunc("GET /v1/recordings", service.handleListRecordings)
 	mux.HandleFunc("GET /v1/recordings/{recordingID}", service.handleGetRecording)
+	mux.HandleFunc("GET /v1/recordings/{recordingID}/events", service.handleListEvents)
 	mux.HandleFunc("DELETE /v1/recordings/{recordingID}", service.handleDeleteRecording)
 	return authentication.RequireAuth(mux)
 }
@@ -227,4 +228,20 @@ func writeRecordingError(w http.ResponseWriter, err error) {
 	writeRecordingJSON(w, status, struct {
 		Error string `json:"error"`
 	}{Error: code})
+}
+
+func (s *Service) handleListEvents(w http.ResponseWriter, r *http.Request) {
+	principal, ok := recordingPrincipal(r)
+	if !ok {
+		writeRecordingError(w, identity.ErrUnauthorized)
+		return
+	}
+	events, err := s.ListEvents(r.Context(), r.PathValue("recordingID"), principal.UserID, principal.DeviceID)
+	if err != nil {
+		writeRecordingError(w, err)
+		return
+	}
+	writeRecordingJSON(w, http.StatusOK, struct {
+		Events []RecordingEvent `json:"events"`
+	}{Events: events})
 }
