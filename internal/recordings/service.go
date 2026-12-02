@@ -144,6 +144,10 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 			for _, opened := range readers {
 				_ = opened.Close()
 			}
+			if errors.Is(getErr, objectstore.ErrObjectNotFound) {
+				_ = s.FailFinalize(ctx, work, "staging_part_missing")
+				return Recording{}, ErrConflict
+			}
 			return Recording{}, ErrStorageUnavailable
 		}
 		readers = append(readers, reader)
