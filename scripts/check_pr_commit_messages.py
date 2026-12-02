@@ -103,7 +103,7 @@ def validate_pull_request(repo: str, number: int, token: str, opener=None) -> li
     if title_error:
         errors.append(f"PR title: {title_error}")
     if title.split(":", 1)[0].endswith("!") and not re.search(
-        r"(?m)^BREAKING CHANGE:[ \\t]*\\S", body
+        r"(?m)^BREAKING CHANGE:[ \t]*\S", body
     ):
         errors.append(
             "PR title marks a breaking change but PR body has no non-empty BREAKING CHANGE section"
