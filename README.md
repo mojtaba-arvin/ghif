@@ -90,6 +90,7 @@ PostgreSQL/MinIO integration tests use disposable local services. They do not re
 - [Local development](docs/LOCAL_DEVELOPMENT.md)
 - [Recording ingestion state machine and contract](docs/design/RECORDING_INGESTION_DESIGN.md)
 - [Media validation contract](docs/design/MEDIA_VALIDATION_CONTRACT.md)
+- [Media delivery contract](docs/design/MEDIA_DELIVERY_CONTRACT.md)
 - [Processing orchestration design](docs/design/PROCESSING_ORCHESTRATION_DESIGN.md) (design only; gated on #18)
 - [Issue #1 — product foundation](https://github.com/mojtaba-arvin/ghif/issues/1)
 - [Issue #15 — PostgreSQL and MinIO](https://github.com/mojtaba-arvin/ghif/issues/15)
