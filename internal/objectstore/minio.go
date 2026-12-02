@@ -34,7 +34,10 @@ func NewMinIO(ctx context.Context, cfg MinIOConfig) (*MinIO, error) {
 	}
 	if !exists {
 		if err = client.MakeBucket(ctx, cfg.Bucket, minio.MakeBucketOptions{Region: cfg.Region}); err != nil {
-			return nil, fmt.Errorf("create object bucket: %w", err)
+			existsAfterRace, checkErr := client.BucketExists(ctx, cfg.Bucket)
+			if checkErr != nil || !existsAfterRace {
+				return nil, fmt.Errorf("create object bucket: %w", err)
+			}
 		}
 	}
 	return &MinIO{client: client, bucket: cfg.Bucket}, nil
@@ -74,7 +77,7 @@ func (s *MinIO) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 	}
 	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("get object: %w", err)
+		return nil, mapObjectError(err)
 	}
 	if _, err = obj.Stat(); err != nil {
 		_ = obj.Close()
