@@ -107,10 +107,10 @@ func (s *Service) GetMediaValidation(ctx context.Context, recordingID, userID, d
 		v.content_type_mismatch,v.duration_mismatch,COALESCE(v.error_code,''),v.validated_at
 		FROM recording_media_validations v JOIN recordings r ON r.id=v.recording_id
 		WHERE v.recording_id=$1 AND r.user_id=$2 AND r.device_id=$3 AND r.deleted_at IS NULL`,
-		recordingID, userID, deviceID).Scan(&result.RecordingID,&result.State,&result.DeclaredContentType,
-		&result.DeclaredDurationMS,&result.VerifiedContentType,&result.ContainerFormat,&result.Codec,
-		&result.SampleRate,&result.Channels,&result.BitsPerSample,&result.VerifiedDurationMS,
-		&result.DataBytes,&result.MetadataBytes,&result.ContentTypeMismatch,&result.DurationMismatch,
+		recordingID, userID, deviceID).Scan(&result.RecordingID, &result.State, &result.DeclaredContentType,
+		&result.DeclaredDurationMS, &result.VerifiedContentType, &result.ContainerFormat, &result.Codec,
+		&result.SampleRate, &result.Channels, &result.BitsPerSample, &result.VerifiedDurationMS,
+		&result.DataBytes, &result.MetadataBytes, &result.ContentTypeMismatch, &result.DurationMismatch,
 		&result.ErrorCode,&result.ValidatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MediaValidation{}, ErrNotFound
