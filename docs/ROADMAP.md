@@ -22,11 +22,11 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 
 ## G1 — Identity and devices (implementation in progress)
 
-- Implement E.164 phone identity and OTP challenge/verify lifecycle (current branch adds the implementation and migrations 000003–000011).
-- [x] Add provider-neutral OTP delivery, test-only fake and opt-in owner-configured Kavenegar adapter.
-- [x] Store only keyed OTP verifiers; enforce expiry, attempt limits, resend cooldown and phone/IP/device rate limits.
-- [x] Add EdDSA access-token validation, opaque refresh-token rotation/reuse detection and session/device registry.
-- [x] Add device registration, ownership and revocation; audit-event persistence remains deferred.
+- [ ] Implement E.164 phone identity and OTP challenge/verify lifecycle (current branch adds the implementation and migrations 000003–000011).
+- [ ] Add provider-neutral OTP delivery, test-only fake and opt-in owner-configured Kavenegar adapter.
+- [ ] Store only keyed OTP verifiers; enforce expiry, attempt limits, resend cooldown and phone/IP/device rate limits.
+- [ ] Add EdDSA access-token validation, opaque refresh-token rotation/reuse detection and session/device registry.
+- [ ] Add device registration, ownership and revocation; audit-event persistence remains deferred.
 - Explicit account deletion and privacy/data-retention policy.
 
 **Exit:** authenticated users can register/revoke devices with tests for replay, brute force, expiry and authorization boundaries.
