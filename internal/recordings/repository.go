@@ -108,6 +108,9 @@ func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempoten
 	if err != nil {
 		return Session{}, fmt.Errorf("create upload session: %w", err)
 	}
+	if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "created", "", "uploading", "user"); err != nil {
+		return Session{}, err
+	}
 	if err = tx.Commit(ctx); err != nil {
 		return Session{}, fmt.Errorf("commit upload session: %w", err)
 	}
@@ -422,6 +425,11 @@ func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID
 	if err != nil {
 		return finalizationWork{}, err
 	}
+	if session.Status == "open" {
+		if err = insertRecordingEvent(ctx, tx, session.RecordingID, userID, deviceID, "finalizing", "uploading", "finalizing", "system"); err != nil {
+			return finalizationWork{}, err
+		}
+	}
 	if err = tx.Commit(ctx); err != nil {
 		return finalizationWork{}, err
 	}
@@ -451,6 +459,9 @@ func (s *Service) CompleteFinalize(ctx context.Context, work finalizationWork, i
 	_, err = tx.Exec(ctx, `INSERT INTO storage_objects(object_key,size_bytes,content_type,sha256_hex,etag)
 		VALUES($1,$2,$3,$4,$5)`, work.FinalObjectKey, info.Size, work.Session.ContentType, work.Session.ExpectedSHA256, info.ETag)
 	if err != nil {
+		return Recording{}, err
+	}
+	if err = insertRecordingEvent(ctx, tx, work.Session.RecordingID, work.UserID, work.DeviceID, "uploaded", "finalizing", "uploaded", "system"); err != nil {
 		return Recording{}, err
 	}
 	for _, part := range work.Parts {
@@ -491,6 +502,9 @@ func (s *Service) FailFinalize(ctx context.Context, work finalizationWork, code 
 	if err != nil {
 		return err
 	}
+	if err = insertRecordingEvent(ctx, tx, work.Session.RecordingID, work.UserID, work.DeviceID, "failed", "finalizing", "failed", "system"); err != nil {
+		return err
+	}
 	jobID, err := newUUID()
 	if err != nil {
 		return err
@@ -525,6 +539,9 @@ func (s *Service) CancelSession(ctx context.Context, userID, deviceID, sessionID
 		return err
 	}
 	if _, err = tx.Exec(ctx, "UPDATE recordings SET status='cancelled',updated_at=now() WHERE id=$1", recordingID); err != nil {
+		return err
+	}
+	if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "cancelled", "uploading", "cancelled", "user"); err != nil {
 		return err
 	}
 	if err = enqueuePartCleanup(ctx, tx, sessionID, recordingID); err != nil {
@@ -622,18 +639,28 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var objectKey string
-	err = tx.QueryRow(ctx, `UPDATE recordings SET status='deletion_pending',updated_at=now()
-		WHERE id=$1 AND user_id=$2 AND device_id=$3 AND status IN ('uploaded','deletion_pending')
-		RETURNING COALESCE(object_key,'')`, recordingID, userID, deviceID).Scan(&objectKey)
+	var objectKey, currentStatus string
+	err = tx.QueryRow(ctx, `SELECT COALESCE(object_key,''),status FROM recordings
+		WHERE id=$1 AND user_id=$2 AND device_id=$3 FOR UPDATE`, recordingID, userID, deviceID).Scan(&objectKey, &currentStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
+	if currentStatus != "uploaded" && currentStatus != "deletion_pending" {
+		return ErrNotFound
+	}
 	if objectKey == "" {
 		return ErrConflict
+	}
+	if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deletion_pending',updated_at=now() WHERE id=$1", recordingID); err != nil {
+		return err
+	}
+	if currentStatus == "uploaded" {
+		if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "deletion_requested", "uploaded", "deletion_pending", "user"); err != nil {
+			return err
+		}
 	}
 	jobID, err := newUUID()
 	if err != nil {
@@ -653,16 +680,16 @@ func (s *Service) ScheduleRetention(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT id,object_key FROM recordings WHERE status='uploaded' AND uploaded_at < $1
+	rows, err := tx.Query(ctx, `SELECT id,object_key,user_id::text,device_id::text FROM recordings WHERE status='uploaded' AND uploaded_at < $1
 		ORDER BY uploaded_at LIMIT 100 FOR UPDATE SKIP LOCKED`, time.Now().Add(-s.limits.Retention))
 	if err != nil {
 		return err
 	}
-	type expiredRecording struct{ id, key string }
+	type expiredRecording struct{ id, key, userID, deviceID string }
 	expired := make([]expiredRecording, 0)
 	for rows.Next() {
 		var item expiredRecording
-		if err = rows.Scan(&item.id, &item.key); err != nil {
+		if err = rows.Scan(&item.id, &item.key, &item.userID, &item.deviceID); err != nil {
 			rows.Close()
 			return err
 		}
@@ -676,6 +703,9 @@ func (s *Service) ScheduleRetention(ctx context.Context) error {
 	for _, item := range expired {
 		_, err = tx.Exec(ctx, "UPDATE recordings SET status='deletion_pending',updated_at=now() WHERE id=$1", item.id)
 		if err != nil {
+			return err
+		}
+		if err = insertRecordingEvent(ctx, tx, item.id, item.userID, item.deviceID, "deletion_requested", "uploaded", "deletion_pending", "system"); err != nil {
 			return err
 		}
 		jobID, idErr := newUUID()
@@ -696,16 +726,16 @@ func (s *Service) ExpireSessions(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT id,recording_id FROM upload_sessions WHERE status='open' AND expires_at<=now()
+	rows, err := tx.Query(ctx, `SELECT id,recording_id,user_id::text,device_id::text FROM upload_sessions WHERE status='open' AND expires_at<=now()
 		ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED`)
 	if err != nil {
 		return err
 	}
-	type expiredSession struct{ id, recordingID string }
+	type expiredSession struct{ id, recordingID, userID, deviceID string }
 	expired := make([]expiredSession, 0)
 	for rows.Next() {
 		var item expiredSession
-		if err = rows.Scan(&item.id, &item.recordingID); err != nil {
+		if err = rows.Scan(&item.id, &item.recordingID, &item.userID, &item.deviceID); err != nil {
 			rows.Close()
 			return err
 		}
@@ -721,6 +751,9 @@ func (s *Service) ExpireSessions(ctx context.Context) error {
 			return err
 		}
 		if _, err = tx.Exec(ctx, "UPDATE recordings SET status='expired',updated_at=now() WHERE id=$1", item.recordingID); err != nil {
+			return err
+		}
+		if err = insertRecordingEvent(ctx, tx, item.recordingID, item.userID, item.deviceID, "expired", "uploading", "expired", "system"); err != nil {
 			return err
 		}
 		if err = enqueuePartCleanup(ctx, tx, item.id, item.recordingID); err != nil {
@@ -781,6 +814,13 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 			}
 			if recordingStatus == "deletion_pending" {
 				if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID); err != nil {
+					return err
+				}
+				var userID, deviceID string
+				if err = tx.QueryRow(ctx, "SELECT user_id::text,device_id::text FROM recordings WHERE id=$1", recordingID).Scan(&userID, &deviceID); err != nil {
+					return err
+				}
+				if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "deleted", "deletion_pending", "deleted", "system"); err != nil {
 					return err
 				}
 			}
