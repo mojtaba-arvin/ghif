@@ -66,54 +66,54 @@ type ResultProvider interface {
 }
 
 type IngestionResult struct {
-	SessionID string
-	State     string
-	ErrorCode string
-	Result    *TranscriptResult
+	SessionID string            `json:"session_id"`
+	State     string            `json:"state"`
+	ErrorCode string            `json:"error_code"`
+	Result    *TranscriptResult `json:"result"`
 }
 
 type TranscriptResult struct {
-	SchemaVersion string
-	TranscriptID  string
-	Revision      int
-	AssetID       string
-	Language      string
-	Text          string
-	Provider      string
-	Model         string
-	ModelVersion  string
-	AudioSHA256   string
-	GeneratedAt   time.Time
-	Speakers      []TranscriptSpeaker
-	Segments      []TranscriptSegment
-	TotalSegments int
-	Offset        int
-	Limit         int
-	NextOffset    *int
+	SchemaVersion string              `json:"schema_version"`
+	TranscriptID  string              `json:"transcript_id"`
+	Revision      int                 `json:"revision"`
+	AssetID       string              `json:"asset_id"`
+	Language      string              `json:"language"`
+	Text          string              `json:"text"`
+	Provider      string              `json:"provider"`
+	Model         string              `json:"model"`
+	ModelVersion  string              `json:"model_version"`
+	AudioSHA256   string              `json:"audio_sha256"`
+	GeneratedAt   time.Time           `json:"generated_at"`
+	Speakers      []TranscriptSpeaker `json:"speakers"`
+	Segments      []TranscriptSegment `json:"segments"`
+	TotalSegments int                 `json:"total_segments"`
+	Offset        int                 `json:"offset"`
+	Limit         int                 `json:"limit"`
+	NextOffset    *int                `json:"next_offset,omitempty"
 }
 
 type TranscriptSpeaker struct {
-	SpeakerID  string
-	Label      string
-	Confidence *float64
+	SpeakerID  string   `json:"speaker_id"`
+	Label      string   `json:"label,omitempty"`
+	Confidence *float64 `json:"confidence,omitempty"`
 }
 
 type TranscriptSegment struct {
-	SegmentID  string
-	StartMS    int64
-	EndMS      int64
-	Text       string
-	Confidence *float64
-	SpeakerID  *string
-	Words      []TranscriptWord
+	SegmentID  string           `json:"segment_id"`
+	StartMS    int64            `json:"start_ms"`
+	EndMS      int64            `json:"end_ms"`
+	Text       string           `json:"text"`
+	Confidence *float64         `json:"confidence,omitempty"`
+	SpeakerID  *string          `json:"speaker_id,omitempty"`
+	Words      []TranscriptWord `json:"words"`
 }
 
 type TranscriptWord struct {
-	WordIndex  int
-	StartMS    int64
-	EndMS      int64
-	Text       string
-	Confidence *float64
+	WordIndex  int      `json:"word_index"`
+	StartMS    int64    `json:"start_ms"`
+	EndMS      int64    `json:"end_ms"`
+	Text       string   `json:"text"`
+	Confidence *float64 `json:"confidence,omitempty"`
 }
 
 type Provider interface {
