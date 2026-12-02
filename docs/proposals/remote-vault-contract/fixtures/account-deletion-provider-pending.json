@@ -1,0 +1,8 @@
+{
+  "deletion_id": "deletion_opaque_01",
+  "state": "provider_pending",
+  "requested_at": "2026-12-03T00:00:00Z",
+  "local_cleanup_remaining": 0,
+  "provider_erasure_pending": 2,
+  "completed_at": null
+}
