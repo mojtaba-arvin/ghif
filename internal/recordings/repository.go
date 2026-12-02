@@ -860,6 +860,32 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 			}
 		}
 	}
+	if _, err = tx.Exec(ctx, `UPDATE account_deletion_requests d SET
+		state=CASE WHEN EXISTS (
+			SELECT 1 FROM account_deletion_provider_refs p
+			WHERE p.request_id=d.id AND p.state='pending'
+		) THEN 'provider_pending' ELSE 'completed' END,
+		local_completed_at=COALESCE(local_completed_at,now()),
+		completed_at=CASE WHEN EXISTS (
+			SELECT 1 FROM account_deletion_provider_refs p
+			WHERE p.request_id=d.id AND p.state='pending'
+		) THEN NULL ELSE COALESCE(completed_at,now()) END
+		WHERE d.state='local_cleanup_pending'
+			AND NOT EXISTS (SELECT 1 FROM recordings rec WHERE rec.user_id=d.user_id AND rec.status<>'deleted')
+			AND NOT EXISTS (
+				SELECT 1 FROM recording_cleanup_jobs j JOIN recordings rec ON rec.id=j.recording_id
+				WHERE rec.user_id=d.user_id AND j.state<>'succeeded'
+			)`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE users u SET deletion_state=d.state,phone_e164=NULL,
+		deletion_completed_at=CASE WHEN d.state='completed' THEN COALESCE(u.deletion_completed_at,now()) ELSE NULL END,
+		updated_at=now()
+		FROM account_deletion_requests d
+		WHERE d.user_id=u.id AND u.deletion_state='local_cleanup_pending'
+			AND d.state IN ('provider_pending','completed')`); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
