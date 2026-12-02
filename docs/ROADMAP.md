@@ -4,7 +4,7 @@
 
 ## Product goal
 
-Ghif is the product backend/control plane for a user-facing recording product. It owns identity, devices, recording metadata and lifecycle, remote ingestion/storage, processing orchestration, product APIs and dashboard-facing views.
+Ghif is the self-hosted product backend/control plane. It owns identity, devices, recording metadata and lifecycle, media storage and delivery, and optional processing orchestration.
 
 Mobile clients must not depend on Ghif's internal routes, Go packages, database schema or deployment details. They integrate through the independently versioned Remote Vault Contract. VoxPipe remains an independent speech-intelligence engine called through a provider-neutral adapter.
 
@@ -54,7 +54,7 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 
 **Exit:** a recording can be submitted to a configured local/self-hosted VoxPipe endpoint, retried safely and reconciled without duplicate processing.
 
-## G4 — Product API and dashboard
+## G4 — Product APIs and operational completeness (later)
 
 - User-owned devices and recording list/detail.
 - Upload and processing status, transcript/insights availability.
@@ -95,4 +95,4 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 - #2 — standalone Remote Vault Contract repository/specification.
 - #3 — license decision (MIT vs Apache-2.0).
 - #13 — initial Go HTTP foundation (merged).
-- #11 — require the actual CI policy gate on protected main (still open; current ruleset protects deletion/non-fast-forward only and does not require status checks).\n- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (merged in PR #24).\n- #17 — identity, OTP, sessions and device registry (merged in PR #25; commit 2a896af33bfcd7f82e41276bbde554fd2495f4cb).\n- #18 — recording ingestion (implementation in progress on feat/issue-18-recording-ingestion-final; not merged).\n- #19 — durable processing and VoxPipe adapter (design merged in PR #30; implementation must consume only #35 accepted validation state).\n- #34 — authorized streaming playback/download.\n- #35 — bounded independent media validation and verified metadata.
+- #11 — require the actual CI policy gate on protected main (verify the live ruleset before closure).\n- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (merged in PR #24).\n- #17 — identity, OTP, sessions and device registry (merged in PR #25; commit 2a896af33bfcd7f82e41276bbde554fd2495f4cb).\n- #18 — recording ingestion (implementation in progress on feat/issue-18-recording-ingestion-final; not merged).\n- #19 — durable processing and VoxPipe adapter (design merged in PR #30; implementation must consume only #35 accepted validation state).\n- #34 — authorized streaming playback/download.\n- #35 — bounded independent media validation and verified metadata.
