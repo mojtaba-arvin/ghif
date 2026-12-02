@@ -72,6 +72,9 @@ func run(ctx context.Context) error {
 	}
 	userID, deviceID, recordingID := formatUUID(userRaw), formatUUID(deviceRaw), formatUUID(recordingRaw)
 	objectKey := "backup-drill/" + recordingID + ".wav"
+	objectBytes := []byte("synthetic-ghif-media-backup-restore-fixture-" + id)
+	objectHash := sha256.Sum256(objectBytes)
+	expectedHash := hex.EncodeToString(objectHash[:])
 	phone := "+1555" + id[:7]
 	if _, err = sourceConn.Exec(ctx, "INSERT INTO users(id,phone_e164) VALUES($1,$2)", userID, phone); err != nil {
 		return fmt.Errorf("insert synthetic user: %w", err)
@@ -98,6 +101,31 @@ func run(ctx context.Context) error {
 		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", recordingID)
 		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", userID)
 	}()
+
+	useSSL := strings.EqualFold(os.Getenv("GHIF_TEST_S3_USE_SSL"), "true")
+	client, err := minio.New(strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://"), &minio.Options{
+		Creds:  credentials.NewStaticV4(accessKey, secretKey, ""),
+		Secure: useSSL,
+		Region: "us-east-1",
+	})
+	if err != nil {
+		return fmt.Errorf("create object-store client: %w", err)
+	}
+	sourceBucket := bucketBase + "-src-" + id[:8]
+	targetBucket := bucketBase + "-dst-" + id[:8]
+	if err = client.MakeBucket(ctx, sourceBucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
+		return fmt.Errorf("create source fixture bucket: %w", err)
+	}
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = client.RemoveObject(cleanupCtx, sourceBucket, objectKey, minio.RemoveObjectOptions{})
+		_ = client.RemoveBucket(cleanupCtx, sourceBucket)
+	}()
+	if _, err = client.PutObject(ctx, sourceBucket, objectKey, strings.NewReader(string(objectBytes)), int64(len(objectBytes)),
+		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
+		return fmt.Errorf("write source media fixture: %w", err)
+	}
 
 	dumpPath := backupDir + "/postgres.dump"
 	dumpFile, err := os.OpenFile(dumpPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
@@ -183,26 +211,6 @@ func run(ctx context.Context) error {
 		return errors.New("restored Ghif user/device/recording metadata does not match the backup fixture")
 	}
 
-	useSSL := strings.EqualFold(os.Getenv("GHIF_TEST_S3_USE_SSL"), "true")
-	client, err := minio.New(strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://"), &minio.Options{
-		Creds:  credentials.NewStaticV4(accessKey, secretKey, ""),
-		Secure: useSSL,
-		Region: "us-east-1",
-	})
-	if err != nil {
-		return fmt.Errorf("create object-store client: %w", err)
-	}
-	sourceBucket := bucketBase + "-src-" + id[:8]
-	targetBucket := bucketBase + "-dst-" + id[:8]
-	if err = client.MakeBucket(ctx, sourceBucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
-		return fmt.Errorf("create source fixture bucket: %w", err)
-	}
-	defer func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = client.RemoveObject(cleanupCtx, sourceBucket, objectKey, minio.RemoveObjectOptions{})
-		_ = client.RemoveBucket(cleanupCtx, sourceBucket)
-	}()
 	if err = client.MakeBucket(ctx, targetBucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
 		return fmt.Errorf("create isolated restore bucket: %w", err)
 	}
@@ -212,13 +220,6 @@ func run(ctx context.Context) error {
 		_ = client.RemoveObject(cleanupCtx, targetBucket, objectKey, minio.RemoveObjectOptions{})
 		_ = client.RemoveBucket(cleanupCtx, targetBucket)
 	}()
-	objectBytes := []byte("synthetic-ghif-media-backup-restore-fixture-" + id)
-	objectHash := sha256.Sum256(objectBytes)
-	expectedHash := hex.EncodeToString(objectHash[:])
-	if _, err = client.PutObject(ctx, sourceBucket, objectKey, strings.NewReader(string(objectBytes)), int64(len(objectBytes)),
-		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
-		return fmt.Errorf("write source media fixture: %w", err)
-	}
 	sourceObject, err := client.GetObject(ctx, sourceBucket, objectKey, minio.GetObjectOptions{})
 	if err != nil {
 		return fmt.Errorf("read source media fixture: %w", err)
