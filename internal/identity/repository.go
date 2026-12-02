@@ -227,11 +227,12 @@ func (r *Repository) RefreshSession(ctx context.Context, oldHash []byte, next Se
 
 	var identity AuthIdentity
 	var expiresAt time.Time
-	var revokedAt, replacedBy *time.Time
+	var revokedAt *time.Time
+	var wasReplaced bool
 	err = tx.QueryRow(ctx, `SELECT id,user_id,COALESCE(device_id::text,''),family_id,expires_at,revoked_at,
-		CASE WHEN replaced_by_session_id IS NULL THEN NULL ELSE now() END
+		replaced_by_session_id IS NOT NULL
 		FROM sessions WHERE refresh_token_hash=$1 FOR UPDATE`, oldHash).
-		Scan(&identity.SessionID, &identity.UserID, &identity.DeviceID, &identity.FamilyID, &expiresAt, &revokedAt, &replacedBy)
+		Scan(&identity.SessionID, &identity.UserID, &identity.DeviceID, &identity.FamilyID, &expiresAt, &revokedAt, &wasReplaced)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if commitErr := tx.Commit(ctx); commitErr != nil {
 			return AuthIdentity{}, commitErr
@@ -241,7 +242,7 @@ func (r *Repository) RefreshSession(ctx context.Context, oldHash []byte, next Se
 	if err != nil {
 		return AuthIdentity{}, fmt.Errorf("load refresh session: %w", err)
 	}
-	if revokedAt != nil || replacedBy != nil {
+	if revokedAt != nil || wasReplaced {
 		if _, err = tx.Exec(ctx, "UPDATE sessions SET revoked_at=COALESCE(revoked_at,$2) WHERE family_id=$1", identity.FamilyID, now); err != nil {
 			return AuthIdentity{}, fmt.Errorf("revoke reused refresh family: %w", err)
 		}
