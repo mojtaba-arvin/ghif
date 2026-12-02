@@ -205,7 +205,7 @@ func TestVoxPipeRejectsMalformedOversizedAndUnknownStatus(t *testing.T) {
 
 func TestVoxPipeRequestTimeoutIsRetryable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		<-r.Context().Done()
+		time.Sleep(200 * time.Millisecond)
 	}))
 	defer server.Close()
 	client := testClient(t, server, 4096, 50*time.Millisecond)
