@@ -71,7 +71,15 @@ func (s *Service) handleUploadPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expectedSize, err := expectedPartSize(session, partNumber)
-	if err != nil || r.ContentLength != expectedSize {
+	if err != nil {
+		writeRecordingError(w, ErrInvalidInput)
+		return
+	}
+	if r.ContentLength > expectedSize {
+		writeRecordingError(w, ErrTooLarge)
+		return
+	}
+	if r.ContentLength != expectedSize {
 		writeRecordingError(w, ErrInvalidInput)
 		return
 	}
