@@ -14,7 +14,6 @@ Merged on `main`:
 - Authenticated, bounded, resumable recording uploads, SHA-256 verification, PostgreSQL lifecycle state and cleanup ledger (#18).
 - Independently parsed WAV/PCM media validation and verified metadata (#35).
 - Authenticated user/device-scoped streaming media retrieval and download (#34).
-- Durable processing/outbox and VoxPipe Consumer adapter scaffold (#19, PR #44); not connected to finalization or started by the API.
 
 Under implementation:
 - Optional durable processing jobs/outbox, lease-fenced worker scaffold and versioned VoxPipe Consumer adapter (#19, PR #44). It remains unmounted and requires a storage-backed verified-media source and owner-configured provider tenant mapping.
