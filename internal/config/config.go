@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
 	"log/slog"
@@ -118,9 +119,17 @@ func Load(getenv func(string) string) (Config, error) {
 		if err != nil {
 			return Config{}, fmt.Errorf("GHIF_AUTH_REFRESH_PEPPER: %w", err)
 		}
-		cfg.AccessTokenPrivateKey, err = decodeSecret(getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"), 64)
-		if err != nil {
-			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", err)
+		privateKeyBytes, keyErr := decodeSecret(getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"), 32)
+		if keyErr != nil {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", keyErr)
+		}
+		switch len(privateKeyBytes) {
+		case ed25519.SeedSize:
+			cfg.AccessTokenPrivateKey = ed25519.NewKeyFromSeed(privateKeyBytes)
+		case ed25519.PrivateKeySize:
+			cfg.AccessTokenPrivateKey = privateKeyBytes
+		default:
+			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY must decode to 32-byte seed or 64-byte private key")
 		}
 		cfg.AccessTokenKeyID = strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
 		cfg.AuthIssuer = strings.TrimSpace(getenv("GHIF_AUTH_ISSUER"))
