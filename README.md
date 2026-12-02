@@ -12,16 +12,15 @@ Merged on `main`:
 - Provider-neutral object-storage interface and MinIO/S3-compatible adapter.
 - Persisted phone identity, OTP challenges, sessions/refresh-token rotation and device registry.
 - Authenticated, bounded, resumable recording uploads, SHA-256 verification, PostgreSQL lifecycle state and cleanup ledger (#18).
-- Durable processing and VoxPipe adapter design contract (#19 design PR #30).
+- Independently parsed WAV/PCM media validation and verified metadata (#35).
+- Authenticated user/device-scoped streaming media retrieval and download (#34).
+- Durable processing/outbox and VoxPipe Consumer adapter scaffold (#19, PR #43); not connected to finalization or started by the API.
 
 Under implementation:
-- Independent media validation and verified WAV/PCM metadata (#35).
-- Authenticated bounded streaming media delivery (#34).
-- Durable processing workers and provider adapter implementation (#19), gated on accepted media validation.
+- Optional durable processing jobs/outbox, lease-fenced worker scaffold and versioned VoxPipe Consumer adapter (#19, PR #43). It remains unmounted and requires a storage-backed verified-media source and owner-configured provider tenant mapping.
 
 Not implemented yet:
-- Playback/download delivery, until #34 merges.
-- Processing job execution, until #19 implementation merges.
+- Production processing execution: no Ghif storage-backed VerifiedMediaSource, production VoxPipe tenant mapping/credentials, worker startup or transcript/result API is configured.
 - MP3/AAC/FLAC/Ogg/MP4/WebM/AMR parsing, transcoding, speech recognition or forced alignment.
 - Account deletion, cross-device sharing and Remote Vault v1 compatibility. Remote Vault remains provisional and is not required for local self-hosting.
 
@@ -91,7 +90,8 @@ PostgreSQL/MinIO integration tests use disposable local services. They do not re
 - [Recording ingestion state machine and contract](docs/design/RECORDING_INGESTION_DESIGN.md)
 - [Media validation contract](docs/design/MEDIA_VALIDATION_CONTRACT.md)
 - [Media delivery contract](docs/design/MEDIA_DELIVERY_CONTRACT.md)
-- [Processing orchestration design](docs/design/PROCESSING_ORCHESTRATION_DESIGN.md) (design only; gated on #18)
+- [Processing orchestration design](docs/design/PROCESSING_ORCHESTRATION_DESIGN.md)
+- [Processing worker implementation and limitations](docs/design/PROCESSING_WORKER_IMPLEMENTATION.md)
 - [Issue #1 — product foundation](https://github.com/mojtaba-arvin/ghif/issues/1)
 - [Issue #15 — PostgreSQL and MinIO](https://github.com/mojtaba-arvin/ghif/issues/15)
 - [Issue #17 — identity and devices](https://github.com/mojtaba-arvin/ghif/issues/17)
