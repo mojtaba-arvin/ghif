@@ -1,0 +1,40 @@
+name: Pull request policy
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  branch-name:
+    name: Branch name
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Validate human branch name
+        env:
+          BRANCH_NAME: ${{ github.head_ref }}
+        run: python3 scripts/check_branch_name.py "$BRANCH_NAME"
+
+  policy-gate:
+    name: Pull request policy gate
+    if: always()
+    needs: [branch-name]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require branch policy validation
+        env:
+          BRANCH_RESULT: ${{ needs.branch-name.result }}
+        run: |
+          if [ "$BRANCH_RESULT" != "success" ]; then
+            echo "Branch policy validation did not succeed: $BRANCH_RESULT" >&2
+            exit 1
+          fi
+          echo "All configured pull-request policy checks passed."
