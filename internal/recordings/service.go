@@ -241,10 +241,13 @@ func (s *Service) RunWorkers(ctx context.Context, logger *slog.Logger) {
 			logger.Warn("recording session expiry cycle failed")
 		}
 		if time.Since(lastRetention) >= time.Hour {
-			if err := s.ScheduleRetention(ctx); err != nil && logger != nil {
-				logger.Warn("recording retention cycle failed")
+			if err := s.ScheduleRetention(ctx); err != nil {
+				if logger != nil {
+					logger.Warn("recording retention cycle failed")
+				}
+			} else {
+				lastRetention = time.Now()
 			}
-			lastRetention = time.Now()
 		}
 		if err := s.RecoverFinalizations(ctx); err != nil && logger != nil {
 			logger.Warn("recording finalization recovery failed")
