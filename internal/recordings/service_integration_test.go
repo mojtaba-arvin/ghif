@@ -249,7 +249,7 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 		t.Fatalf("unexpected verified media metadata: %+v", validation)
 	}
 	validationResponse := performRecordingRequest(handler, http.MethodGet,
-		"/v1/recordings/"+recording.ID+"/validation", owner.token, nil, nil)
+		"/v1/recording-validations/"+recording.ID", owner.token, nil, nil)
 	if validationResponse.Code != http.StatusOK {
 		t.Fatalf("validation API status=%d body=%s", validationResponse.Code, validationResponse.Body.String())
 	}
