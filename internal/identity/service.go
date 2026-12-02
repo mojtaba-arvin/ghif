@@ -89,7 +89,7 @@ func (s *Service) VerifyOTP(ctx context.Context, challengeID, code, remoteIP str
 		device.DisplayName = strings.TrimSpace(device.DisplayName)
 		device.Platform = strings.TrimSpace(device.Platform)
 		if device.ClientDeviceID == "" || len(device.ClientDeviceID) > 128 || len(device.DisplayName) > 128 || len(device.Platform) > 32 {
-			return IssuedTokens{}, errors.New("invalid device")
+			return IssuedTokens{}, ErrInvalidInput
 		}
 	}
 	for _, char := range code {
@@ -172,7 +172,7 @@ func (s *Service) RegisterDevice(ctx context.Context, userID string, input Devic
 	input.DisplayName = strings.TrimSpace(input.DisplayName)
 	input.Platform = strings.TrimSpace(input.Platform)
 	if input.ClientDeviceID == "" || len(input.ClientDeviceID) > 128 || len(input.DisplayName) > 128 || len(input.Platform) > 32 {
-		return Device{}, errors.New("invalid device")
+		return Device{}, ErrInvalidInput
 	}
 	return s.repository.RegisterDevice(ctx, userID, input)
 }
