@@ -1,0 +1,22 @@
+CREATE TABLE upload_sessions (
+    id UUID PRIMARY KEY,
+    recording_id UUID NOT NULL UNIQUE REFERENCES recordings(id),
+    user_id UUID NOT NULL REFERENCES users(id),
+    device_id UUID NOT NULL REFERENCES devices(id),
+    idempotency_key TEXT NOT NULL,
+    request_fingerprint BYTEA NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('open','finalizing','completed','cancelled','expired','failed')),
+    expected_size BIGINT NOT NULL CHECK (expected_size > 0),
+    expected_sha256 CHAR(64) NOT NULL,
+    content_type TEXT NOT NULL,
+    duration_ms BIGINT,
+    part_size BIGINT NOT NULL CHECK (part_size > 0),
+    expected_parts INTEGER NOT NULL CHECK (expected_parts > 0),
+    expires_at TIMESTAMPTZ NOT NULL,
+    finalize_lease_until TIMESTAMPTZ,
+    finalize_operation_id UUID,
+    final_object_key TEXT UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE(user_id,device_id,idempotency_key)
+);
