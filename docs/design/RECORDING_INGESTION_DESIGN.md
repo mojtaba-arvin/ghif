@@ -1,6 +1,6 @@
 # Recording ingestion state machine and contract-test plan (Issue #18)
 
-**Status:** implementation in progress on `feat/issue-18-recording-ingestion`. Dependencies are merged: #15 in PR #24 (fcc39b93edd1cb4ee6f1d58f44c46b705a8ae9b9), #17 in PR #25 (2a896af33bfcd7f82e41276bbde554fd2495f4cb), and the exact #15 storage audit in PR #26 (9d100a1692aa01d053e0b956669223af1b8a4d49). This branch adds migrations 000012–000019, bounded upload APIs and recovery/cleanup code; it is not yet merged or CI-verified.
+**Status:** implementation in progress on `feat/issue-18-recording-ingestion`. Dependencies are merged: #15 in PR #24 (fcc39b93edd1cb4ee6f1d58f44c46b705a8ae9b9), #17 in PR #25 (2a896af33bfcd7f82e41276bbde554fd2495f4cb), and the exact #15 storage audit in PR #26 (9d100a1692aa01d053e0b956669223af1b8a4d49). This branch adds migrations 000012–000021, bounded upload APIs and recovery/cleanup code; it is not yet merged or CI-verified.
 
 ## Ownership and persistence boundary
 
@@ -193,7 +193,7 @@ The current branch is based on the merged #15/#17 main and adds the following im
 - `POST /v1/recordings/uploads/{sessionID}/finalize`: idempotent finalization.
 - `DELETE /v1/recordings/uploads/{sessionID}`: cancel an open session.
 - `GET /v1/recordings` and `GET /v1/recordings/{recordingID}`: current-device metadata only.
-- `DELETE /v1/recordings/{recordingID}`: asynchronous retryable deletion (202).
+- `DELETE /v1/recordings/{recordingID}`: asynchronous retryable deletion (202).\n- `GET /v1/recordings/{recordingID}/events`: owner-scoped lifecycle audit history.
 
 No endpoint accepts a user ID, device ID, bucket name or object key from the caller. Responses never expose object keys or storage credentials.
 
@@ -216,11 +216,11 @@ Migrations 000012–000019 add:
 - `recordings`: user/device ownership, upload/finalization/uploaded/deletion/terminal state, expected and observed size/hash, opaque final object key, duration hint and timestamps.
 - `upload_sessions`: request fingerprint, unique user/device idempotency key, expected metadata, part plan, expiry and finalization lease/operation ID/key.
 - `upload_parts`: unique part receipts, opaque staging key, expected/observed size/hash, state and lease.
-- `recording_cleanup_jobs`: unique object key, optional recording/part reference, lease, retry count/backoff and generic error code.
+- `recording_cleanup_jobs`: unique object key, optional recording/part reference, fenced worker lease token, retry count/backoff and generic error code.\n- `recording_events`: sequenced, owner-scoped lifecycle events for creation, finalization, upload, cancellation, expiry, deletion request and completed deletion.
 
 Part intents and final object keys are persisted before object writes. Parts are streamed into known-size Store.Put calls; finalization streams parts in order through a bounded reader, computes SHA-256 over the concatenated bytes, then Head-verifies size and stored SHA metadata before one PostgreSQL transaction marks the recording uploaded and inserts `storage_objects` metadata. Upload completion remains distinct from processing completion.
 
-The current Store contract remains Put/Get/Head/Delete only. No List, multipart, conditional write or server-side compose is assumed. Staging cleanup and reconciliation enumerate PostgreSQL rows, not bucket contents. A stale part lease gets a new opaque key and queues the old key for cleanup; a stale finalization lease reuses its persisted final key and Head-verifies before re-streaming. Cleanup uses leases, idempotent Delete + Head absence verification and bounded exponential retry. Retention and expiry enqueue the same cleanup jobs.
+The current Store contract remains Put/Get/Head/Delete only. No List, multipart, conditional write or server-side compose is assumed. Staging cleanup and reconciliation enumerate PostgreSQL rows, not bucket contents. A stale part lease gets a new opaque key and queues the old key for cleanup; a stale finalization lease reuses its persisted final key and Head-verifies before re-streaming. Cleanup uses fenced leases, idempotent Delete + Head absence verification and bounded exponential retry. Lifecycle transitions and deletion are persisted as ordered audit events. Retention and expiry enqueue the same cleanup jobs.
 
 ### Deliberate boundaries / remaining gaps
 
