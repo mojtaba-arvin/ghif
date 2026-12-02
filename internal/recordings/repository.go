@@ -43,7 +43,7 @@ func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempoten
 		return Session{}, ErrInvalidInput
 	}
 	fingerprint := digest([]byte(fmt.Sprintf("%s|%d|%s|%d", request.ContentType, request.ExpectedSize, request.ExpectedSHA256, request.DurationMS)))
-	partCount := int((request.ExpectedSize + s.limits.PartBytes - 1) / s.limits.PartBytes)
+	partCount := int((request.ExpectedSize-1)/s.limits.PartBytes + 1)
 	now := time.Now().UTC()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
