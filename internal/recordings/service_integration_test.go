@@ -140,9 +140,9 @@ func insertRecordingPrincipal(t *testing.T, ctx context.Context, pool *pgxpool.P
 }
 
 func syntheticWAV() []byte {
-	data := make([]byte, 46)
+	data := make([]byte, 60)
 	copy(data[0:4], "RIFF")
-	binary.LittleEndian.PutUint32(data[4:8], 38)
+	binary.LittleEndian.PutUint32(data[4:8], 52)
 	copy(data[8:12], "WAVE")
 	copy(data[12:16], "fmt ")
 	binary.LittleEndian.PutUint32(data[16:20], 16)
@@ -153,7 +153,7 @@ func syntheticWAV() []byte {
 	binary.LittleEndian.PutUint16(data[32:34], 2)
 	binary.LittleEndian.PutUint16(data[34:36], 16)
 	copy(data[36:40], "data")
-	binary.LittleEndian.PutUint32(data[40:44], 2)
+	binary.LittleEndian.PutUint32(data[40:44], 16)
 	data[44], data[45] = 0, 0
 	return data
 }
@@ -200,7 +200,7 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 		t.Fatalf("cross-device session access=%v, want not found", err)
 	}
 
-	for partNumber, start := range []int{0, 16, 32} {
+	for partNumber, start := range []int{0, 16, 32, 48} {
 		end := start + 16
 		if end > len(audio) {
 			end = len(audio)
@@ -454,5 +454,45 @@ func TestExpiredUploadSessionSchedulesPartCleanup(t *testing.T) {
 	}
 	if pending != 0 {
 		t.Fatalf("expired upload staging cleanup pending jobs=%d", pending)
+	}
+}
+
+func TestFinalizeRejectsMalformedMediaAndPersistsRejection(t *testing.T) {
+	service, handler, _, pool, owner, _, ctx := newRecordingIntegration(t)
+	audio := syntheticWAV()
+	binary.LittleEndian.PutUint32(audio[4:8], 1) // valid RIFF signature, impossible declared RIFF length
+	sum := sha256.Sum256(audio)
+	session, err := service.CreateSession(ctx, owner.userID, owner.deviceID, "reject-media-key-0001",
+		CreateRequest{ContentType: "audio/wav", ExpectedSize: int64(len(audio)), ExpectedSHA256: hex.EncodeToString(sum[:]), DurationMS: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for partNumber, start := range []int{0, 16, 32, 48} {
+		end := start + 16
+		if end > len(audio) {
+			end = len(audio)
+		}
+		part := audio[start:end]
+		partSum := sha256.Sum256(part)
+		if _, err = service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, partNumber+1,
+			bytes.NewReader(part), int64(len(part)), hex.EncodeToString(partSum[:])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response := performRecordingRequest(handler, http.MethodPost,
+		"/v1/recordings/uploads/"+session.ID+"/finalize", owner.token, nil, nil)
+	if response.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("malformed media finalize status=%d body=%s", response.Code, response.Body.String())
+	}
+	var state, errorCode, recordingStatus string
+	if err = pool.QueryRow(ctx, "SELECT state,error_code FROM recording_media_validations WHERE recording_id=$1", session.RecordingID).
+		Scan(&state, &errorCode); err != nil {
+		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", session.RecordingID).Scan(&recordingStatus); err != nil {
+		t.Fatal(err)
+	}
+	if state != "rejected" || errorCode != "malformed_media" || recordingStatus != "failed" {
+		t.Fatalf("invalid media was not rejected: validation=%s error=%s recording=%s", state, errorCode, recordingStatus)
 	}
 }
