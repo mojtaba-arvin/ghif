@@ -346,7 +346,7 @@ func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID
 	parts := make([]partWork, 0, session.ExpectedParts)
 	var total int64
 	for rows.Next() {
-		var part part partWork
+		var part partWork
 		var partNumber int
 		var actualSize int64
 		if err = rows.Scan(&partNumber, &part.ID, &part.OperationID, &part.ObjectKey, &part.ExpectedSize, &actualSize, &part.ExpectedHash, &part.ETag); err != nil {
