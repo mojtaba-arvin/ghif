@@ -112,8 +112,12 @@ func (s *Service) VerifyOTP(ctx context.Context, challengeID, code, remoteIP str
 	now := time.Now().UTC()
 	challengeRateKey := keyedDigest(s.otpPepper, "challenge:"+challengeID)
 	ipRateKey := keyedDigest(s.otpPepper, "verify-ip:"+remoteIP)
+	var deviceRateKey []byte
+	if device != nil && device.ClientDeviceID != "" {
+		deviceRateKey = keyedDigest(s.otpPepper, "verify-device:"+device.ClientDeviceID)
+	}
 	identity, err := s.repository.VerifyChallenge(ctx, challengeID, keyedDigest(s.otpPepper, challengeID+":"+code),
-		challengeRateKey, ipRateKey, now, device,
+		challengeRateKey, ipRateKey, deviceRateKey, now, device,
 		SessionInput{ID: sessionID, FamilyID: familyID, RefreshHash: refreshHash, ExpiresAt: now.Add(sessionLifetime)})
 	if err != nil {
 		return IssuedTokens{}, err
