@@ -45,8 +45,8 @@ func NewHTTPHandler(repository *Repository, authenticator processingAuthenticato
 			w.Header().Set("Content-Type", "application/json")
 			if err = json.NewEncoder(w).Encode(RecordingStatusResponse{
 				RecordingID: recordingID,
-				State: state,
-				Jobs: jobs,
+				State:       state,
+				Jobs:        jobs,
 			}); err != nil {
 				return
 			}
