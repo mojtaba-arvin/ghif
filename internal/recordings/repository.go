@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
+	"github.com/mojtaba-arvin/ghif/internal/processing"
 )
 
 type partWork struct {
@@ -465,6 +466,9 @@ func (s *Service) CompleteFinalize(ctx context.Context, work finalizationWork, i
 	if err = insertRecordingEvent(ctx, tx, work.Session.RecordingID, work.UserID, work.DeviceID, "uploaded", "finalizing", "uploaded", "system"); err != nil {
 		return Recording{}, err
 	}
+	if err = processing.EnqueueTx(ctx, tx, work.Session.RecordingID); err != nil {
+		return Recording{}, err
+	}
 	for _, part := range work.Parts {
 		jobID, idErr := newUUID()
 		if idErr != nil {
@@ -676,6 +680,9 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 			return err
 		}
 	}
+	if err = processing.RequestCancellationTx(ctx, tx, recordingID); err != nil {
+		return err
+	}
 	jobID, err := newUUID()
 	if err != nil {
 		return err
@@ -720,6 +727,9 @@ func (s *Service) ScheduleRetention(ctx context.Context) error {
 			return err
 		}
 		if err = insertRecordingEvent(ctx, tx, item.id, item.userID, item.deviceID, "deletion_requested", "uploaded", "deletion_pending", "system"); err != nil {
+			return err
+		}
+		if err = processing.RequestCancellationTx(ctx, tx, item.id); err != nil {
 			return err
 		}
 		jobID, idErr := newUUID()
