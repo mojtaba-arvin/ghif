@@ -112,8 +112,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      minio:
-        condition: service_healthy
+      minio-ready:
+        condition: service_completed_successfully
     networks: [ghif-local]
     ports:
       - "127.0.0.1:8080:8080"
