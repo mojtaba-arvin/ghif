@@ -1,0 +1,379 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/mojtaba-arvin/ghif/internal/database"
+)
+
+func main() {
+	if err := run(context.Background()); err != nil {
+		fmt.Fprintln(os.Stderr, "backup/restore drill failed:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context) error {
+	databaseURL := strings.TrimSpace(os.Getenv("GHIF_TEST_DATABASE_URL"))
+	endpoint := strings.TrimSpace(os.Getenv("GHIF_TEST_S3_ENDPOINT"))
+	accessKey := os.Getenv("GHIF_TEST_S3_ACCESS_KEY")
+	secretKey := os.Getenv("GHIF_TEST_S3_SECRET_KEY")
+	bucketBase := strings.ToLower(strings.TrimSpace(os.Getenv("GHIF_TEST_S3_BUCKET")))
+	if databaseURL == "" || endpoint == "" || accessKey == "" || secretKey == "" || bucketBase == "" {
+		return errors.New("GHIF_TEST_DATABASE_URL and GHIF_TEST_S3_* test settings are required")
+	}
+	if len(bucketBase) > 40 {
+		bucketBase = bucketBase[:40]
+	}
+	id, err := randomID()
+	if err != nil {
+		return err
+	}
+	started := time.Now()
+	backupDir, err := os.MkdirTemp("", "ghif-backup-restore-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(backupDir)
+	if err = os.Chmod(backupDir, 0700); err != nil {
+		return err
+	}
+
+	migrationPool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return fmt.Errorf("create source migration pool: %w", err)
+	}
+	defer migrationPool.Close()
+	if err = database.MigrateUp(ctx, migrationPool); err != nil {
+		return fmt.Errorf("migrate disposable source database: %w", err)
+	}
+	sourceConn, err := pgx.Connect(ctx, databaseURL)
+	if err != nil {
+		return fmt.Errorf("connect source database: %w", err)
+	}
+	defer sourceConn.Close(ctx)
+	userRaw, err := randomID()
+	if err != nil {
+		return err
+	}
+	deviceRaw, err := randomID()
+	if err != nil {
+		return err
+	}
+	recordingRaw, err := randomID()
+	if err != nil {
+		return err
+	}
+	userID, deviceID, recordingID := formatUUID(userRaw), formatUUID(deviceRaw), formatUUID(recordingRaw)
+	objectKey := "backup-drill/" + recordingID + ".wav"
+	objectBytes := syntheticWAV()
+	objectHash := sha256.Sum256(objectBytes)
+	expectedHash := hex.EncodeToString(objectHash[:])
+	phone := "+1555" + id[:7]
+	if _, err = sourceConn.Exec(ctx, "INSERT INTO users(id,phone_e164) VALUES($1,$2)", userID, phone); err != nil {
+		return fmt.Errorf("insert synthetic user: %w", err)
+	}
+	if _, err = sourceConn.Exec(ctx, "INSERT INTO devices(id,user_id,client_device_id) VALUES($1,$2,$3)", deviceID, userID, "backup-drill-"+id); err != nil {
+		return fmt.Errorf("insert synthetic device: %w", err)
+	}
+	if _, err = sourceConn.Exec(ctx, `INSERT INTO recordings(
+		id,user_id,device_id,status,content_type,expected_size,actual_size,expected_sha256,sha256_hex,object_key,duration_ms,uploaded_at
+	) VALUES($1,$2,$3,'uploaded','audio/wav',$4,$4,$5,$5,$6,1,now())`,
+		recordingID, userID, deviceID, len(objectBytes), expectedHash, objectKey); err != nil {
+		return fmt.Errorf("insert synthetic recording: %w", err)
+	}
+	if _, err = sourceConn.Exec(ctx, `INSERT INTO recording_media_validations(
+		recording_id,state,declared_content_type,declared_duration_ms,verified_content_type,container_format,codec,
+		sample_rate,channels,bits_per_sample,verified_duration_ms,data_bytes,metadata_bytes,content_type_mismatch,duration_mismatch
+	) VALUES($1,'accepted','audio/wav',1,'audio/wav','riff-wav','pcm_s16le',16000,1,16,1,$2,$3,false,false)`,
+		recordingID, len(objectBytes)-44, 44); err != nil {
+		return fmt.Errorf("insert accepted media validation: %w", err)
+	}
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", recordingID)
+		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", userID)
+	}()
+
+	useSSL := strings.EqualFold(os.Getenv("GHIF_TEST_S3_USE_SSL"), "true")
+	client, err := minio.New(strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://"), &minio.Options{
+		Creds:  credentials.NewStaticV4(accessKey, secretKey, ""),
+		Secure: useSSL,
+		Region: "us-east-1",
+	})
+	if err != nil {
+		return fmt.Errorf("create object-store client: %w", err)
+	}
+	sourceBucket := bucketBase + "-src-" + id[:8]
+	targetBucket := bucketBase + "-dst-" + id[:8]
+	if err = client.MakeBucket(ctx, sourceBucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
+		return fmt.Errorf("create source fixture bucket: %w", err)
+	}
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = client.RemoveObject(cleanupCtx, sourceBucket, objectKey, minio.RemoveObjectOptions{})
+		_ = client.RemoveBucket(cleanupCtx, sourceBucket)
+	}()
+	if _, err = client.PutObject(ctx, sourceBucket, objectKey, strings.NewReader(string(objectBytes)), int64(len(objectBytes)),
+		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
+		return fmt.Errorf("write source media fixture: %w", err)
+	}
+	sourceObject, err := client.GetObject(ctx, sourceBucket, objectKey, minio.GetObjectOptions{})
+	if err != nil {
+		return fmt.Errorf("read source media fixture: %w", err)
+	}
+	backupFile, err := os.OpenFile(backupDir+"/media.wav", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		_ = sourceObject.Close()
+		return err
+	}
+	_, copyErr := io.Copy(backupFile, sourceObject)
+	closeObjectErr := sourceObject.Close()
+	closeFileErr := backupFile.Close()
+	if copyErr != nil || closeObjectErr != nil || closeFileErr != nil {
+		return errors.New("copy source media into protected backup directory failed")
+	}
+	backedUpBytes, err := os.ReadFile(backupDir + "/media.wav")
+	if err != nil || !validFixture(backedUpBytes, int64(len(objectBytes)), expectedHash) {
+		return errors.New("media backup fixture checksum validation failed")
+	}
+
+	dumpPath := backupDir + "/postgres.dump"
+	dumpFile, err := os.OpenFile(dumpPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
+	if err != nil {
+		return fmt.Errorf("create protected database dump file: %w", err)
+	}
+	if err = dumpFile.Close(); err != nil {
+		return err
+	}
+	backupMount, err := filepath.Abs(backupDir)
+	if err != nil {
+		return err
+	}
+	dockerNetwork := strings.TrimSpace(os.Getenv("GHIF_BACKUP_DOCKER_NETWORK"))
+	if dockerNetwork == "" {
+		dockerNetwork = "host"
+	}
+	dump := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", dockerNetwork,
+		"-v", backupMount+":/backup", "postgres:17.2", "pg_dump",
+		"--format=custom", "--no-owner", "--file", "/backup/postgres.dump", "--dbname", databaseURL)
+	if output, runErr := dump.CombinedOutput(); runErr != nil {
+		return fmt.Errorf("pg_dump container failed: %w: %s", runErr, strings.TrimSpace(string(output)))
+	}
+	if info, statErr := os.Stat(dumpPath); statErr != nil || info.Size() == 0 {
+		return errors.New("database backup dump is empty")
+	}
+	dumpHash, err := fileSHA256(dumpPath)
+	if err != nil {
+		return fmt.Errorf("checksum database backup: %w", err)
+	}
+	manifest := fmt.Sprintf("%s  postgres.dump\n%s  media.wav\n", dumpHash, expectedHash)
+	if err = os.WriteFile(backupDir+"/SHA256SUMS", []byte(manifest), 0600); err != nil {
+		return fmt.Errorf("write backup checksum manifest: %w", err)
+	}
+
+	parsedURL, err := url.Parse(databaseURL)
+	if err != nil || (parsedURL.Scheme != "postgres" && parsedURL.Scheme != "postgresql") {
+		return errors.New("GHIF_TEST_DATABASE_URL must be a postgres:// or postgresql:// URI")
+	}
+	targetDB := "ghif_restore_" + id[:12]
+	adminConfig, err := pgx.ParseConfig(databaseURL)
+	if err != nil {
+		return fmt.Errorf("parse database configuration: %w", err)
+	}
+	adminConfig.Database = "postgres"
+	adminConn, err := pgx.ConnectConfig(ctx, adminConfig)
+	if err != nil {
+		return fmt.Errorf("connect database administrator: %w", err)
+	}
+	if _, err = adminConn.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{targetDB}.Sanitize()); err != nil {
+		adminConn.Close(ctx)
+		return fmt.Errorf("create isolated restore database: %w", err)
+	}
+	adminConn.Close(ctx)
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if conn, connectErr := pgx.ConnectConfig(cleanupCtx, adminConfig); connectErr == nil {
+			_, _ = conn.Exec(cleanupCtx, "DROP DATABASE IF EXISTS "+pgx.Identifier{targetDB}.Sanitize()+" WITH (FORCE)")
+			_ = conn.Close(cleanupCtx)
+		}
+	}()
+
+	targetURL := *parsedURL
+	targetURL.Path = "/" + targetDB
+	restoreStarted := time.Now()
+	restore := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", dockerNetwork,
+		"-v", backupMount+":/backup", "postgres:17.2", "pg_restore",
+		"--clean", "--if-exists", "--no-owner", "--exit-on-error", "--dbname", targetURL.String(), "/backup/postgres.dump")
+	if output, runErr := restore.CombinedOutput(); runErr != nil {
+		return fmt.Errorf("pg_restore container failed: %w: %s", runErr, strings.TrimSpace(string(output)))
+	}
+	restoredConn, err := pgx.Connect(ctx, targetURL.String())
+	if err != nil {
+		return fmt.Errorf("connect restored database: %w", err)
+	}
+	var restoredStatus, restoredUserID, restoredDeviceID, restoredObjectKey, restoredHash, validationState, verifiedType string
+	var restoredSize int64
+	err = restoredConn.QueryRow(ctx, `SELECT r.status,r.user_id::text,r.device_id::text,r.object_key,r.actual_size,r.sha256_hex,
+		v.state,v.verified_content_type
+		FROM recordings r JOIN recording_media_validations v ON v.recording_id=r.id
+		WHERE r.id=$1`, recordingID).Scan(&restoredStatus, &restoredUserID, &restoredDeviceID, &restoredObjectKey,
+		&restoredSize, &restoredHash, &validationState, &verifiedType)
+	_ = restoredConn.Close(ctx)
+	if err != nil {
+		return fmt.Errorf("query restored recording fixture: %w", err)
+	}
+	if restoredStatus != "uploaded" || restoredUserID != userID || restoredDeviceID != deviceID ||
+		restoredObjectKey != objectKey || restoredSize != int64(len(objectBytes)) ||
+		!strings.EqualFold(strings.TrimSpace(restoredHash), expectedHash) ||
+		validationState != "accepted" || verifiedType != "audio/wav" {
+		return errors.New("restored Ghif user/device/recording metadata does not match the backup fixture")
+	}
+
+	if err = client.MakeBucket(ctx, targetBucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
+		return fmt.Errorf("create isolated restore bucket: %w", err)
+	}
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = client.RemoveObject(cleanupCtx, targetBucket, objectKey, minio.RemoveObjectOptions{})
+		_ = client.RemoveBucket(cleanupCtx, targetBucket)
+	}()
+	restoredFile, err := os.Open(backupDir + "/media.wav")
+	if err != nil {
+		return err
+	}
+	if _, err = client.PutObject(ctx, targetBucket, objectKey, restoredFile, int64(len(backedUpBytes)),
+		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
+		_ = restoredFile.Close()
+		return fmt.Errorf("restore media fixture: %w", err)
+	}
+	_ = restoredFile.Close()
+	restoredObject, err := client.GetObject(ctx, targetBucket, objectKey, minio.GetObjectOptions{})
+	if err != nil {
+		return fmt.Errorf("read restored media fixture: %w", err)
+	}
+	restoredBytes, readErr := io.ReadAll(restoredObject)
+	_ = restoredObject.Close()
+	if readErr != nil || !validFixture(restoredBytes, int64(len(objectBytes)), expectedHash) {
+		return errors.New("restored object bytes or SHA-256 mismatch")
+	}
+	missingObject, missingErr := client.GetObject(ctx, targetBucket, "fixtures/missing-"+id+".wav", minio.GetObjectOptions{})
+	if missingErr != nil {
+		return fmt.Errorf("request missing fixture object: %w", missingErr)
+	}
+	_, missingStatErr := missingObject.Stat()
+	_ = missingObject.Close()
+	if missingStatErr == nil {
+		return errors.New("missing object fixture unexpectedly existed")
+	}
+	corrupt := append([]byte(nil), restoredBytes...)
+	corrupt[0] ^= 0xff
+	corruptKey := "fixtures/corrupt-" + id + ".wav"
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = client.RemoveObject(cleanupCtx, targetBucket, corruptKey, minio.RemoveObjectOptions{})
+	}()
+	if _, err = client.PutObject(ctx, targetBucket, corruptKey, strings.NewReader(string(corrupt)), int64(len(corrupt)),
+		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
+		return fmt.Errorf("write corrupt object fixture: %w", err)
+	}
+	corruptObject, err := client.GetObject(ctx, targetBucket, corruptKey, minio.GetObjectOptions{})
+	if err != nil {
+		return fmt.Errorf("read corrupt object fixture: %w", err)
+	}
+	corruptBytes, corruptReadErr := io.ReadAll(corruptObject)
+	_ = corruptObject.Close()
+	if corruptReadErr != nil {
+		return fmt.Errorf("read corrupt object bytes: %w", corruptReadErr)
+	}
+	if validFixture(corruptBytes, int64(len(objectBytes)), expectedHash) {
+		return errors.New("corrupt object fixture unexpectedly passed validation")
+	}
+
+	restoreDuration := time.Since(restoreStarted).Round(time.Millisecond)
+	commit := os.Getenv("GITHUB_SHA")
+	if commit == "" {
+		commit = "local"
+	}
+	runID := os.Getenv("GITHUB_RUN_ID")
+	if runID == "" {
+		runID = "local"
+	}
+	fmt.Printf("backup/restore drill passed: commit=%s run=%s users=1 devices=1 recordings=1 object_size=%d sha256=%s restore_duration=%s total_duration=%s\n",
+		commit, runID, len(restoredBytes), expectedHash, restoreDuration, time.Since(started).Round(time.Millisecond))
+	return nil
+}
+
+func syntheticWAV() []byte {
+	const dataBytes = 32 // 16 mono PCM16 samples at 16 kHz = 1 ms.
+	wav := make([]byte, 44+dataBytes)
+	copy(wav[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(wav[4:8], uint32(len(wav)-8))
+	copy(wav[8:12], "WAVE")
+	copy(wav[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(wav[16:20], 16)
+	binary.LittleEndian.PutUint16(wav[20:22], 1)
+	binary.LittleEndian.PutUint16(wav[22:24], 1)
+	binary.LittleEndian.PutUint32(wav[24:28], 16000)
+	binary.LittleEndian.PutUint32(wav[28:32], 32000)
+	binary.LittleEndian.PutUint16(wav[32:34], 2)
+	binary.LittleEndian.PutUint16(wav[34:36], 16)
+	copy(wav[36:40], "data")
+	binary.LittleEndian.PutUint32(wav[40:44], dataBytes)
+	return wav
+}
+
+func fileSHA256(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	digest := sha256.New()
+	if _, err = io.Copy(digest, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
+}
+
+func validFixture(data []byte, expectedSize int64, expectedSHA string) bool {
+	if int64(len(data)) != expectedSize {
+		return false
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]) == expectedSHA
+}
+
+func formatUUID(raw string) string {
+	return raw[:8] + "-" + raw[8:12] + "-" + raw[12:16] + "-" + raw[16:20] + "-" + raw[20:32]
+}
+
+func randomID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(raw[:]), nil
+}
