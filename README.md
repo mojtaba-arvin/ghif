@@ -15,13 +15,26 @@ Merged on `main`:
 - Independently parsed WAV/PCM media validation and verified metadata (#35).
 - Authenticated user/device-scoped streaming media retrieval and download (#34).
 
+Merged on `main` (December 2026):
+- Go HTTP API foundation, structured logging, health/readiness endpoints and graceful shutdown.
+- PostgreSQL connection pooling, ordered SQL migrations and local Docker Compose with MinIO/S3-compatible storage.
+- Phone identity, OTP challenges, sessions/refresh-token rotation and device registry.
+- Authenticated, bounded, resumable recording uploads, SHA-256 verification, PostgreSQL lifecycle state and cleanup ledger (#18).
+- Independent RIFF/WAVE PCM validation and verified media metadata (#35).
+- Authenticated user/device-scoped streaming media retrieval and download (#34).
+- Durable processing jobs/outbox and lease-fenced worker/provider scaffold (#19, PR #44).
+- Storage-backed VerifiedMediaSource and atomic enqueue in the same transaction as recording finalization (#45, PR #62).
+- Disposable paired PostgreSQL/object-store backup-and-restore drill (#49) and the self-hosted backup/restore runbook (#47, PRs #56/#61).
+
 Under implementation:
-- Optional durable processing jobs/outbox, lease-fenced worker scaffold and versioned VoxPipe Consumer adapter (#19, PR #44). It remains unmounted and requires a storage-backed verified-media source and owner-configured provider tenant mapping.
+- Explicitly managed processing worker process, health/readiness and operator controls (#45).
+- Owner-configured, least-privilege VoxPipe service authentication and tenant mapping (PR #63 is in validation; no real provider credentials are included).
+- Processing status/result retrieval, transcript/derived-artifact persistence and end-to-end worker restart/retry acceptance (#45).
 
 Not implemented yet:
-- Production processing execution: no Ghif storage-backed VerifiedMediaSource, production VoxPipe tenant mapping/credentials, worker startup or transcript/result API is configured.
-- MP3/AAC/FLAC/Ogg/MP4/WebM/AMR parsing, transcoding, speech recognition or forced alignment.
-- Account deletion, cross-device sharing and Remote Vault v1 compatibility. Remote Vault remains provisional and is not required for local self-hosting.
+- Account deletion and complete cross-resource privacy lifecycle (#46).
+- Additional media containers/codecs, transcoding, speech recognition and forced alignment.
+- Remote Vault v1 compatibility. Its draft remains provisional and is not required for local self-hosting.
 
 The legacy `recordings.duration_ms` remains a client-declared hint. Only `recording_media_validations.verified_duration_ms` is independently derived from accepted media. `uploaded` means object bytes are durably stored, integrity-verified and accepted by the configured media validator; it never means processing succeeded.
 
@@ -98,6 +111,10 @@ PostgreSQL/MinIO integration tests use disposable local services. They do not re
 - [Issue #19 — durable processing](https://github.com/mojtaba-arvin/ghif/issues/19)
 - [Issue #34 — authorized media delivery](https://github.com/mojtaba-arvin/ghif/issues/34)
 - [Issue #35 — verified media metadata](https://github.com/mojtaba-arvin/ghif/issues/35)
+- [Issue #45 — end-to-end processing runtime and result API](https://github.com/mojtaba-arvin/ghif/issues/45)
+- [Issue #46 — account deletion and privacy lifecycle](https://github.com/mojtaba-arvin/ghif/issues/46)
+- [Issue #47 — backup/restore runbook](https://github.com/mojtaba-arvin/ghif/issues/47)
+- [Issue #49 — automated paired restore drill](https://github.com/mojtaba-arvin/ghif/issues/49)
 
 ## Governance and license
 

@@ -1,6 +1,6 @@
 # Backup and restore runbook
 
-This is an operator procedure for a self-hosted Ghif deployment using PostgreSQL and an S3-compatible object store. It is not a measured recovery guarantee. RPO/RTO remain unspecified until the automated restore drill in Issue #47 has passed and its elapsed times are recorded.
+This is an operator procedure for a self-hosted Ghif deployment using PostgreSQL and an S3-compatible object store. It is not a measured recovery guarantee. RPO/RTO remain unspecified until the automated restore drill in Issue #49 has passed and its elapsed times are recorded.
 
 ## Recovery invariants
 
@@ -122,9 +122,9 @@ The preserve flag is required: Ghif verifies the stored SHA-256 user metadata on
 
 ## Drill evidence and release gate
 
-Issue #47 requires an automated disposable PostgreSQL/MinIO restore drill. The manual steps above are operator guidance only and do not satisfy that acceptance criterion. Record the exact commit, workflow run, fixture counts, object hashes, restore duration and any failure injection in the issue/PR. Never upload production backups or secrets as CI artifacts.
+Issue #49 delivers an automated disposable PostgreSQL/MinIO restore drill. The manual steps above are operator guidance only and do not satisfy that acceptance criterion. Record the exact commit, workflow run, fixture counts, object hashes, restore duration and any failure injection in the issue/PR. Never upload production backups or secrets as CI artifacts.
 
-Related: local development (../LOCAL_DEVELOPMENT.md), roadmap (../ROADMAP.md), Issue #47.
+Related: local development (../LOCAL_DEVELOPMENT.md), roadmap (../ROADMAP.md), Issue #49.
 
 
 ## Self-hosted release checklist
