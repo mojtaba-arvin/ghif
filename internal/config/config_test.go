@@ -166,7 +166,7 @@ func TestProcessingLoadsLeastPrivilegeTenantScopedOIDCConfiguration(t *testing.T
 		t.Fatalf("processing runtime settings were not loaded: %+v", cfg)
 	}
 	if cfg.VoxPipeTenantID != "8d20a4e1-4d6b-4c4a-9c2a-8b2f3e6d5a10" ||
-		cfg.VoxPipeScope != "ingestion:read ingestion:write" || cfg.VoxPipeClientID != "ghif-worker-test" {
+		cfg.VoxPipeScope != "ingestion:read ingestion:write transcript:result:read" || cfg.VoxPipeClientID != "ghif-worker-test" {
 		t.Fatalf("tenant-scoped VoxPipe settings were not loaded: %+v", cfg)
 	}
 }
