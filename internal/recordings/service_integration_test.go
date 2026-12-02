@@ -307,3 +307,76 @@ func TestRecordingLimitsAndMediaHeader(t *testing.T) {
 		t.Fatal("invalid WAV header was accepted")
 	}
 }
+
+
+func TestFinalizationRecoversAfterObjectCommit(t *testing.T) {
+	service, _, store, _, owner, _, ctx := newRecordingIntegration(t)
+	audio := syntheticWAV()
+	fullSum := sha256.Sum256(audio)
+	fullHash := hex.EncodeToString(fullSum[:])
+	session, err := service.CreateSession(ctx, owner.userID, owner.deviceID, "recover-finalize-key-01",
+		CreateRequest{ContentType: "audio/wav", ExpectedSize: int64(len(audio)), ExpectedSHA256: fullHash, DurationMS: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for partNumber, start := range []int{0, 16, 32} {
+		end := start + 16
+		if end > len(audio) {
+			end = len(audio)
+		}
+		part := audio[start:end]
+		sum := sha256.Sum256(part)
+		if _, err = service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, partNumber+1,
+			bytes.NewReader(part), int64(len(part)), hex.EncodeToString(sum[:])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work, err := service.ClaimFinalize(ctx, owner.userID, owner.deviceID, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Put(ctx, work.FinalObjectKey, bytes.NewReader(audio), int64(len(audio)), "audio/wav",
+		map[string]string{"sha256": fullHash, "recording-id": session.RecordingID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.pool.Exec(ctx, "UPDATE upload_sessions SET finalize_lease_until=now()-interval '1 second' WHERE id=$1", session.ID); err != nil {
+		t.Fatal(err)
+	}
+	recording, err := service.Finalize(ctx, owner.userID, owner.deviceID, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recording.Status != "uploaded" || recording.SHA256 != fullHash {
+		t.Fatalf("recovered finalization did not commit uploaded state: %+v", recording)
+	}
+}
+
+func TestExpiredUploadSessionSchedulesPartCleanup(t *testing.T) {
+	service, _, _, _, owner, _, ctx := newRecordingIntegration(t)
+	service.limits.SessionTTL = time.Millisecond
+	audio := syntheticWAV()
+	sum := sha256.Sum256(audio)
+	session, err := service.CreateSession(ctx, owner.userID, owner.deviceID, "expire-upload-key-0001",
+		CreateRequest{ContentType: "audio/wav", ExpectedSize: int64(len(audio)), ExpectedSHA256: hex.EncodeToString(sum[:]), DurationMS: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if err = service.ExpireSessions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := service.GetSession(ctx, owner.userID, owner.deviceID, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "expired" {
+		t.Fatalf("session status=%s, want expired", got.Status)
+	}
+	recording, err := service.GetRecording(ctx, session.RecordingID, owner.userID, owner.deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recording.Status != "expired" {
+		t.Fatalf("recording status=%s, want expired", recording.Status)
+	}
+}
