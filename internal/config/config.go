@@ -114,7 +114,7 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("GHIF_RECORDING_MAX_DURATION must be a duration")
 		}
 	}
-	if cfg.RecordingMaxBytes <= 0 || cfg.RecordingPartBytes <= 0 || cfg.RecordingPartBytes > cfg.RecordingMaxBytes ||
+	if cfg.RecordingMaxBytes < 16 || cfg.RecordingPartBytes < 16 || cfg.RecordingPartBytes > cfg.RecordingMaxBytes ||
 		cfg.RecordingMaxParts <= 0 || (cfg.RecordingMaxBytes-1)/cfg.RecordingPartBytes+1 > int64(cfg.RecordingMaxParts) ||
 		cfg.RecordingSessionTTL <= 0 || cfg.RecordingRetention <= 0 || cfg.RecordingMaxDuration <= 0 {
 		return Config{}, fmt.Errorf("recording size, part, part-count, session TTL, retention and duration limits must be positive and internally consistent")
