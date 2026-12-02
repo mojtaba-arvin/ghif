@@ -136,9 +136,13 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 		return err
 	}
 	if err = w.provider.Upload(ctx, session, media.Body, media.Size); err != nil {
+		if errors.Is(err, ErrVerifiedMediaMismatch) {
+			_ = w.provider.Cancel(ctx, session.ID)
+		}
 		return w.fail(ctx, job, err)
 	}
 	if verifier, ok := media.Body.(interface{ Verified() bool }); ok && !verifier.Verified() {
+		_ = w.provider.Cancel(ctx, session.ID)
 		_, markErr := w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, "verified_media_stream_incomplete", false, 0)
 		return markErr
 	}
@@ -245,8 +249,11 @@ func (w *Worker) fail(ctx context.Context, job Job, cause error) error {
 	} else if errors.Is(cause, ErrVerifiedMediaMismatch) {
 		retryable = false
 		code = "verified_media_integrity_failure"
+	} else if errors.Is(cause, ErrNotEligible) {
+		retryable = false
+		code = "media_not_eligible"
 	} else if errors.Is(cause, ErrInvalidProviderResponse) || errors.Is(cause, ErrUnsafeUploadURL) ||
-		errors.Is(cause, ErrProviderResponseTooLarge) || errors.Is(cause, ErrNotEligible) {
+		errors.Is(cause, ErrProviderResponseTooLarge) {
 		retryable = false
 		code = "provider_contract_error"
 	}
