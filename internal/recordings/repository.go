@@ -739,14 +739,16 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 			return err
 		}
 		if pending == 0 {
-			var finalObjectKey string
-			if err = tx.QueryRow(ctx, "SELECT COALESCE(object_key,'') FROM recordings WHERE id=$1", recordingID).Scan(&finalObjectKey); err != nil {
+			var finalObjectKey, recordingStatus string
+			if err = tx.QueryRow(ctx, "SELECT COALESCE(object_key,''),status FROM recordings WHERE id=$1", recordingID).Scan(&finalObjectKey, &recordingStatus); err != nil {
 				return err
 			}
-			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID); err != nil {
-				return err
+			if recordingStatus == "deletion_pending" {
+				if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID); err != nil {
+					return err
+				}
 			}
-			if finalObjectKey != "" {
+			if recordingStatus == "deletion_pending" && finalObjectKey != "" {
 				if _, err = tx.Exec(ctx, "DELETE FROM storage_objects WHERE object_key=$1", finalObjectKey); err != nil {
 					return err
 				}
