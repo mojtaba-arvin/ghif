@@ -75,7 +75,6 @@ type VerifiedMediaSource interface {
 }
 
 type RetryPolicy struct {
-	MaxAttempts int
 	BaseDelay   time.Duration
 	MaxDelay    time.Duration
 }
