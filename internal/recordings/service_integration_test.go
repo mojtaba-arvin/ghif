@@ -242,6 +242,24 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	if strings.Contains(finalized.Body.String(), "object_key") {
 		t.Fatal("object storage key leaked in API response")
 	}
+	eventResponse := performRecordingRequest(handler, http.MethodGet, "/v1/recordings/"+recording.ID+"/events", owner.token, nil, nil)
+	if eventResponse.Code != http.StatusOK {
+		t.Fatalf("recording events status=%d body=%s", eventResponse.Code, eventResponse.Body.String())
+	}
+	var eventPayload struct {
+		Events []RecordingEvent `json:"events"`
+	}
+	if err := json.Unmarshal(eventResponse.Body.Bytes(), &eventPayload); err != nil {
+		t.Fatal(err)
+	}
+	if len(eventPayload.Events) != 3 || eventPayload.Events[0].EventType != "created" ||
+		eventPayload.Events[1].EventType != "finalizing" || eventPayload.Events[2].EventType != "uploaded" {
+		t.Fatalf("unexpected lifecycle audit history: %+v", eventPayload.Events)
+	}
+	otherEvents := performRecordingRequest(handler, http.MethodGet, "/v1/recordings/"+recording.ID+"/events", other.token, nil, nil)
+	if otherEvents.Code != http.StatusNotFound {
+		t.Fatalf("cross-user event access status=%d body=%s", otherEvents.Code, otherEvents.Body.String())
+	}
 	otherAccess := performRecordingRequest(handler, http.MethodGet, "/v1/recordings/"+recording.ID, other.token, nil, nil)
 	if otherAccess.Code != http.StatusNotFound {
 		t.Fatalf("cross-user recording access status=%d body=%s", otherAccess.Code, otherAccess.Body.String())
@@ -297,6 +315,13 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	}
 	if metadataCount != 0 {
 		t.Fatalf("storage metadata remains after deletion: %d", metadataCount)
+	}
+	finalEvents, err := service.ListEvents(ctx, recording.ID, owner.userID, owner.deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(finalEvents) != 5 || finalEvents[3].EventType != "deletion_requested" || finalEvents[4].EventType != "deleted" {
+		t.Fatalf("deletion lifecycle was not auditable: %+v", finalEvents)
 	}
 	if _, err = store.Head(ctx, finalObjectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
 		t.Fatalf("final object still exists after cleanup: %v", err)
