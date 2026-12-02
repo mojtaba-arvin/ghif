@@ -49,24 +49,38 @@ func NewRepository(pool *pgxpool.Pool) (*Repository, error) {
 // Enqueue is intentionally separate from recording finalization. Callers must
 // provide the owning user/device and invoke it only after #35 validation commits.
 func (r *Repository) Enqueue(ctx context.Context, recordingID, userID, deviceID, workflowVersion string, maxAttempts int) (Job, error) {
-	if !validUUID(recordingID) || !validUUID(userID) || !validUUID(deviceID) ||
-		len(workflowVersion) < 1 || len(workflowVersion) > 64 || maxAttempts < 1 || maxAttempts > 20 {
-		return Job{}, ErrNotEligible
-	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return Job{}, err
 	}
 	defer tx.Rollback(ctx)
+	job, err := r.EnqueueTx(ctx, tx, recordingID, userID, deviceID, workflowVersion, maxAttempts)
+	if err != nil {
+		return Job{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Job{}, err
+	}
+	return job, nil
+}
+
+// EnqueueTx inserts the job and outbox row in the caller's transaction. It is
+// used by recording finalization so uploaded state and enqueue are atomic.
+func (r *Repository) EnqueueTx(ctx context.Context, tx pgx.Tx, recordingID, userID, deviceID, workflowVersion string, maxAttempts int) (Job, error) {
+	if tx == nil || !validUUID(recordingID) || !validUUID(userID) || !validUUID(deviceID) ||
+		len(workflowVersion) < 1 || len(workflowVersion) > 64 || maxAttempts < 1 || maxAttempts > 20 {
+		return Job{}, ErrNotEligible
+	}
 
 	var eligible bool
-	err = tx.QueryRow(ctx, `SELECT true
+	err := tx.QueryRow(ctx, `SELECT true
 		FROM recordings rec
 		JOIN devices d ON d.id=rec.device_id
 		JOIN recording_media_validations v ON v.recording_id=rec.id
 		WHERE rec.id=$1 AND rec.user_id=$2 AND rec.device_id=$3 AND d.revoked_at IS NULL
 			AND rec.status='uploaded' AND rec.deleted_at IS NULL AND v.state='accepted'
-		FOR SHARE OF rec,d`, recordingID, userID, deviceID).Scan(&eligible)
+			AND v.verified_content_type='audio/wav'
+		FOR SHARE OF rec,d,v`, recordingID, userID, deviceID).Scan(&eligible)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotEligible
 	}
@@ -108,9 +122,6 @@ func (r *Repository) Enqueue(ctx context.Context, recordingID, userID, deviceID,
 	_, err = tx.Exec(ctx, `INSERT INTO processing_outbox(id,job_id,state) VALUES($1,$2,'pending')
 		ON CONFLICT(job_id) DO NOTHING`, outboxID, job.ID)
 	if err != nil {
-		return Job{}, err
-	}
-	if err = tx.Commit(ctx); err != nil {
 		return Job{}, err
 	}
 	return job, nil
