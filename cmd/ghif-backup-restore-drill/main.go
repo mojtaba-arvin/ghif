@@ -153,19 +153,24 @@ func run(ctx context.Context) error {
 	}
 	sourceBucket := bucketBase + "-src-" + id[:8]
 	targetBucket := bucketBase + "-dst-" + id[:8]
+	objectKey := "fixtures/" + id + ".wav"
 	if err = client.MakeBucket(ctx, sourceBucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
 		return fmt.Errorf("create source fixture bucket: %w", err)
 	}
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = client.RemoveObject(cleanupCtx, sourceBucket, objectKey, minio.RemoveObjectOptions{})
+		_ = client.RemoveBucket(cleanupCtx, sourceBucket)
+	}()
 	if err = client.MakeBucket(ctx, targetBucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
 		return fmt.Errorf("create isolated restore bucket: %w", err)
 	}
-
-	objectKey := "fixtures/" + id + ".wav"
 	defer func() {
-		_ = client.RemoveObject(context.Background(), sourceBucket, objectKey, minio.RemoveObjectOptions{})
-		_ = client.RemoveBucket(context.Background(), sourceBucket)
-		_ = client.RemoveObject(context.Background(), targetBucket, objectKey, minio.RemoveObjectOptions{})
-		_ = client.RemoveBucket(context.Background(), targetBucket)
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = client.RemoveObject(cleanupCtx, targetBucket, objectKey, minio.RemoveObjectOptions{})
+		_ = client.RemoveBucket(cleanupCtx, targetBucket)
 	}()
 	objectBytes := []byte("synthetic-ghif-media-backup-restore-fixture-" + id)
 	objectHash := sha256.Sum256(objectBytes)
@@ -212,12 +217,32 @@ func run(ctx context.Context) error {
 	if readErr != nil || !validFixture(restoredBytes, int64(len(objectBytes)), expectedHash) {
 		return errors.New("restored object bytes or SHA-256 mismatch")
 	}
-	if validFixture(nil, int64(len(objectBytes)), expectedHash) {
-		return errors.New("missing object fixture unexpectedly passed validation")
+	missingObject, missingErr := client.GetObject(ctx, targetBucket, "fixtures/missing-"+id+".wav", minio.GetObjectOptions{})
+	if missingErr != nil {
+		return fmt.Errorf("request missing fixture object: %w", missingErr)
+	}
+	_, missingStatErr := missingObject.Stat()
+	_ = missingObject.Close()
+	if missingStatErr == nil {
+		return errors.New("missing object fixture unexpectedly existed")
 	}
 	corrupt := append([]byte(nil), restoredBytes...)
 	corrupt[0] ^= 0xff
-	if validFixture(corrupt, int64(len(objectBytes)), expectedHash) {
+	corruptKey := "fixtures/corrupt-" + id + ".wav"
+	if _, err = client.PutObject(ctx, targetBucket, corruptKey, strings.NewReader(string(corrupt)), int64(len(corrupt)),
+		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
+		return fmt.Errorf("write corrupt object fixture: %w", err)
+	}
+	corruptObject, err := client.GetObject(ctx, targetBucket, corruptKey, minio.GetObjectOptions{})
+	if err != nil {
+		return fmt.Errorf("read corrupt object fixture: %w", err)
+	}
+	corruptBytes, corruptReadErr := io.ReadAll(corruptObject)
+	_ = corruptObject.Close()
+	if corruptReadErr != nil {
+		return fmt.Errorf("read corrupt object bytes: %w", corruptReadErr)
+	}
+	if validFixture(corruptBytes, int64(len(objectBytes)), expectedHash) {
 		return errors.New("corrupt object fixture unexpectedly passed validation")
 	}
 
