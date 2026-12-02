@@ -36,6 +36,52 @@ services:
       - "127.0.0.1:9001:9001"
     restart: unless-stopped
 
+  worker:
+    profiles: ["processing"]
+    image: golang:1.24
+    working_dir: /workspace
+    command: ["go", "run", "./cmd/ghif-worker"]
+    volumes:
+      - .:/workspace
+    environment:
+      GHIF_PROCESSING_ENABLED: "true"
+      GHIF_HTTP_ADDR: ":8080"
+      GHIF_SHUTDOWN_TIMEOUT: ${GHIF_SHUTDOWN_TIMEOUT:-10s}
+      GHIF_LOG_LEVEL: ${GHIF_LOG_LEVEL:-info}
+      GHIF_DATABASE_URL: postgres://ghif:${POSTGRES_PASSWORD:-ghif-local-only}@postgres:5432/ghif?sslmode=disable
+      GHIF_S3_ENDPOINT: minio:9000
+      GHIF_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-ghif-local}
+      GHIF_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-ghif-local-only-change-me}
+      GHIF_S3_BUCKET: ${GHIF_S3_BUCKET:-ghif-audio}
+      GHIF_S3_REGION: ${GHIF_S3_REGION:-us-east-1}
+      GHIF_S3_USE_SSL: "false"
+      GHIF_RECORDING_MAX_BYTES: ${GHIF_RECORDING_MAX_BYTES:-536870912}
+      GHIF_WORKER_HTTP_ADDR: ":8081"
+      GHIF_PROCESSING_CONCURRENCY: ${GHIF_PROCESSING_CONCURRENCY:-1}
+      GHIF_PROCESSING_POLL_INTERVAL: ${GHIF_PROCESSING_POLL_INTERVAL:-15s}
+      GHIF_PROCESSING_LEASE_DURATION: ${GHIF_PROCESSING_LEASE_DURATION:-15m}
+      GHIF_PROCESSING_RETRY_BASE_DELAY: ${GHIF_PROCESSING_RETRY_BASE_DELAY:-5s}
+      GHIF_PROCESSING_RETRY_MAX_DELAY: ${GHIF_PROCESSING_RETRY_MAX_DELAY:-5m}
+      GHIF_VOXPIPE_BASE_URL: ${GHIF_VOXPIPE_BASE_URL:-}
+      GHIF_VOXPIPE_OIDC_TOKEN_URL: ${GHIF_VOXPIPE_OIDC_TOKEN_URL:-}
+      GHIF_VOXPIPE_OIDC_CLIENT_ID: ${GHIF_VOXPIPE_OIDC_CLIENT_ID:-}
+      GHIF_VOXPIPE_OIDC_CLIENT_SECRET: ${GHIF_VOXPIPE_OIDC_CLIENT_SECRET:-}
+      GHIF_VOXPIPE_OIDC_ISSUER: ${GHIF_VOXPIPE_OIDC_ISSUER:-}
+      GHIF_VOXPIPE_OIDC_AUDIENCE: ${GHIF_VOXPIPE_OIDC_AUDIENCE:-}
+      GHIF_VOXPIPE_OIDC_TENANT_ID: ${GHIF_VOXPIPE_OIDC_TENANT_ID:-}
+      GHIF_VOXPIPE_OIDC_SCOPE: ${GHIF_VOXPIPE_OIDC_SCOPE:-ingestion:read ingestion:write}
+      GHIF_VOXPIPE_TOKEN_TIMEOUT: ${GHIF_VOXPIPE_TOKEN_TIMEOUT:-10s}
+      GHIF_VOXPIPE_REQUEST_TIMEOUT: ${GHIF_VOXPIPE_REQUEST_TIMEOUT:-5m}
+      GHIF_VOXPIPE_MAX_RESPONSE_BYTES: ${GHIF_VOXPIPE_MAX_RESPONSE_BYTES:-1048576}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks: [ghif-local]
+    ports:
+      - "127.0.0.1:8081:8081"
+
 volumes:
   postgres-data:
   minio-data:
