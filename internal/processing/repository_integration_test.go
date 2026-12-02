@@ -119,6 +119,13 @@ func TestProcessingRepositoryRequiresAcceptedValidationAndEnqueuesIdempotently(t
 	if _, err = repository.Enqueue(ctx, accepted.ID, rejected.UserID, rejected.DeviceID, "speech-v3", 5); !errors.Is(err, ErrNotEligible) {
 		t.Fatalf("cross-user/device enqueue: %v", err)
 	}
+	revoked := insertProcessingRecording(t, ctx, pool, "accepted")
+	if _, err = pool.Exec(ctx, "UPDATE devices SET revoked_at=now() WHERE id=$1", revoked.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = revoked.enqueue(repository, ctx, "speech-v1", 5); !errors.Is(err, ErrNotEligible) {
+		t.Fatalf("revoked-device enqueue: %v", err)
+	}
 	var outboxCount int
 	if err = pool.QueryRow(ctx, "SELECT count(*) FROM processing_outbox WHERE job_id=$1", first.ID).Scan(&outboxCount); err != nil {
 		t.Fatal(err)
