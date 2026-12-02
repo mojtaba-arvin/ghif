@@ -3,7 +3,6 @@ package recordings
 import (
 	"context"
 	"errors"
-	"math"
 	"time"
 
 	"github.com/mojtaba-arvin/ghif/internal/media"
@@ -40,7 +39,8 @@ func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork
 	declaredType := normalizeContentType(work.Session.ContentType)
 	verifiedMS := int64((metadata.Duration + time.Millisecond - 1) / time.Millisecond)
 	typeMismatch := declaredType != metadata.MIMEType
-	durationMismatch := absInt64(declaredDuration-verifiedMS) > 250
+	durationDelta := declaredDuration - verifiedMS
+	durationMismatch := durationDelta > 250 || durationDelta < -250
 	_, err = s.pool.Exec(ctx, `INSERT INTO recording_media_validations(
 		recording_id,state,declared_content_type,declared_duration_ms,verified_content_type,container_format,codec,
 		sample_rate,channels,bits_per_sample,verified_duration_ms,data_bytes,metadata_bytes,
@@ -85,16 +85,6 @@ func mediaValidationErrorCode(err error) string {
 	default:
 		return "malformed_media"
 	}
-}
-
-func absInt64(value int64) int64 {
-	if value == math.MinInt64 {
-		return math.MaxInt64
-	}
-	if value < 0 {
-		return -value
-	}
-	return value
 }
 
 func (s *Service) GetMediaValidation(ctx context.Context, recordingID, userID, deviceID string) (MediaValidation, error) {
