@@ -253,6 +253,14 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	if _, err := store.Head(ctx, finalObjectKey); err != nil {
 		t.Fatalf("final object missing after finalize: %v", err)
 	}
+	var metadataSize int64
+	var metadataHash string
+	if err := pool.QueryRow(ctx, "SELECT size_bytes,sha256_hex FROM storage_objects WHERE object_key=$1", finalObjectKey).Scan(&metadataSize, &metadataHash); err != nil {
+		t.Fatal(err)
+	}
+	if metadataSize != int64(len(audio)) || metadataHash != fullHash {
+		t.Fatalf("storage metadata mismatch: size=%d hash=%s", metadataSize, metadataHash)
+	}
 	for i := 0; i < 10; i++ {
 		_ = service.ProcessCleanup(ctx)
 	}
