@@ -98,6 +98,10 @@ func (s *Service) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	writeAuthJSON(w, http.StatusOK, tokens)
 }
 
+func (s *Service) RequireAuth(next http.Handler) http.Handler {
+	return s.requireAuth(next)
+}
+
 func (s *Service) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -115,8 +119,13 @@ func (s *Service) requireAuth(next http.Handler) http.Handler {
 	})
 }
 
+func PrincipalFromContext(ctx context.Context) (Principal, bool) {
+	principal, ok := ctx.Value(principalKey{}).(Principal)
+	return principal, ok
+}
+
 func principalFromRequest(r *http.Request) Principal {
-	principal, _ := r.Context().Value(principalKey{}).(Principal)
+	principal, _ := PrincipalFromContext(r.Context())
 	return principal
 }
 
