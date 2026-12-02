@@ -57,18 +57,6 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
-      minio:
-        image: ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
-        env:
-          MINIO_ROOT_USER: ghif-test
-          MINIO_ROOT_PASSWORD: ghif-test-secret
-        ports:
-          - 9000:9000
-        options: >-
-          --health-cmd "curl -f http://localhost:9000/minio/health/live || exit 1"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     steps:
       - name: Check out exact PR head
         uses: actions/checkout@v4
@@ -80,6 +68,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Start disposable MinIO
+        run: |
+          docker run -d --name ghif-minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=ghif-test \
+            -e MINIO_ROOT_PASSWORD=ghif-test-secret \
+            ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9 \
+            server /data --console-address ":9001"
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://localhost:9000/minio/health/live >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          docker logs ghif-minio
+          exit 1
       - name: Verify formatting
         run: make fmt-check
       - name: Run unit, race and local integration tests
