@@ -81,7 +81,7 @@ func Load(getenv func(string) string) (Config, error) {
 		ProcessingRetryBaseDelay: 5 * time.Second,
 		ProcessingRetryMaxDelay:  5 * time.Minute,
 		WorkerHTTPAddr:           ":8081",
-		VoxPipeScope:             "ingestion:read ingestion:write",
+		VoxPipeScope:             "ingestion:read ingestion:write transcript:result:read",
 		VoxPipeTokenTimeout:      10 * time.Second,
 		VoxPipeRequestTimeout:    5 * time.Minute,
 		VoxPipeMaxResponseBytes:  1 << 20,
@@ -242,7 +242,7 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("processing requires GHIF_VOXPIPE_BASE_URL and an OIDC client credential with explicit issuer, audience and tenant UUID mapping")
 		}
 		if !validIngestionScopes(cfg.VoxPipeScope) {
-			return Config{}, fmt.Errorf("GHIF_VOXPIPE_OIDC_SCOPE must contain exactly ingestion:read and ingestion:write")
+			return Config{}, fmt.Errorf("GHIF_VOXPIPE_OIDC_SCOPE must contain exactly ingestion:read, ingestion:write and transcript:result:read")
 		}
 		if cfg.ProcessingLeaseDuration <= cfg.VoxPipeRequestTimeout+30*time.Second {
 			return Config{}, fmt.Errorf("GHIF_PROCESSING_LEASE_DURATION must exceed GHIF_VOXPIPE_REQUEST_TIMEOUT by at least 30s")
@@ -313,11 +313,17 @@ func validUUID(value string) bool {
 
 func validIngestionScopes(value string) bool {
 	scopes := strings.Fields(value)
-	if len(scopes) != 2 {
+	if len(scopes) != 3 {
 		return false
 	}
-	return (scopes[0] == "ingestion:read" && scopes[1] == "ingestion:write") ||
-		(scopes[0] == "ingestion:write" && scopes[1] == "ingestion:read")
+	seen := map[string]bool{}
+	for _, scope := range scopes {
+		if seen[scope] {
+			return false
+		}
+		seen[scope] = true
+	}
+	return seen["ingestion:read"] && seen["ingestion:write"] && seen["transcript:result:read"]
 }
 
 func valueOr(value, fallback string) string {
