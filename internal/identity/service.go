@@ -3,7 +3,6 @@ package identity
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -72,7 +71,9 @@ func (s *Service) RequestOTP(ctx context.Context, phone, region, remoteIP string
 		return "", time.Time{}, err
 	}
 	if err = s.delivery.Send(ctx, normalized, code); err != nil {
-		_ = s.repository.MarkDeliveryFailed(context.Background(), challengeID)
+		markCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = s.repository.MarkDeliveryFailed(markCtx, challengeID)
 		return "", time.Time{}, ErrDeliveryUnavailable
 	}
 	return challengeID, expiresAt, nil
@@ -82,6 +83,14 @@ func (s *Service) VerifyOTP(ctx context.Context, challengeID, code, remoteIP str
 	challengeID = strings.TrimSpace(challengeID)
 	if challengeID == "" || len(code) != 6 {
 		return IssuedTokens{}, ErrUnauthorized
+	}
+	if device != nil {
+		device.ClientDeviceID = strings.TrimSpace(device.ClientDeviceID)
+		device.DisplayName = strings.TrimSpace(device.DisplayName)
+		device.Platform = strings.TrimSpace(device.Platform)
+		if device.ClientDeviceID == "" || len(device.ClientDeviceID) > 128 || len(device.DisplayName) > 128 || len(device.Platform) > 32 {
+			return IssuedTokens{}, errors.New("invalid device")
+		}
 	}
 	for _, char := range code {
 		if char < '0' || char > '9' {
@@ -183,8 +192,5 @@ func (s *Service) newRefreshToken() (string, []byte, error) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	hash := keyedDigest(s.refreshPepper, token)
-	if subtle.ConstantTimeCompare(hash, make([]byte, len(hash))) == 1 {
-		return "", nil, ErrUnauthorized
-	}
 	return token, hash, nil
 }
