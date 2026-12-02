@@ -88,7 +88,7 @@ func TestAuthRequiresOwnerConfiguration(t *testing.T) {
 func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	values := map[string]string{
 		"GHIF_AUTH_ENABLED":                  "true",
-		"GHIF_DATABASE_URL":                                 "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_DATABASE_URL":                  "postgres://test:test@localhost:5432/ghif?sslmode=disable",
 		"GHIF_AUTH_OTP_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_AUTH_REFRESH_PEPPER":           base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
