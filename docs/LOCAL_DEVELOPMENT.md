@@ -49,3 +49,16 @@ Compose uses named volumes `postgres-data` and `minio-data`. `docker compose dow
 - If MinIO rejects credentials, ensure `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` match `GHIF_S3_ACCESS_KEY` / `GHIF_S3_SECRET_KEY` in your local `.env`.
 - If a migration fails, inspect the first failing SQL statement and `schema_migrations`; do not delete the migration ledger manually.
 - Do not expose the example credentials or bind the local services to public interfaces.
+
+
+## Identity and OTP
+
+Identity endpoints are disabled by default (`GHIF_AUTH_ENABLED=false`). To enable them, the deployment owner must provide:
+- PostgreSQL connection configuration.
+- Three base64 secrets: OTP verifier pepper, refresh-token pepper and an Ed25519 private-key seed (or 64-byte private key).
+- An access-token key ID, issuer and audience.
+- `GHIF_OTP_PROVIDER=kavenegar`, plus the owner's Kavenegar API key and verification template.
+
+Generate independent local-only secrets with `openssl rand -base64 32`; do not reuse the same value for OTP, refresh tokens and the Ed25519 seed. Example non-secret settings are `GHIF_AUTH_ACCESS_TOKEN_KEY_ID=ed25519-local`, `GHIF_AUTH_ISSUER=ghif-local` and `GHIF_AUTH_AUDIENCE=ghif-api`. Set `GHIF_AUTH_ENABLED=true` only after all required values are supplied through the deployment environment or secret manager.
+
+The optional Kavenegar adapter is never called in CI. The deterministic in-memory fake delivery provider is used by tests only. If auth is disabled, no identity routes are mounted. If auth is enabled, OTP delivery requires the configured owner-provided provider; no plaintext OTP, refresh token or provider key is written to application logs or PostgreSQL.
