@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
 from scripts.check_commit_message import validate_commit_message
 
@@ -72,6 +75,24 @@ class CommitMessageTests(unittest.TestCase):
                 require_breaking_footer=False,
             )
         )
+
+    def test_cli_exit_codes_and_diagnostics(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        script = root / "scripts" / "check_commit_message.py"
+        valid = subprocess.run(
+            [sys.executable, str(script), "--message",
+             "feat(api): add a valid endpoint"],
+            cwd=root, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(valid.returncode, 0)
+        self.assertIn("Valid commit message", valid.stdout)
+
+        invalid = subprocess.run(
+            [sys.executable, str(script), "--message", "updates"],
+            cwd=root, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(invalid.returncode, 1)
+        self.assertIn("Invalid commit message", invalid.stderr)
 
 
 if __name__ == "__main__":
