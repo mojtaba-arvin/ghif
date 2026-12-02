@@ -3,6 +3,7 @@ package identity
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"bytes"
 	"strings"
 	"testing"
 )
@@ -11,6 +12,9 @@ func TestAccessTokenValidation(t *testing.T) {
 	public, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !bytes.Equal(public, private.Public().(ed25519.PublicKey)) {
+		t.Fatal("generated public key does not match private key")
 	}
 	manager, err := NewTokenManager(private, "key-1", "ghif-test", "ghif-api")
 	if err != nil {
@@ -34,9 +38,15 @@ func TestAccessTokenValidation(t *testing.T) {
 	if _, err = wrongAudience.Parse(signed); err == nil {
 		t.Fatal("wrong audience must be rejected")
 	}
-	tampered := signed[:len(signed)-1] + strings.Repeat("A", 1)
+	signatureStart := strings.LastIndex(signed, ".") + 1
+	signature := []byte(signed[signatureStart:])
+	if signature[0] == 'A' {
+		signature[0] = 'B'
+	} else {
+		signature[0] = 'A'
+	}
+	tampered := signed[:signatureStart] + string(signature)
 	if _, err = manager.Parse(tampered); err == nil {
 		t.Fatal("tampered token must be rejected")
 	}
-	_ = public
 }
