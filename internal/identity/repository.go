@@ -108,15 +108,17 @@ func (r *Repository) CreateChallenge(ctx context.Context, input ChallengeInput, 
 
 func consumeRateLimit(ctx context.Context, tx pgx.Tx, key []byte, now time.Time) (int, error) {
 	var count int
+	windowCutoff := now.Add(-time.Minute)
 	err := tx.QueryRow(ctx, `INSERT INTO auth_rate_limits(bucket_key,window_started_at,request_count,updated_at)
 		VALUES($1,$2,1,$2)
 		ON CONFLICT(bucket_key) DO UPDATE SET
-			request_count=CASE WHEN auth_rate_limits.window_started_at <= $2 - interval '1 minute' THEN 1 ELSE auth_rate_limits.request_count+1 END,
-			window_started_at=CASE WHEN auth_rate_limits.window_started_at <= $2 - interval '1 minute' THEN $2 ELSE auth_rate_limits.window_started_at END,
+			request_count=CASE WHEN auth_rate_limits.window_started_at <= $3 THEN 1 ELSE auth_rate_limits.request_count+1 END,
+			window_started_at=CASE WHEN auth_rate_limits.window_started_at <= $3 THEN $2 ELSE auth_rate_limits.window_started_at END,
 			updated_at=$2
-		RETURNING request_count`, key, now).Scan(&count)
+		RETURNING request_count`, key, now, windowCutoff).Scan(&count)
 	if err == nil && count == 1 {
-		_, err = tx.Exec(ctx, "DELETE FROM auth_rate_limits WHERE updated_at < $1 - interval '24 hours'", now)
+		retentionCutoff := now.Add(-24 * time.Hour)
+		_, err = tx.Exec(ctx, "DELETE FROM auth_rate_limits WHERE updated_at < $1", retentionCutoff)
 	}
 	return count, err
 }
