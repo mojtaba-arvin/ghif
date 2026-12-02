@@ -1,0 +1,706 @@
+package recordings
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type partWork struct {
+	ID string
+	OperationID string
+	ObjectKey string
+	ExpectedSize int64
+	ExpectedHash string
+	AlreadyStored bool
+	ETag string
+}
+
+type finalizationWork struct {
+	Session Session
+	OperationID string
+	FinalObjectKey string
+	Parts []partWork
+	AlreadyCompleted bool
+	Recording Recording
+}
+
+func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempotencyKey string, request CreateRequest) (Session, error) {
+	request.ContentType = normalizeContentType(request.ContentType)
+	if err := s.ValidateCreateRequest(request); err != nil {
+		return Session{}, err
+	}
+	if idempotencyKey == "" || len(idempotencyKey) > 128 || len(idempotencyKey) < 8 {
+		return Session{}, ErrInvalidInput
+	}
+	fingerprint := digest([]byte(fmt.Sprintf("%s|%d|%s|%d", request.ContentType, request.ExpectedSize, request.ExpectedSHA256, request.DurationMS)))
+	partCount := int((request.ExpectedSize + s.limits.PartBytes - 1) / s.limits.PartBytes)
+	now := time.Now().UTC()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Session{}, fmt.Errorf("begin upload session: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var deviceActive bool
+	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM devices WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL)", deviceID, userID).Scan(&deviceActive); err != nil {
+		return Session{}, fmt.Errorf("check recording device: %w", err)
+	}
+	if !deviceActive {
+		return Session{}, ErrNotFound
+	}
+
+	existing, loadErr := scanSession(tx.QueryRow(ctx, `SELECT id,recording_id,status,content_type,expected_size,expected_sha256,part_size,expected_parts,expires_at,created_at
+		FROM upload_sessions WHERE user_id=$1 AND device_id=$2 AND idempotency_key=$3 FOR UPDATE`, userID, deviceID, idempotencyKey))
+	if loadErr == nil {
+		var storedFingerprint []byte
+		if err = tx.QueryRow(ctx, "SELECT request_fingerprint FROM upload_sessions WHERE id=$1", existing.ID).Scan(&storedFingerprint); err != nil {
+			return Session{}, fmt.Errorf("load idempotency fingerprint: %w", err)
+		}
+		if string(storedFingerprint) != fingerprint {
+			return Session{}, ErrConflict
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return Session{}, err
+		}
+		return existing, nil
+	}
+	if !errors.Is(loadErr, pgx.ErrNoRows) {
+		return Session{}, fmt.Errorf("check upload idempotency: %w", loadErr)
+	}
+	var openCount int
+	if err = tx.QueryRow(ctx, "SELECT count(*) FROM upload_sessions WHERE user_id=$1 AND device_id=$2 AND status IN ('open','finalizing') AND expires_at>$3", userID, deviceID, now).Scan(&openCount); err != nil {
+		return Session{}, fmt.Errorf("count open upload sessions: %w", err)
+	}
+	if openCount >= 3 {
+		return Session{}, ErrConflict
+	}
+
+	recordingID, err := newUUID()
+	if err != nil {
+		return Session{}, err
+	}
+	sessionID, err := newUUID()
+	if err != nil {
+		return Session{}, err
+	}
+	expiresAt := now.Add(s.limits.SessionTTL)
+	_, err = tx.Exec(ctx, `INSERT INTO recordings(id,user_id,device_id,status,content_type,expected_size,expected_sha256,duration_ms)
+		VALUES($1,$2,$3,'uploading',$4,$5,$6,$7)`, recordingID, userID, deviceID, request.ContentType, request.ExpectedSize, request.ExpectedSHA256, request.DurationMS)
+	if err != nil {
+		return Session{}, fmt.Errorf("create recording metadata: %w", err)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO upload_sessions(id,recording_id,user_id,device_id,idempotency_key,request_fingerprint,status,
+		expected_size,expected_sha256,content_type,duration_ms,part_size,expected_parts,expires_at)
+		VALUES($1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11,$12,$13)`,
+		sessionID, recordingID, userID, deviceID, idempotencyKey, []byte(fingerprint),
+		request.ExpectedSize, request.ExpectedSHA256, request.ContentType, request.DurationMS,
+		s.limits.PartBytes, partCount, expiresAt)
+	if err != nil {
+		return Session{}, fmt.Errorf("create upload session: %w", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Session{}, fmt.Errorf("commit upload session: %w", err)
+	}
+	return Session{ID: sessionID, RecordingID: recordingID, Status: "open", ContentType: request.ContentType,
+		ExpectedSize: request.ExpectedSize, ExpectedSHA256: request.ExpectedSHA256, PartSize: s.limits.PartBytes,
+		ExpectedParts: partCount, ExpiresAt: expiresAt, CreatedAt: now}, nil
+}
+
+func scanSession(row pgx.Row) (Session, error) {
+	var session Session
+	err := row.Scan(&session.ID, &session.RecordingID, &session.Status, &session.ContentType, &session.ExpectedSize,
+		&session.ExpectedSHA256, &session.PartSize, &session.ExpectedParts, &session.ExpiresAt, &session.CreatedAt)
+	return session, err
+}
+
+func (s *Service) GetSession(ctx context.Context, userID, deviceID, sessionID string) (Session, []PartReceipt, error) {
+	session, err := scanSession(s.pool.QueryRow(ctx, `SELECT id,recording_id,status,content_type,expected_size,expected_sha256,part_size,expected_parts,expires_at,created_at
+		FROM upload_sessions WHERE id=$1 AND user_id=$2 AND device_id=$3`, sessionID, userID, deviceID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Session{}, nil, ErrNotFound
+	}
+	if err != nil {
+		return Session{}, nil, fmt.Errorf("get upload session: %w", err)
+	}
+	rows, err := s.pool.Query(ctx, "SELECT part_number,actual_size,sha256_hex,status FROM upload_parts WHERE session_id=$1 ORDER BY part_number", sessionID)
+	if err != nil {
+		return Session{}, nil, fmt.Errorf("list upload parts: %w", err)
+	}
+	defer rows.Close()
+	parts := make([]PartReceipt, 0)
+	for rows.Next() {
+		var part PartReceipt
+		if err = rows.Scan(&part.PartNumber, &part.Size, &part.SHA256, &part.Status); err != nil {
+			return Session{}, nil, err
+		}
+		parts = append(parts, part)
+	}
+	return session, parts, rows.Err()
+}
+
+func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID string, partNumber int, partHash string) (Session, partWork, error) {
+	if !validSHA256(partHash) {
+		return Session{}, partWork{}, ErrInvalidInput
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Session{}, partWork{}, err
+	}
+	defer tx.Rollback(ctx)
+	session, err := scanSession(tx.QueryRow(ctx, `SELECT id,recording_id,status,content_type,expected_size,expected_sha256,part_size,expected_parts,expires_at,created_at
+		FROM upload_sessions WHERE id=$1 AND user_id=$2 AND device_id=$3 FOR UPDATE`, sessionID, userID, deviceID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Session{}, partWork{}, ErrNotFound
+	}
+	if err != nil {
+		return Session{}, partWork{}, fmt.Errorf("lock upload session: %w", err)
+	}
+	if session.Status != "open" || !time.Now().Before(session.ExpiresAt) {
+		return Session{}, partWork{}, ErrConflict
+	}
+	size, err := expectedPartSize(session, partNumber)
+	if err != nil {
+		return Session{}, partWork{}, err
+	}
+	var work partWork
+	err = tx.QueryRow(ctx, `SELECT id,operation_id,object_key,expected_size,sha256_hex,status,COALESCE(etag,'')
+		FROM upload_parts WHERE session_id=$1 AND part_number=$2 FOR UPDATE`, sessionID, partNumber).
+		Scan(&work.ID, &work.OperationID, &work.ObjectKey, &work.ExpectedSize, &work.ExpectedHash, new(string), &work.ETag)
+	if err == nil {
+		var status string
+		if err = tx.QueryRow(ctx, "SELECT status FROM upload_parts WHERE id=$1", work.ID).Scan(&status); err != nil {
+			return Session{}, partWork{}, err
+		}
+		if status == "stored" {
+			if work.ExpectedSize != size || work.ExpectedHash != partHash {
+				return Session{}, partWork{}, ErrConflict
+			}
+			work.AlreadyStored = true
+			if err = tx.Commit(ctx); err != nil {
+				return Session{}, partWork{}, err
+			}
+			return session, work, nil
+		}
+		if status == "pending" {
+			var leaseUntil *time.Time
+			if err = tx.QueryRow(ctx, "SELECT lease_until FROM upload_parts WHERE id=$1", work.ID).Scan(&leaseUntil); err != nil {
+				return Session{}, partWork{}, err
+			}
+			if leaseUntil != nil && time.Now().Before(*leaseUntil) {
+				return Session{}, partWork{}, ErrConflict
+			}
+		}
+		if status != "pending" && status != "failed" {
+			return Session{}, partWork{}, ErrConflict
+		}
+		if status == "failed" {
+			work.ObjectKey, err = newObjectKey("recordings/staging")
+			if err != nil {
+				return Session{}, partWork{}, err
+			}
+		}
+		work.OperationID, err = newUUID()
+		if err != nil {
+			return Session{}, partWork{}, err
+		}
+		work.ExpectedSize, work.ExpectedHash = size, partHash
+		_, err = tx.Exec(ctx, `UPDATE upload_parts SET object_key=$2,expected_size=$3,sha256_hex=$4,status='pending',
+			operation_id=$5,lease_until=$6,updated_at=$7 WHERE id=$1`, work.ID, work.ObjectKey, size, partHash,
+			work.OperationID, time.Now().Add(5*time.Minute), time.Now())
+		if err != nil {
+			return Session{}, partWork{}, err
+		}
+	} else if errors.Is(err, pgx.ErrNoRows) {
+		work.ID, err = newUUID()
+		if err != nil {
+			return Session{}, partWork{}, err
+		}
+		work.OperationID, err = newUUID()
+		if err != nil {
+			return Session{}, partWork{}, err
+		}
+		work.ObjectKey, err = newObjectKey("recordings/staging")
+		if err != nil {
+			return Session{}, partWork{}, err
+		}
+		work.ExpectedSize, work.ExpectedHash = size, partHash
+		_, err = tx.Exec(ctx, `INSERT INTO upload_parts(id,session_id,part_number,object_key,expected_size,sha256_hex,status,operation_id,lease_until)
+			VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8)`, work.ID, sessionID, partNumber, work.ObjectKey,
+			size, partHash, work.OperationID, time.Now().Add(5*time.Minute))
+		if err != nil {
+			return Session{}, partWork{}, err
+		}
+	} else {
+		return Session{}, partWork{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Session{}, partWork{}, err
+	}
+	return session, work, nil
+}
+
+func (s *Service) CompletePart(ctx context.Context, work partWork, info objectstore.ObjectInfo) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE upload_parts SET status='stored',actual_size=$2,etag=$3,lease_until=NULL,updated_at=now()
+		WHERE id=$1 AND operation_id=$4 AND status='pending'`, work.ID, info.Size, info.ETag, work.OperationID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrConflict
+	}
+	return nil
+}
+
+func (s *Service) FailPart(ctx context.Context, work partWork, code string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, "UPDATE upload_parts SET status='failed',lease_until=NULL,updated_at=now() WHERE id=$1 AND operation_id=$2", work.ID, work.OperationID)
+	if err != nil {
+		return err
+	}
+	jobID, err := newUUID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,part_id,state,last_error_code)
+		VALUES($1,$2,$3,'pending',$4) ON CONFLICT(object_key) DO NOTHING`, jobID, work.ObjectKey, work.ID, code)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID string) (finalizationWork, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return finalizationWork{}, err
+	}
+	defer tx.Rollback(ctx)
+	session, err := scanSession(tx.QueryRow(ctx, `SELECT id,recording_id,status,content_type,expected_size,expected_sha256,part_size,expected_parts,expires_at,created_at
+		FROM upload_sessions WHERE id=$1 AND user_id=$2 AND device_id=$3 FOR UPDATE`, sessionID, userID, deviceID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return finalizationWork{}, ErrNotFound
+	}
+	if err != nil {
+		return finalizationWork{}, err
+	}
+	if session.Status == "completed" {
+		recording, getErr := getRecordingTx(ctx, tx, session.RecordingID, userID, deviceID)
+		if getErr != nil {
+			return finalizationWork{}, getErr
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return finalizationWork{}, err
+		}
+		return finalizationWork{Session: session, AlreadyCompleted: true, Recording: recording}, nil
+	}
+	if session.Status == "finalizing" {
+		var leaseUntil *time.Time
+		if err = tx.QueryRow(ctx, "SELECT finalize_lease_until FROM upload_sessions WHERE id=$1", sessionID).Scan(&leaseUntil); err != nil {
+			return finalizationWork{}, err
+		}
+		if leaseUntil != nil && time.Now().Before(*leaseUntil) {
+			return finalizationWork{}, ErrConflict
+		}
+	} else if session.Status != "open" {
+		return finalizationWork{}, ErrConflict
+	}
+	if session.Status == "open" && !time.Now().Before(session.ExpiresAt) {
+		return finalizationWork{}, ErrConflict
+	}
+	rows, err := tx.Query(ctx, `SELECT id,operation_id,object_key,expected_size,sha256_hex,etag
+		FROM upload_parts WHERE session_id=$1 AND status='stored' ORDER BY part_number`, sessionID)
+	if err != nil {
+		return finalizationWork{}, err
+	}
+	parts := make([]partWork, 0, session.ExpectedParts)
+	var total int64
+	for rows.Next() {
+		var part partWork
+		if err = rows.Scan(&part.ID, &part.OperationID, &part.ObjectKey, &part.ExpectedSize, &part.ExpectedHash, &part.ETag); err != nil {
+			rows.Close()
+			return finalizationWork{}, err
+		}
+		total += part.ExpectedSize
+		parts = append(parts, part)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return finalizationWork{}, err
+	}
+	rows.Close()
+	if len(parts) != session.ExpectedParts || total != session.ExpectedSize {
+		return finalizationWork{}, ErrConflict
+	}
+	var finalKey string
+	if err = tx.QueryRow(ctx, "SELECT COALESCE(final_object_key,'') FROM upload_sessions WHERE id=$1", sessionID).Scan(&finalKey); err != nil {
+		return finalizationWork{}, err
+	}
+	if finalKey == "" {
+		finalKey, err = newObjectKey("recordings/final")
+		if err != nil {
+			return finalizationWork{}, err
+		}
+	}
+	operationID, err := newUUID()
+	if err != nil {
+		return finalizationWork{}, err
+	}
+	leaseUntil := time.Now().Add(15 * time.Minute)
+	_, err = tx.Exec(ctx, `UPDATE upload_sessions SET status='finalizing',finalize_lease_until=$2,
+		finalize_operation_id=$3,final_object_key=$4,updated_at=now() WHERE id=$1`, sessionID, leaseUntil, operationID, finalKey)
+	if err != nil {
+		return finalizationWork{}, err
+	}
+	_, err = tx.Exec(ctx, "UPDATE recordings SET status='finalizing',updated_at=now() WHERE id=$1", session.RecordingID)
+	if err != nil {
+		return finalizationWork{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return finalizationWork{}, err
+	}
+	return finalizationWork{Session: session, OperationID: operationID, FinalObjectKey: finalKey, Parts: parts}, nil
+}
+
+func (s *Service) CompleteFinalize(ctx context.Context, work finalizationWork, info objectstore.ObjectInfo) (Recording, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Recording{}, err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE upload_sessions SET status='completed',finalize_lease_until=NULL,updated_at=now()
+		WHERE id=$1 AND status='finalizing' AND finalize_operation_id=$2`, work.Session.ID, work.OperationID)
+	if err != nil {
+		return Recording{}, err
+	}
+	if tag.RowsAffected() != 1 {
+		return Recording{}, ErrConflict
+	}
+	_, err = tx.Exec(ctx, `UPDATE recordings SET status='uploaded',object_key=$2,actual_size=$3,sha256_hex=$4,etag=$5,
+		uploaded_at=now(),updated_at=now() WHERE id=$1`, work.Session.RecordingID, work.FinalObjectKey, info.Size,
+		work.Session.ExpectedSHA256, info.ETag)
+	if err != nil {
+		return Recording{}, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO storage_objects(object_key,size_bytes,content_type,sha256_hex,etag)
+		VALUES($1,$2,$3,$4,$5)`, work.FinalObjectKey, info.Size, work.Session.ContentType, work.Session.ExpectedSHA256, info.ETag)
+	if err != nil {
+		return Recording{}, err
+	}
+	for _, part := range work.Parts {
+		jobID, idErr := newUUID()
+		if idErr != nil {
+			return Recording{}, idErr
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,part_id,state)
+			VALUES($1,$2,$3,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, part.ObjectKey, part.ID)
+		if err != nil {
+			return Recording{}, err
+		}
+		_, err = tx.Exec(ctx, "UPDATE upload_parts SET status='cleanup_pending' WHERE id=$1", part.ID)
+		if err != nil {
+			return Recording{}, err
+		}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Recording{}, err
+	}
+	return s.GetRecording(ctx, work.Session.RecordingID, "", "")
+}
+
+func (s *Service) FailFinalize(ctx context.Context, work finalizationWork, code string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, "UPDATE upload_sessions SET status='failed',finalize_lease_until=NULL,updated_at=now() WHERE id=$1 AND finalize_operation_id=$2", work.Session.ID, work.OperationID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "UPDATE recordings SET status='failed',updated_at=now() WHERE id=$1", work.Session.RecordingID)
+	if err != nil {
+		return err
+	}
+	jobID, err := newUUID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,recording_id,state,last_error_code)
+		VALUES($1,$2,$3,'pending',$4) ON CONFLICT(object_key) DO NOTHING`, jobID, work.FinalObjectKey, work.Session.RecordingID, code)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) CancelSession(ctx context.Context, userID, deviceID, sessionID string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var recordingID string
+	err = tx.QueryRow(ctx, `UPDATE upload_sessions SET status='cancelled',updated_at=now()
+		WHERE id=$1 AND user_id=$2 AND device_id=$3 AND status='open' RETURNING recording_id`, sessionID, userID, deviceID).Scan(&recordingID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "UPDATE recordings SET status='cancelled',updated_at=now() WHERE id=$1", recordingID); err != nil {
+		return err
+	}
+	if err = enqueuePartCleanup(ctx, tx, sessionID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func enqueuePartCleanup(ctx context.Context, tx pgx.Tx, sessionID string) error {
+	rows, err := tx.Query(ctx, "SELECT id,object_key FROM upload_parts WHERE session_id=$1 AND status IN ('pending','stored','failed')", sessionID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var partID, key string
+		if err = rows.Scan(&partID, &key); err != nil {
+			return err
+		}
+		jobID, idErr := newUUID()
+		if idErr != nil {
+			return idErr
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,part_id,state)
+			VALUES($1,$2,$3,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, key, partID); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "UPDATE upload_parts SET status='cleanup_pending' WHERE id=$1", partID); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+func getRecordingTx(ctx context.Context, tx pgx.Tx, id, userID, deviceID string) (Recording, error) {
+	var recording Recording
+	err := tx.QueryRow(ctx, `SELECT id,status,content_type,COALESCE(actual_size,expected_size),COALESCE(sha256_hex,''),
+		COALESCE(duration_ms,0),created_at,uploaded_at,deleted_at FROM recordings
+		WHERE id=$1 AND user_id=$2 AND device_id=$3`, id, userID, deviceID).
+		Scan(&recording.ID, &recording.Status, &recording.ContentType, &recording.Size, &recording.SHA256,
+			&recording.DurationMS, &recording.CreatedAt, &recording.UploadedAt, &recording.DeletedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Recording{}, ErrNotFound
+	}
+	return recording, err
+}
+
+func (s *Service) GetRecording(ctx context.Context, id, userID, deviceID string) (Recording, error) {
+	return getRecordingTx(ctx, s.pool, id, userID, deviceID)
+}
+
+func (s *Service) ListRecordings(ctx context.Context, userID, deviceID string) ([]Recording, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id,status,content_type,COALESCE(actual_size,expected_size),COALESCE(sha256_hex,''),
+		COALESCE(duration_ms,0),created_at,uploaded_at,deleted_at FROM recordings
+		WHERE user_id=$1 AND device_id=$2 ORDER BY created_at DESC LIMIT 100`, userID, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]Recording, 0)
+	for rows.Next() {
+		var recording Recording
+		if err = rows.Scan(&recording.ID, &recording.Status, &recording.ContentType, &recording.Size, &recording.SHA256,
+			&recording.DurationMS, &recording.CreatedAt, &recording.UploadedAt, &recording.DeletedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, recording)
+	}
+	return result, rows.Err()
+}
+
+func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordingID string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var objectKey string
+	err = tx.QueryRow(ctx, `UPDATE recordings SET status='deletion_pending',updated_at=now()
+		WHERE id=$1 AND user_id=$2 AND device_id=$3 AND status IN ('uploaded','deletion_pending')
+		RETURNING COALESCE(object_key,'')`, recordingID, userID, deviceID).Scan(&objectKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if objectKey == "" {
+		return ErrConflict
+	}
+	jobID, err := newUUID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,recording_id,state)
+		VALUES($1,$2,$3,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, objectKey, recordingID)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) ScheduleRetention(ctx context.Context) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `SELECT id,object_key FROM recordings WHERE status='uploaded' AND uploaded_at < $1
+		ORDER BY uploaded_at LIMIT 100 FOR UPDATE SKIP LOCKED`, time.Now().Add(-s.limits.Retention))
+	if err != nil {
+		return err
+	}
+	type expiredRecording struct{ id, key string }
+	expired := make([]expiredRecording, 0)
+	for rows.Next() {
+		var item expiredRecording
+		if err = rows.Scan(&item.id, &item.key); err != nil {
+			rows.Close()
+			return err
+		}
+		expired = append(expired, item)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, item := range expired {
+		_, err = tx.Exec(ctx, "UPDATE recordings SET status='deletion_pending',updated_at=now() WHERE id=$1", item.id)
+		if err != nil {
+			return err
+		}
+		jobID, idErr := newUUID()
+		if idErr != nil {
+			return idErr
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,recording_id,state)
+			VALUES($1,$2,$3,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, item.key, item.id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) ExpireSessions(ctx context.Context) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `SELECT id,recording_id FROM upload_sessions WHERE status='open' AND expires_at<=now()
+		ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED`)
+	if err != nil {
+		return err
+	}
+	type expiredSession struct{ id, recordingID string }
+	expired := make([]expiredSession, 0)
+	for rows.Next() {
+		var item expiredSession
+		if err = rows.Scan(&item.id, &item.recordingID); err != nil {
+			rows.Close()
+			return err
+		}
+		expired = append(expired, item)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, item := range expired {
+		if _, err = tx.Exec(ctx, "UPDATE upload_sessions SET status='expired',updated_at=now() WHERE id=$1", item.id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "UPDATE recordings SET status='expired',updated_at=now() WHERE id=$1", item.recordingID); err != nil {
+			return err
+		}
+		if err = enqueuePartCleanup(ctx, tx, item.id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) ClaimCleanup(ctx context.Context) (string, string, string, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", "", "", err
+	}
+	defer tx.Rollback(ctx)
+	var id, key string
+	var recordingID string
+	err = tx.QueryRow(ctx, `SELECT id,object_key,COALESCE(recording_id::text,'') FROM recording_cleanup_jobs
+		WHERE (state='pending' AND next_attempt_at<=now()) OR (state='running' AND lease_until<=now())
+		ORDER BY next_attempt_at FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&id, &key, &recordingID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", "", ErrNotFound
+	}
+	if err != nil {
+		return "", "", "", err
+	}
+	_, err = tx.Exec(ctx, "UPDATE recording_cleanup_jobs SET state='running',lease_until=now()+interval '2 minutes',updated_at=now() WHERE id=$1", id)
+	if err != nil {
+		return "", "", "", err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return "", "", "", err
+	}
+	return id, key, recordingID, nil
+}
+
+func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordingID string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "UPDATE recording_cleanup_jobs SET state='succeeded',lease_until=NULL,updated_at=now() WHERE id=$1", jobID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "UPDATE upload_parts SET status='deleted',updated_at=now() WHERE object_key=$1", objectKey); err != nil {
+		return err
+	}
+	if recordingID != "" {
+		var pending int
+		if err = tx.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded'", recordingID).Scan(&pending); err != nil {
+			return err
+		}
+		if pending == 0 {
+			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, "DELETE FROM storage_objects WHERE object_key=$1", objectKey); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) RetryCleanup(ctx context.Context, jobID string, code string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE recording_cleanup_jobs SET state='pending',attempts=attempts+1,
+		next_attempt_at=now()+LEAST(power(2,LEAST(attempts,10))::integer * interval '1 minute',interval '6 hours'),
+		lease_until=NULL,last_error_code=$2,updated_at=now() WHERE id=$1`, jobID, code)
+	return err
+}
