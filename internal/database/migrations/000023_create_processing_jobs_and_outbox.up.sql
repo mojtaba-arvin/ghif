@@ -17,6 +17,7 @@ CREATE TABLE processing_jobs (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     started_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
+    CHECK ((lease_token IS NULL) = (lease_until IS NULL)),
     UNIQUE(recording_id, workflow_version)
 );
 
@@ -32,7 +33,8 @@ CREATE TABLE processing_outbox (
     lease_until TIMESTAMPTZ,
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((state = 'leased') = (lease_token IS NOT NULL AND lease_until IS NOT NULL))
 );
 
 CREATE INDEX processing_outbox_claim_idx
