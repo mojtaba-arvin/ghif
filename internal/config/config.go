@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -11,19 +12,19 @@ import (
 )
 
 type Config struct {
-	HTTPAddr        string
-	ShutdownTimeout time.Duration
-	LogLevel        slog.Level
+	HTTPAddr:                string
+	ShutdownTimeout:         time.Duration
+	LogLevel:                slog.Level
 	DatabaseURL     string
 	S3Endpoint      string
 	S3AccessKey     string
 	S3SecretKey     string
-	S3Bucket        string
-	S3Region        string
+	S3Bucket:                string
+	S3Region:                string
 	S3UseSSL        bool
 
 	AuthEnabled           bool
-	OTPProvider           string
+	OTPProvider:             string
 	OTPPepper             []byte
 	RefreshTokenPepper    []byte
 	AccessTokenPrivateKey []byte
@@ -33,28 +34,57 @@ type Config struct {
 	KavenegarAPIKey       string
 	KavenegarTemplate     string
 
-	RecordingMaxBytes    int64
-	RecordingPartBytes   int64
-	RecordingMaxParts    int
-	RecordingSessionTTL  time.Duration
-	RecordingRetention   time.Duration
-	RecordingMaxDuration time.Duration
+	RecordingMaxBytes:       int64
+	RecordingPartBytes:      int64
+	RecordingMaxParts:       int
+	RecordingSessionTTL:     time.Duration
+	RecordingRetention:      time.Duration
+	RecordingMaxDuration:    time.Duration
+
+	ProcessingEnabled        bool
+	ProcessingConcurrency    int
+	ProcessingPollInterval   time.Duration
+	ProcessingLeaseDuration  time.Duration
+	ProcessingRetryBaseDelay time.Duration
+	ProcessingRetryMaxDelay  time.Duration
+	WorkerHTTPAddr           string
+	VoxPipeBaseURL           string
+	VoxPipeTokenURL          string
+	VoxPipeClientID          string
+	VoxPipeClientSecret      string
+	VoxPipeIssuer            string
+	VoxPipeAudience          string
+	VoxPipeTenantID          string
+	VoxPipeScope             string
+	VoxPipeTokenTimeout      time.Duration
+	VoxPipeRequestTimeout    time.Duration
+	VoxPipeMaxResponseBytes  int64
 }
 
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		HTTPAddr:             ":8080",
-		ShutdownTimeout:      10 * time.Second,
-		LogLevel:             slog.LevelInfo,
-		S3Bucket:             "ghif-audio",
-		S3Region:             "us-east-1",
-		OTPProvider:          "disabled",
-		RecordingMaxBytes:    512 << 20,
-		RecordingPartBytes:   8 << 20,
-		RecordingMaxParts:    64,
-		RecordingSessionTTL:  24 * time.Hour,
-		RecordingRetention:   90 * 24 * time.Hour,
-		RecordingMaxDuration: 4 * time.Hour,
+		HTTPAddr:                 ":8080",
+		ShutdownTimeout:          10 * time.Second,
+		LogLevel:                 slog.LevelInfo,
+		S3Bucket:                 "ghif-audio",
+		S3Region:                 "us-east-1",
+		OTPProvider:              "disabled",
+		RecordingMaxBytes:        512 << 20,
+		RecordingPartBytes:       8 << 20,
+		RecordingMaxParts:        64,
+		RecordingSessionTTL:      24 * time.Hour,
+		RecordingRetention:       90 * 24 * time.Hour,
+		RecordingMaxDuration:     4 * time.Hour,
+		ProcessingConcurrency:    1,
+		ProcessingPollInterval:   15 * time.Second,
+		ProcessingLeaseDuration:  15 * time.Minute,
+		ProcessingRetryBaseDelay: 5 * time.Second,
+		ProcessingRetryMaxDelay:  5 * time.Minute,
+		WorkerHTTPAddr:           ":8081",
+		VoxPipeScope:             "ingestion:read ingestion:write",
+		VoxPipeTokenTimeout:      10 * time.Second,
+		VoxPipeRequestTimeout:    5 * time.Minute,
+		VoxPipeMaxResponseBytes:  1 << 20,
 	}
 	var err error
 	if raw := getenv("GHIF_HTTP_ADDR"); raw != "" {
@@ -150,6 +180,75 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("GHIF_S3_ENDPOINT, GHIF_S3_ACCESS_KEY and GHIF_S3_SECRET_KEY must be configured together")
 	}
 
+	processingEnabled, err := parseBool(getenv("GHIF_PROCESSING_ENABLED"), false)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_PROCESSING_ENABLED: %w", err)
+	}
+	cfg.ProcessingEnabled = processingEnabled
+	cfg.ProcessingConcurrency, err = parseInt(getenv("GHIF_PROCESSING_CONCURRENCY"), cfg.ProcessingConcurrency)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_PROCESSING_CONCURRENCY: %w", err)
+	}
+	cfg.WorkerHTTPAddr = strings.TrimSpace(valueOr(getenv("GHIF_WORKER_HTTP_ADDR"), cfg.WorkerHTTPAddr))
+	if cfg.WorkerHTTPAddr == "" {
+		return Config{}, fmt.Errorf("GHIF_WORKER_HTTP_ADDR must not be empty")
+	}
+	for _, item := range []struct {
+		name  string
+		value string
+		dest  *time.Duration
+	}{
+		{"GHIF_PROCESSING_POLL_INTERVAL", getenv("GHIF_PROCESSING_POLL_INTERVAL"), &cfg.ProcessingPollInterval},
+		{"GHIF_PROCESSING_LEASE_DURATION", getenv("GHIF_PROCESSING_LEASE_DURATION"), &cfg.ProcessingLeaseDuration},
+		{"GHIF_PROCESSING_RETRY_BASE_DELAY", getenv("GHIF_PROCESSING_RETRY_BASE_DELAY"), &cfg.ProcessingRetryBaseDelay},
+		{"GHIF_PROCESSING_RETRY_MAX_DELAY", getenv("GHIF_PROCESSING_RETRY_MAX_DELAY"), &cfg.ProcessingRetryMaxDelay},
+		{"GHIF_VOXPIPE_TOKEN_TIMEOUT", getenv("GHIF_VOXPIPE_TOKEN_TIMEOUT"), &cfg.VoxPipeTokenTimeout},
+		{"GHIF_VOXPIPE_REQUEST_TIMEOUT", getenv("GHIF_VOXPIPE_REQUEST_TIMEOUT"), &cfg.VoxPipeRequestTimeout},
+	} {
+		if raw := strings.TrimSpace(item.value); raw != "" {
+			parsed, parseErr := time.ParseDuration(raw)
+			if parseErr != nil || parsed <= 0 {
+				return Config{}, fmt.Errorf("%s must be a positive duration", item.name)
+			}
+			*item.dest = parsed
+		}
+	}
+	cfg.VoxPipeMaxResponseBytes, err = parseInt64(getenv("GHIF_VOXPIPE_MAX_RESPONSE_BYTES"), cfg.VoxPipeMaxResponseBytes)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_VOXPIPE_MAX_RESPONSE_BYTES: %w", err)
+	}
+	cfg.VoxPipeBaseURL = strings.TrimSpace(getenv("GHIF_VOXPIPE_BASE_URL"))
+	cfg.VoxPipeTokenURL = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_TOKEN_URL"))
+	cfg.VoxPipeClientID = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_CLIENT_ID"))
+	cfg.VoxPipeClientSecret = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_CLIENT_SECRET"))
+	cfg.VoxPipeIssuer = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_ISSUER"))
+	cfg.VoxPipeAudience = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_AUDIENCE"))
+	cfg.VoxPipeTenantID = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_TENANT_ID"))
+	cfg.VoxPipeScope = strings.TrimSpace(valueOr(getenv("GHIF_VOXPIPE_OIDC_SCOPE"), cfg.VoxPipeScope))
+	if cfg.ProcessingConcurrency < 1 || cfg.ProcessingConcurrency > 8 ||
+		cfg.ProcessingPollInterval <= 0 || cfg.ProcessingLeaseDuration <= cfg.VoxPipeRequestTimeout ||
+		cfg.ProcessingRetryBaseDelay <= 0 || cfg.ProcessingRetryMaxDelay < cfg.ProcessingRetryBaseDelay ||
+		cfg.VoxPipeTokenTimeout <= 0 || cfg.VoxPipeRequestTimeout <= 0 ||
+		cfg.VoxPipeMaxResponseBytes < 256 || cfg.VoxPipeMaxResponseBytes > 1<<20 {
+		return Config{}, fmt.Errorf("processing concurrency, polling, lease, retry and VoxPipe response limits are invalid")
+	}
+	if cfg.ProcessingEnabled {
+		if !cfg.DatabaseConfigured() || !cfg.StorageConfigured() {
+			return Config{}, fmt.Errorf("GHIF_DATABASE_URL and complete GHIF_S3_* settings are required when GHIF_PROCESSING_ENABLED is true")
+		}
+		if cfg.VoxPipeBaseURL == "" || cfg.VoxPipeTokenURL == "" || cfg.VoxPipeClientID == "" ||
+			cfg.VoxPipeClientSecret == "" || cfg.VoxPipeIssuer == "" || cfg.VoxPipeAudience == "" ||
+			!validUUID(cfg.VoxPipeTenantID) {
+			return Config{}, fmt.Errorf("processing requires GHIF_VOXPIPE_BASE_URL and an OIDC client credential with explicit issuer, audience and tenant UUID mapping")
+		}
+		if !validIngestionScopes(cfg.VoxPipeScope) {
+			return Config{}, fmt.Errorf("GHIF_VOXPIPE_OIDC_SCOPE must contain exactly ingestion:read and ingestion:write")
+		}
+		if cfg.ProcessingLeaseDuration <= cfg.VoxPipeRequestTimeout+30*time.Second {
+			return Config{}, fmt.Errorf("GHIF_PROCESSING_LEASE_DURATION must exceed GHIF_VOXPIPE_REQUEST_TIMEOUT by at least 30s")
+		}
+	}
+
 	authEnabled, err := parseBool(getenv("GHIF_AUTH_ENABLED"), false)
 	if err != nil {
 		return Config{}, fmt.Errorf("GHIF_AUTH_ENABLED: %w", err)
@@ -197,6 +296,29 @@ func Load(getenv func(string) string) (Config, error) {
 
 func (c Config) DatabaseConfigured() bool { return c.DatabaseURL != "" }
 func (c Config) StorageConfigured() bool  { return c.S3Endpoint != "" }
+
+func validUUID(value string) bool {
+	parts := strings.Split(value, "-")
+	if len(parts) != 5 || len(parts[0]) != 8 || len(parts[1]) != 4 ||
+		len(parts[2]) != 4 || len(parts[3]) != 4 || len(parts[4]) != 12 {
+		return false
+	}
+	for _, part := range parts {
+		if _, err := hex.DecodeString(part); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func validIngestionScopes(value string) bool {
+	scopes := strings.Fields(value)
+	if len(scopes) != 2 {
+		return false
+	}
+	return (scopes[0] == "ingestion:read" && scopes[1] == "ingestion:write") ||
+		(scopes[0] == "ingestion:write" && scopes[1] == "ingestion:read")
+}
 
 func valueOr(value, fallback string) string {
 	if strings.TrimSpace(value) == "" {
