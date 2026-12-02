@@ -21,6 +21,8 @@ var (
 type Job struct {
 	ID                string
 	RecordingID       string
+	UserID            string
+	DeviceID          string
 	WorkflowVersion   string
 	Provider          string
 	State             string
@@ -48,8 +50,10 @@ func(r *Repository)Enqueue(ctx context.Context,recordingID,workflowVersion strin
 	if !validUUID(recordingID)||len(workflowVersion)<1||len(workflowVersion)>64||maxAttempts<1||maxAttempts>20{return Job{},ErrNotEligible}
 	tx,err:=r.pool.Begin(ctx);if err!=nil{return Job{},err};defer tx.Rollback(ctx)
 	var eligible bool
-	err=tx.QueryRow(ctx,`SELECT true FROM recordings rec JOIN recording_media_validations v ON v.recording_id=rec.id
-		WHERE rec.id=$1 AND rec.status='uploaded' AND rec.deleted_at IS NULL AND v.state='accepted'
+	err=tx.QueryRow(ctx,`SELECT true FROM recordings rec JOIN devices d ON d.id=rec.device_id
+		JOIN recording_media_validations v ON v.recording_id=rec.id
+		WHERE rec.id=$1 AND rec.user_id=$2 AND rec.device_id=$3 AND d.revoked_at IS NULL
+			AND rec.status='uploaded' AND rec.deleted_at IS NULL AND v.state='accepted'
 		FOR SHARE OF rec`,recordingID).Scan(&eligible)
 	if errors.Is(err,pgx.ErrNoRows){return Job{},ErrNotEligible};if err!=nil{return Job{},err}
 	jobID,err:=newUUID();if err!=nil{return Job{},err}
@@ -59,9 +63,10 @@ func(r *Repository)Enqueue(ctx context.Context,recordingID,workflowVersion strin
 		ON CONFLICT(recording_id,workflow_version) DO NOTHING`,jobID,recordingID,workflowVersion,maxAttempts,idempotencyKey)
 	if err!=nil{return Job{},err}
 	var job Job
-	err=tx.QueryRow(ctx,`SELECT id::text,recording_id::text,workflow_version,provider,state,attempts,max_attempts,idempotency_key,
-		COALESCE(provider_session_id::text,''),COALESCE(provider_job_id::text,''),COALESCE(last_error_code,'')
-		FROM processing_jobs WHERE recording_id=$1 AND workflow_version=$2 FOR UPDATE`,recordingID,workflowVersion).
+	err=tx.QueryRow(ctx,`SELECT j.id::text,j.recording_id::text,r.user_id::text,r.device_id::text,j.workflow_version,j.provider,j.state,j.attempts,j.max_attempts,j.idempotency_key,
+		COALESCE(j.provider_session_id::text,''),COALESCE(j.provider_job_id::text,''),COALESCE(j.last_error_code,'')
+		FROM processing_jobs j JOIN recordings r ON r.id=j.recording_id
+		WHERE j.recording_id=$1 AND j.workflow_version=$2 FOR UPDATE OF j`,recordingID,workflowVersion).
 		Scan(&job.ID,&job.RecordingID,&job.WorkflowVersion,&job.Provider,&job.State,&job.Attempts,&job.MaxAttempts,
 			&job.IdempotencyKey,&job.ProviderSessionID,&job.ProviderJobID,&job.LastErrorCode)
 	if err!=nil{return Job{},err}
@@ -78,9 +83,10 @@ func(r *Repository)ClaimNext(ctx context.Context,lease time.Duration)(Job,error)
 	token,err:=newUUID();if err!=nil{return Job{},err}
 	tx,err:=r.pool.Begin(ctx);if err!=nil{return Job{},err};defer tx.Rollback(ctx)
 	var job Job
-	err=tx.QueryRow(ctx,`SELECT j.id::text,j.recording_id::text,j.workflow_version,j.provider,j.state,j.attempts,j.max_attempts,
+	err=tx.QueryRow(ctx,`SELECT j.id::text,j.recording_id::text,r.user_id::text,r.device_id::text,j.workflow_version,j.provider,j.state,j.attempts,j.max_attempts,
 		j.idempotency_key,COALESCE(j.provider_session_id::text,''),COALESCE(j.provider_job_id::text,''),COALESCE(j.last_error_code,'')
 		FROM processing_jobs j JOIN processing_outbox o ON o.job_id=j.id
+		JOIN recordings r ON r.id=j.recording_id
 		WHERE ((o.state='pending' AND o.available_at<=now()) OR (o.state='leased' AND o.lease_until<=now()))
 			AND j.state IN ('queued','retryable_failure','dispatching')
 		ORDER BY o.available_at,j.created_at LIMIT 1 FOR UPDATE OF j,o SKIP LOCKED`).Scan(
@@ -104,11 +110,12 @@ func(r *Repository)ClaimPollable(ctx context.Context,lease time.Duration)(Job,er
 	token,err:=newUUID();if err!=nil{return Job{},err}
 	tx,err:=r.pool.Begin(ctx);if err!=nil{return Job{},err};defer tx.Rollback(ctx)
 	var job Job
-	err=tx.QueryRow(ctx,`SELECT id::text,recording_id::text,workflow_version,provider,state,attempts,max_attempts,idempotency_key,
-		COALESCE(provider_session_id::text,''),COALESCE(provider_job_id::text,''),COALESCE(last_error_code,'')
-		FROM processing_jobs WHERE state='processing' AND next_attempt_at<=now()
-			AND (lease_until IS NULL OR lease_until<=now())
-		ORDER BY next_attempt_at,created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
+	err=tx.QueryRow(ctx,`SELECT j.id::text,j.recording_id::text,r.user_id::text,r.device_id::text,j.workflow_version,j.provider,j.state,j.attempts,j.max_attempts,j.idempotency_key,
+		COALESCE(j.provider_session_id::text,''),COALESCE(j.provider_job_id::text,''),COALESCE(j.last_error_code,'')
+		FROM processing_jobs j JOIN recordings r ON r.id=j.recording_id
+		WHERE j.state='processing' AND j.next_attempt_at<=now()
+			AND (j.lease_until IS NULL OR j.lease_until<=now())
+		ORDER BY j.next_attempt_at,j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(
 		&job.ID,&job.RecordingID,&job.WorkflowVersion,&job.Provider,&job.State,&job.Attempts,&job.MaxAttempts,
 		&job.IdempotencyKey,&job.ProviderSessionID,&job.ProviderJobID,&job.LastErrorCode)
 	if errors.Is(err,pgx.ErrNoRows){return Job{},ErrNoJob};if err!=nil{return Job{},err}
