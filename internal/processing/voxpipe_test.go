@@ -252,7 +252,6 @@ func TestVoxPipeClientRejectsUnboundedResponseConfiguration(t *testing.T) {
 	}
 }
 
-
 func TestVoxPipeRejectsRemoteHTTPBaseURL(t *testing.T) {
 	_, err := NewVoxPipeClient(VoxPipeConfig{
 		BaseURL: "http://voxpipe.example", BearerToken: "test-token",
