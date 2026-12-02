@@ -24,6 +24,19 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 )
 
+type failDeleteOnceStore struct {
+	objectstore.Store
+	fail bool
+}
+
+func (s *failDeleteOnceStore) Delete(ctx context.Context, key string) error {
+	if s.fail {
+		s.fail = false
+		return errors.New("injected object deletion failure")
+	}
+	return s.Store.Delete(ctx, key)
+}
+
 type testPrincipal struct {
 	userID string
 	deviceID string
@@ -243,9 +256,22 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		_ = service.ProcessCleanup(ctx)
 	}
+	if _, err := pool.Exec(ctx, "UPDATE recordings SET uploaded_at=now()-interval '48 hours' WHERE id=$1", recording.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.ScheduleRetention(ctx); err != nil {
+		t.Fatal(err)
+	}
 	deleted := performRecordingRequest(handler, http.MethodDelete, "/v1/recordings/"+recording.ID, owner.token, nil, nil)
 	if deleted.Code != http.StatusAccepted {
 		t.Fatalf("delete status=%d body=%s", deleted.Code, deleted.Body.String())
+	}
+	service.store = &failDeleteOnceStore{Store: store, fail: true}
+	if err := service.ProcessCleanup(ctx); !errors.Is(err, ErrStorageUnavailable) {
+		t.Fatalf("injected cleanup failure=%v, want storage unavailable", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE recording_cleanup_jobs SET next_attempt_at=now()-interval '1 second' WHERE recording_id=$1 AND state='pending'", recording.ID); err != nil {
+		t.Fatal(err)
 	}
 	for i := 0; i < 10; i++ {
 		_ = service.ProcessCleanup(ctx)
