@@ -165,7 +165,11 @@ type providerHealthChecker interface {
 	Check(context.Context) error
 }
 
-func runWorkerLoop(ctx context.Context, worker *processing.Worker, provider providerHealthChecker, pollInterval time.Duration, workerID int, logger interface {
+type processingWorker interface {
+	RunOnce(context.Context) error
+}
+
+func runWorkerLoop(ctx context.Context, worker processingWorker, provider providerHealthChecker, pollInterval time.Duration, workerID int, logger interface {
 	Info(string, ...any)
 	Error(string, ...any)
 }) {
