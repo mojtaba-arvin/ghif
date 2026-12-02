@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -18,6 +19,17 @@ type Config struct {
 	S3Bucket        string
 	S3Region        string
 	S3UseSSL        bool
+
+	AuthEnabled           bool
+	OTPProvider           string
+	OTPPepper             []byte
+	RefreshTokenPepper    []byte
+	AccessTokenPrivateKey []byte
+	AccessTokenKeyID      string
+	AuthIssuer            string
+	AuthAudience          string
+	KavenegarAPIKey       string
+	KavenegarTemplate     string
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -27,6 +39,7 @@ func Load(getenv func(string) string) (Config, error) {
 		LogLevel:        slog.LevelInfo,
 		S3Bucket:        "ghif-audio",
 		S3Region:        "us-east-1",
+		OTPProvider:      "disabled",
 	}
 	if raw := getenv("GHIF_HTTP_ADDR"); raw != "" {
 		cfg.HTTPAddr = strings.TrimSpace(raw)
@@ -84,8 +97,75 @@ func Load(getenv func(string) string) (Config, error) {
 	if s3Fields != 0 && s3Fields != 3 {
 		return Config{}, fmt.Errorf("GHIF_S3_ENDPOINT, GHIF_S3_ACCESS_KEY and GHIF_S3_SECRET_KEY must be configured together")
 	}
+
+	authEnabled, err := parseBool(getenv("GHIF_AUTH_ENABLED"), false)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_AUTH_ENABLED: %w", err)
+	}
+	cfg.AuthEnabled = authEnabled
+	cfg.OTPProvider = strings.ToLower(strings.TrimSpace(valueOr(getenv("GHIF_OTP_PROVIDER"), "disabled")))
+	cfg.KavenegarAPIKey = strings.TrimSpace(getenv("GHIF_KAVENEGAR_API_KEY"))
+	cfg.KavenegarTemplate = strings.TrimSpace(getenv("GHIF_KAVENEGAR_TEMPLATE"))
+	if cfg.AuthEnabled {
+		if !cfg.DatabaseConfigured() {
+			return Config{}, fmt.Errorf("GHIF_DATABASE_URL is required when GHIF_AUTH_ENABLED is true")
+		}
+		cfg.OTPPepper, err = decodeSecret(getenv("GHIF_AUTH_OTP_PEPPER"), 32)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_AUTH_OTP_PEPPER: %w", err)
+		}
+		cfg.RefreshTokenPepper, err = decodeSecret(getenv("GHIF_AUTH_REFRESH_PEPPER"), 32)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_AUTH_REFRESH_PEPPER: %w", err)
+		}
+		cfg.AccessTokenPrivateKey, err = decodeSecret(getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"), 64)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", err)
+		}
+		cfg.AccessTokenKeyID = strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
+		cfg.AuthIssuer = strings.TrimSpace(getenv("GHIF_AUTH_ISSUER"))
+		cfg.AuthAudience = strings.TrimSpace(getenv("GHIF_AUTH_AUDIENCE"))
+		if cfg.AccessTokenKeyID == "" || cfg.AuthIssuer == "" || cfg.AuthAudience == "" {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_KEY_ID, GHIF_AUTH_ISSUER and GHIF_AUTH_AUDIENCE are required when auth is enabled")
+		}
+		if cfg.OTPProvider != "kavenegar" || cfg.KavenegarAPIKey == "" || cfg.KavenegarTemplate == "" {
+			return Config{}, fmt.Errorf("auth requires GHIF_OTP_PROVIDER=kavenegar and owner-provided GHIF_KAVENEGAR_API_KEY and GHIF_KAVENEGAR_TEMPLATE")
+		}
+	}
 	return cfg, nil
 }
 
 func (c Config) DatabaseConfigured() bool { return c.DatabaseURL != "" }
 func (c Config) StorageConfigured() bool  { return c.S3Endpoint != "" }
+
+func valueOr(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return value
+}
+
+func parseBool(value string, fallback bool) (bool, error) {
+	if strings.TrimSpace(value) == "" {
+		return fallback, nil
+	}
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "true", "1", "yes":
+		return true, nil
+	case "false", "0", "no":
+		return false, nil
+	default:
+		return false, fmt.Errorf("must be a boolean")
+	}
+}
+
+func decodeSecret(value string, minimum int) ([]byte, error) {
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(value))
+	if err != nil {
+		return nil, fmt.Errorf("must be base64 encoded")
+	}
+	if len(decoded) < minimum {
+		return nil, fmt.Errorf("decoded value must contain at least %d bytes", minimum)
+	}
+	return decoded, nil
+}
