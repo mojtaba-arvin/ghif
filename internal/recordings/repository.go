@@ -763,10 +763,10 @@ func (s *Service) ExpireSessions(ctx context.Context) error {
 	return tx.Commit(ctx)
 }
 
-func (s *Service) ClaimCleanup(ctx context.Context) (string, string, string, error) {
+func (s *Service) ClaimCleanup(ctx context.Context) (string, string, string, string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 	defer tx.Rollback(ctx)
 	var id, key string
@@ -775,22 +775,26 @@ func (s *Service) ClaimCleanup(ctx context.Context) (string, string, string, err
 		WHERE (state='pending' AND next_attempt_at<=now()) OR (state='running' AND lease_until<=now())
 		ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &key, &recordingID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", "", ErrNotFound
+		return "", "", "", "", ErrNotFound
 	}
 	if err != nil {
 		return "", "", "", err
 	}
-	_, err = tx.Exec(ctx, "UPDATE recording_cleanup_jobs SET state='running',lease_until=now()+interval '2 minutes',updated_at=now() WHERE id=$1", id)
+	leaseToken, err := newUUID()
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
+	}
+	_, err = tx.Exec(ctx, "UPDATE recording_cleanup_jobs SET state='running',lease_until=now()+interval '2 minutes',lease_token=$2,updated_at=now() WHERE id=$1", id, leaseToken)
+	if err != nil {
+		return "", "", "", "", err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
-	return id, key, recordingID, nil
+	return id, key, recordingID, leaseToken, nil
 }
 
-func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordingID string) error {
+func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordingID, leaseToken string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -804,7 +808,7 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 			return err
 		}
 	}
-	tag, err := tx.Exec(ctx, "UPDATE recording_cleanup_jobs SET state='succeeded',lease_until=NULL,updated_at=now() WHERE id=$1 AND state='running'", jobID)
+	tag, err := tx.Exec(ctx, "UPDATE recording_cleanup_jobs SET state='succeeded',lease_until=NULL,lease_token=NULL,updated_at=now() WHERE id=$1 AND state='running' AND lease_token=$2", jobID, leaseToken)
 	if err != nil {
 		return err
 	}
@@ -836,11 +840,18 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 	return tx.Commit(ctx)
 }
 
-func (s *Service) RetryCleanup(ctx context.Context, jobID string, code string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE recording_cleanup_jobs SET state='pending',attempts=attempts+1,
+func (s *Service) RetryCleanup(ctx context.Context, jobID, leaseToken, code string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE recording_cleanup_jobs SET state='pending',attempts=attempts+1,
 		next_attempt_at=now()+LEAST(power(2,LEAST(attempts,10))::integer * interval '1 minute',interval '6 hours'),
-		lease_until=NULL,last_error_code=$2,updated_at=now() WHERE id=$1`, jobID, code)
-	return err
+		lease_until=NULL,lease_token=NULL,last_error_code=$3,updated_at=now() WHERE id=$1 AND state='running' AND lease_token=$2`,
+		jobID, leaseToken, code)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrConflict
+	}
+	return nil
 }
 
 
