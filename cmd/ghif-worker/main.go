@@ -132,7 +132,7 @@ func run() error {
 		workers.Add(1)
 		go func(workerID int) {
 			defer workers.Done()
-			runWorkerLoop(ctx, worker, cfg.ProcessingPollInterval, workerID, logger)
+			runWorkerLoop(ctx, worker, provider, cfg.ProcessingPollInterval, workerID, logger)
 		}(i + 1)
 	}
 	logger.Info("ghif processing worker started",
@@ -161,11 +161,29 @@ func run() error {
 	return nil
 }
 
-func runWorkerLoop(ctx context.Context, worker *processing.Worker, pollInterval time.Duration, workerID int, logger interface {
+type providerHealthChecker interface {
+	Check(context.Context) error
+}
+
+func runWorkerLoop(ctx context.Context, worker *processing.Worker, provider providerHealthChecker, pollInterval time.Duration, workerID int, logger interface {
 	Info(string, ...any)
 	Error(string, ...any)
 }) {
 	for {
+		if err := provider.Check(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			logger.Error("processing provider is not ready", "worker", workerID, "error", err)
+			timer := time.NewTimer(pollInterval)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			continue
+		}
 		err := worker.RunOnce(ctx)
 		if ctx.Err() != nil {
 			return
