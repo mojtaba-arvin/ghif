@@ -1,6 +1,6 @@
 # Ghif
 
-**Status:** architecture and repository bootstrap stage. No backend API, database migrations, object storage service, production environment or Remote Vault v1 compatibility is implemented yet.
+**Status:** initial Go HTTP foundation implemented; database-backed product capabilities are not yet implemented.
 
 Ghif is the product backend/control plane for identity, devices, recording lifecycle, remote ingestion/storage, processing orchestration and dashboard APIs.
 
@@ -10,6 +10,43 @@ Ghif is the product backend/control plane for identity, devices, recording lifec
 - Mobile clients integrate through a provider-neutral, independently versioned **Remote Vault Contract**; they must not depend on Ghif internal routes, Go packages or database models.
 - Ghif implements the server side of that contract.
 - VoxPipe remains an independent audio-intelligence engine called through a provider-neutral adapter; it has no Ghif dependency.
+
+## Current implementation
+
+The first Go foundation increment provides:
+- A standard-library Go HTTP API entry point.
+- Environment-backed configuration and JSON structured logging.
+- `GET /healthz` liveness and `GET /readyz` readiness endpoints.
+- Bounded HTTP header/idle timeouts and graceful SIGINT/SIGTERM shutdown.
+- Unit and HTTP lifecycle tests, plus Go formatting, race-test and vet checks in pull-request CI.
+
+It does **not** yet include PostgreSQL, migrations, MinIO, identity/OTP, devices, recordings, ingestion, processing jobs or Remote Vault v1 compatibility.
+
+## Run locally
+
+Requires Go 1.24 or newer.
+
+```sh
+go run ./cmd/ghif
+```
+
+The service listens on `:8080` by default. Verify it:
+
+```sh
+curl -i http://localhost:8080/healthz
+curl -i http://localhost:8080/readyz
+```
+
+Configuration:
+- `GHIF_HTTP_ADDR` (default `:8080`)
+- `GHIF_SHUTDOWN_TIMEOUT` (default `10s`)
+- `GHIF_LOG_LEVEL` (`debug`, `info`, `warn`, `error`; default `info`)
+
+Development checks:
+
+```sh
+make check
+```
 
 ## Proposed MVP stack
 
@@ -28,6 +65,7 @@ Ghif is the product backend/control plane for identity, devices, recording lifec
 - [Issue #1 — project foundation](https://github.com/mojtaba-arvin/ghif/issues/1)
 - [Issue #2 — independent contract repository](https://github.com/mojtaba-arvin/ghif/issues/2)
 - [Issue #3 — license decision](https://github.com/mojtaba-arvin/ghif/issues/3)
+- [Issue #13 — Go HTTP foundation](https://github.com/mojtaba-arvin/ghif/issues/13)
 
 ## Contributing and repository policy
 
