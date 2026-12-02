@@ -74,6 +74,13 @@ func run(ctx context.Context) error {
 	}
 
 	dumpPath := backupDir + "/postgres.dump"
+	dumpFile, err := os.OpenFile(dumpPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
+	if err != nil {
+		return fmt.Errorf("create protected database dump file: %w", err)
+	}
+	if err = dumpFile.Close(); err != nil {
+		return err
+	}
 	backupMount, err := filepath.Abs(backupDir)
 	if err != nil {
 		return err
@@ -87,9 +94,6 @@ func run(ctx context.Context) error {
 		"--format=custom", "--no-owner", "--file", "/backup/postgres.dump", "--dbname", databaseURL)
 	if output, runErr := dump.CombinedOutput(); runErr != nil {
 		return fmt.Errorf("pg_dump container failed: %w: %s", runErr, strings.TrimSpace(string(output)))
-	}
-	if err = os.Chmod(dumpPath, 0600); err != nil {
-		return err
 	}
 	if info, statErr := os.Stat(dumpPath); statErr != nil || info.Size() == 0 {
 		return errors.New("database backup dump is empty")
