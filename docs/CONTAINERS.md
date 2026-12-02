@@ -30,13 +30,13 @@ Only enable it after configuring the operator-owned VoxPipe HTTPS endpoint, OIDC
 
 ## Deploying a published digest
 
-After the publish workflow completes, take the exact API and worker digest from its run summary. Set the image variables supported by the deployment Compose file, pull both images, then start with builds disabled:
+After the publish workflow completes, take the exact API and worker digest from its run summary. Set the image variables consumed by `compose.production.yaml`, pull both images, then start with builds disabled:
 
 ```sh
 export GHIF_API_IMAGE='ghcr.io/mojtaba-arvin/ghif-api@sha256:<api-digest>'
 export GHIF_WORKER_IMAGE='ghcr.io/mojtaba-arvin/ghif-worker@sha256:<worker-digest>'
-docker compose pull api worker
-docker compose up -d --no-build
+docker compose -f compose.yaml -f compose.production.yaml pull api worker
+docker compose -f compose.yaml -f compose.production.yaml up -d --no-build
 ```
 
 The API and worker images use UID/GID 65532, a minimal scratch runtime, a CA trust bundle, a writable temporary directory and local liveness health checks. PostgreSQL and object storage remain externalizable; MinIO is the local default. Authentication and processing remain disabled unless explicitly configured.
