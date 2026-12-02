@@ -1,6 +1,6 @@
 # Ghif roadmap (2026-12)
 
-**Status:** Go HTTP foundation (#14), PostgreSQL/migrations/MinIO infrastructure (#15) and identity/OTP/device registry (#17) are merged. #17 merge commit: `2a896af33bfcd7f82e41276bbde554fd2495f4cb`. Recording ingestion is being implemented on `feat/issue-18-recording-ingestion` (migrations 000012–000019 and authenticated upload/finalization/cleanup APIs); it is not yet merged or CI-verified. Processing (#19) remains gated on #18 stabilization. MIT remains unchanged; #3 is still an owner decision.
+**Status:** Go HTTP foundation (#14), PostgreSQL/migrations/MinIO infrastructure (#15) and identity/OTP/device registry (#17) are merged. #17 merge commit: `2a896af33bfcd7f82e41276bbde554fd2495f4cb`. Recording ingestion is being implemented on `feat/issue-18-recording-ingestion` (migrations 000012–000021, authenticated upload/finalization/cleanup APIs and sequenced lifecycle audit events); it is not yet merged or CI-verified. Processing (#19) remains gated on #18 stabilization. MIT remains unchanged; #3 is still an owner decision.
 
 ## Product goal
 
