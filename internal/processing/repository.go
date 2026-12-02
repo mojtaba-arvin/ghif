@@ -133,9 +133,7 @@ func (r *Repository) ClaimNext(ctx context.Context, lease time.Duration) (Job, e
 	_, err = tx.Exec(ctx, `WITH exhausted AS (
 		UPDATE processing_jobs j SET state='terminal_failure',last_error_code='lease_recovery_exhausted',
 			lease_token=NULL,lease_until=NULL,completed_at=now(),updated_at=now()
-		FROM processing_outbox o
-		WHERE o.job_id=j.id AND o.state='leased' AND o.lease_until<=now()
-			AND j.state='dispatching' AND j.attempts>=j.max_attempts
+		WHERE j.state='dispatching' AND j.lease_until<=now() AND j.attempts>=j.max_attempts
 		RETURNING j.id
 	)
 	UPDATE processing_outbox o SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now()
