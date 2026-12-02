@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"strconv"
 	"testing"
 	"time"
 
@@ -46,11 +47,15 @@ func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore
 	if err = database.MigrateUp(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
+	bucketSuffix, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
 	store, err := objectstore.NewMinIO(ctx, objectstore.MinIOConfig{
 		Endpoint: endpoint,
 		AccessKey: os.Getenv("GHIF_TEST_S3_ACCESS_KEY"),
 		SecretKey: os.Getenv("GHIF_TEST_S3_SECRET_KEY"),
-		Bucket: os.Getenv("GHIF_TEST_S3_BUCKET"),
+		Bucket: os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(bucketSuffix, "-", "")[:8],
 		Region: "us-east-1",
 	})
 	if err != nil {
@@ -265,7 +270,7 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 }
 
 func TestRecordingLimitsAndMediaHeader(t *testing.T) {
-	service, _, _, _, _, _, _ := newRecordingIntegration(t)
+	service := &Service{limits: Limits{MaxBytes: 128, MaxDuration: time.Hour}}
 	if err := service.ValidateCreateRequest(CreateRequest{ContentType: "video/mp4", ExpectedSize: 64, ExpectedSHA256: strings.Repeat("a", 64), DurationMS: 1}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("video content type = %v, want invalid input", err)
 	}
