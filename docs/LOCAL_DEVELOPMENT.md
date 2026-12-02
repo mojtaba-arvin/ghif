@@ -71,3 +71,22 @@ The recording API is mounted only when identity is enabled and PostgreSQL plus a
 Recording limits are server-owned and configurable with `GHIF_RECORDING_MAX_BYTES`, `GHIF_RECORDING_PART_BYTES`, `GHIF_RECORDING_MAX_PARTS`, `GHIF_RECORDING_SESSION_TTL`, `GHIF_RECORDING_RETENTION` and `GHIF_RECORDING_MAX_DURATION`. Defaults are 512 MiB per recording, 8 MiB per part, 64 parts, 24-hour upload sessions, 90-day retention and a 4-hour declared-duration cap. The server requires known Content-Length, verifies each part and the concatenated SHA-256, and never accepts an object key from the client.
 
 For local integration tests, set `GHIF_TEST_DATABASE_URL`, `GHIF_TEST_S3_ENDPOINT`, `GHIF_TEST_S3_ACCESS_KEY`, `GHIF_TEST_S3_SECRET_KEY` and `GHIF_TEST_S3_BUCKET` to the disposable Compose PostgreSQL/MinIO services. Tests create unique temporary MinIO buckets and synthetic WAV bytes; they do not contact cloud services or send SMS. The recording endpoints remain unavailable when identity or object storage is not configured.
+
+
+## Authorized media retrieval (Issue #34)
+
+After a recording has finalized and its media validation state is `accepted`, an authenticated active user/device can retrieve the verified bytes without learning MinIO details:
+
+```sh
+curl --fail-with-body \
+  -H "Authorization: Bearer $GHIF_ACCESS_TOKEN" \
+  http://localhost:8080/v1/recording-media/$RECORDING_ID \
+  -o recording.wav
+
+curl --fail-with-body \
+  -H "Authorization: Bearer $GHIF_ACCESS_TOKEN" \
+  http://localhost:8080/v1/recording-downloads/$RECORDING_ID \
+  -o recording.wav
+```
+
+These routes are independent of processing and VoxPipe. Byte ranges are not implemented; Range requests receive the complete response. Missing or integrity-invalid objects fail closed. See [media delivery contract](design/MEDIA_DELIVERY_CONTRACT.md).
