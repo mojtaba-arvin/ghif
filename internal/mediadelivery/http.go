@@ -121,7 +121,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	defer body.Close()
 
 	disposition := "inline"
-	if strings.HasSuffix(r.URL.Path, "/download") {
+	if strings.HasPrefix(r.URL.Path, "/v1/recording-downloads/") {
 		disposition = "attachment"
 	}
 	w.Header().Set("Content-Type", item.mimeType)
