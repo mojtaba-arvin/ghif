@@ -68,13 +68,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Resolve Go module checksums
+      - name: Verify Go module graph
         run: |
           go mod tidy
-          echo "----- go.mod -----"
-          cat go.mod
-          echo "----- go.sum -----"
-          cat go.sum
+          git diff --exit-code -- go.mod go.sum
       - name: Start disposable MinIO
         run: |
           docker run -d --name ghif-minio -p 9000:9000 \
