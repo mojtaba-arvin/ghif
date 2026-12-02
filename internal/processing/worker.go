@@ -22,7 +22,7 @@ type Worker struct {
 
 func NewWorker(repository *Repository, provider Provider, source VerifiedMediaSource, config WorkerConfig) (*Worker,error) {
 	if repository==nil||provider==nil||source==nil||config.LeaseDuration<=0||config.PollInterval<=0||
-		config.Retry.MaxAttempts<1||config.Retry.BaseDelay<=0||config.Retry.MaxDelay<config.Retry.BaseDelay{
+		config.Retry.BaseDelay<=0||config.Retry.MaxDelay<config.Retry.BaseDelay{
 		return nil,errors.New("invalid processing worker configuration")
 	}
 	return &Worker{repository:repository,provider:provider,source:source,config:config},nil
