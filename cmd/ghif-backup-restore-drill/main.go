@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -73,9 +74,19 @@ func run(ctx context.Context) error {
 	}
 
 	dumpPath := backupDir + "/postgres.dump"
-	dump := exec.CommandContext(ctx, "pg_dump", "--format=custom", "--no-owner", "--file", dumpPath, "--dbname", databaseURL)
+	backupMount, err := filepath.Abs(backupDir)
+	if err != nil {
+		return err
+	}
+	dockerNetwork := strings.TrimSpace(os.Getenv("GHIF_BACKUP_DOCKER_NETWORK"))
+	if dockerNetwork == "" {
+		dockerNetwork = "host"
+	}
+	dump := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", dockerNetwork,
+		"-v", backupMount+":/backup", "postgres:17.2", "pg_dump",
+		"--format=custom", "--no-owner", "--file", "/backup/postgres.dump", "--dbname", databaseURL)
 	if output, runErr := dump.CombinedOutput(); runErr != nil {
-		return fmt.Errorf("pg_dump failed: %w: %s", runErr, strings.TrimSpace(string(output)))
+		return fmt.Errorf("pg_dump container failed: %w: %s", runErr, strings.TrimSpace(string(output)))
 	}
 	if err = os.Chmod(dumpPath, 0600); err != nil {
 		return err
@@ -114,9 +125,11 @@ func run(ctx context.Context) error {
 
 	targetURL := *parsedURL
 	targetURL.Path = "/" + targetDB
-	restore := exec.CommandContext(ctx, "pg_restore", "--clean", "--if-exists", "--no-owner", "--exit-on-error", "--dbname", targetURL.String(), dumpPath)
+	restore := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", dockerNetwork,
+		"-v", backupMount+":/backup", "postgres:17.2", "pg_restore",
+		"--clean", "--if-exists", "--no-owner", "--exit-on-error", "--dbname", targetURL.String(), "/backup/postgres.dump")
 	if output, runErr := restore.CombinedOutput(); runErr != nil {
-		return fmt.Errorf("pg_restore failed: %w: %s", runErr, strings.TrimSpace(string(output)))
+		return fmt.Errorf("pg_restore container failed: %w: %s", runErr, strings.TrimSpace(string(output)))
 	}
 	restoredConn, err := pgx.Connect(ctx, targetURL.String())
 	if err != nil {
@@ -126,7 +139,7 @@ func run(ctx context.Context) error {
 	err = restoredConn.QueryRow(ctx, "SELECT payload FROM "+schemaSQL+".proof WHERE id=$1", fixtureID).Scan(&restoredPayload)
 	_ = restoredConn.Close(ctx)
 	if err != nil || restoredPayload != fixturePayload {
-		return fmt.Errorf("restored database fixture mismatch: %w", err)
+		return fmt.Errorf("restored database fixture mismatch (query error: %v)", err)
 	}
 
 	useSSL := strings.EqualFold(os.Getenv("GHIF_TEST_S3_USE_SSL"), "true")
@@ -143,17 +156,17 @@ func run(ctx context.Context) error {
 	if err = client.MakeBucket(ctx, sourceBucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
 		return fmt.Errorf("create source fixture bucket: %w", err)
 	}
-	defer func() {
-		_ = client.RemoveBucket(context.Background(), sourceBucket)
-	}()
 	if err = client.MakeBucket(ctx, targetBucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
 		return fmt.Errorf("create isolated restore bucket: %w", err)
 	}
-	defer func() {
-		_ = client.RemoveBucket(context.Background(), targetBucket)
-	}()
 
 	objectKey := "fixtures/" + id + ".wav"
+	defer func() {
+		_ = client.RemoveObject(context.Background(), sourceBucket, objectKey, minio.RemoveObjectOptions{})
+		_ = client.RemoveBucket(context.Background(), sourceBucket)
+		_ = client.RemoveObject(context.Background(), targetBucket, objectKey, minio.RemoveObjectOptions{})
+		_ = client.RemoveBucket(context.Background(), targetBucket)
+	}()
 	objectBytes := []byte("synthetic-ghif-media-backup-restore-fixture-" + id)
 	objectHash := sha256.Sum256(objectBytes)
 	expectedHash := hex.EncodeToString(objectHash[:])
