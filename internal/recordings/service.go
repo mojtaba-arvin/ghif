@@ -182,7 +182,7 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 }
 
 func (s *Service) ProcessCleanup(ctx context.Context) error {
-	jobID, key, recordingID, err := s.ClaimCleanup(ctx)
+	jobID, key, recordingID, leaseToken, err := s.ClaimCleanup(ctx)
 	if errors.Is(err, ErrNotFound) {
 		return ErrNotFound
 	}
@@ -190,19 +190,19 @@ func (s *Service) ProcessCleanup(ctx context.Context) error {
 		return err
 	}
 	if err = s.store.Delete(ctx, key); err != nil && !errors.Is(err, objectstore.ErrObjectNotFound) {
-		_ = s.RetryCleanup(ctx, jobID, "storage_delete_failed")
+		_ = s.RetryCleanup(ctx, jobID, leaseToken, "storage_delete_failed")
 		return ErrStorageUnavailable
 	}
 	_, err = s.store.Head(ctx, key)
 	if err == nil {
-		_ = s.RetryCleanup(ctx, jobID, "object_still_present")
+		_ = s.RetryCleanup(ctx, jobID, leaseToken, "object_still_present")
 		return ErrStorageUnavailable
 	}
 	if !errors.Is(err, objectstore.ErrObjectNotFound) {
-		_ = s.RetryCleanup(ctx, jobID, "storage_head_failed")
+		_ = s.RetryCleanup(ctx, jobID, leaseToken, "storage_head_failed")
 		return ErrStorageUnavailable
 	}
-	return s.CompleteCleanup(ctx, jobID, key, recordingID)
+	return s.CompleteCleanup(ctx, jobID, key, recordingID, leaseToken)
 }
 
 func (s *Service) RecoverFinalizations(ctx context.Context) error {
