@@ -38,7 +38,12 @@ func (s *Service) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	var request CreateRequest
 	if err := decodeRecordingJSON(w, r, &request); err != nil {
-		writeRecordingError(w, ErrInvalidInput)
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			writeRecordingError(w, ErrTooLarge)
+		} else {
+			writeRecordingError(w, ErrInvalidInput)
+		}
 		return
 	}
 	session, err := s.CreateSession(r.Context(), principal.UserID, principal.DeviceID, r.Header.Get("Idempotency-Key"), request)
