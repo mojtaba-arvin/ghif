@@ -3,12 +3,12 @@ package identity
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
 	"os"
 	"testing"
@@ -153,7 +153,6 @@ func TestDeliveryFailureInvalidatesChallenge(t *testing.T) {
 	}
 }
 
-
 func TestOTPVerifierAndRateLimitKeysArePseudonymous(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
 	phone := "+1 202 555 0199"
@@ -237,7 +236,6 @@ func TestHTTPAuthResponsesDoNotExposePhoneOrOTP(t *testing.T) {
 		t.Fatalf("device list status = %d, body=%s", devicesResponse.Code, devicesResponse.Body.String())
 	}
 }
-
 
 func TestOTPAttemptLimitLocksChallenge(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
