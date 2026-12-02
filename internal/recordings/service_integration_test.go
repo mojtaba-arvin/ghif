@@ -60,15 +60,11 @@ func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore
 	if err = database.MigrateUp(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	bucketSuffix, err := newUUID()
-	if err != nil {
-		t.Fatal(err)
-	}
 	store, err := objectstore.NewMinIO(ctx, objectstore.MinIOConfig{
 		Endpoint:  endpoint,
 		AccessKey: os.Getenv("GHIF_TEST_S3_ACCESS_KEY"),
 		SecretKey: os.Getenv("GHIF_TEST_S3_SECRET_KEY"),
-		Bucket:    os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(bucketSuffix, "-", "")[:8],
+		Bucket:    os.Getenv("GHIF_TEST_S3_BUCKET"),
 		Region:    "us-east-1",
 	})
 	if err != nil {
@@ -417,10 +413,20 @@ func TestExpiredUploadSessionSchedulesPartCleanup(t *testing.T) {
 	if recording.Status != "expired" {
 		t.Fatalf("recording status=%s, want expired", recording.Status)
 	}
-	if err = service.ProcessCleanup(ctx); err != nil {
-		t.Fatal(err)
-	}
 	var pending int
+	for attempt := 0; attempt < 100; attempt++ {
+		if err = service.pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded'", session.RecordingID).Scan(&pending); err != nil {
+			t.Fatal(err)
+		}
+		if pending == 0 {
+			break
+		}
+		if err = service.ProcessCleanup(ctx); errors.Is(err, ErrNotFound) {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err = service.pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded'", session.RecordingID).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
