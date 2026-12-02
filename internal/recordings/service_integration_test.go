@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/database"
 	"github.com/mojtaba-arvin/ghif/internal/identity"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
+	"github.com/mojtaba-arvin/ghif/internal/processing"
 )
 
 type failDeleteOnceStore struct {
@@ -239,6 +241,30 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	if recording.Status != "uploaded" || recording.Size != int64(len(audio)) || recording.SHA256 != fullHash {
 		t.Fatalf("unexpected finalized recording: %+v", recording)
 	}
+	var jobCount, outboxCount int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM processing_jobs WHERE recording_id=$1", recording.ID).Scan(&jobCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM processing_outbox o JOIN processing_jobs j ON j.id=o.job_id WHERE j.recording_id=$1", recording.ID).Scan(&outboxCount); err != nil {
+		t.Fatal(err)
+	}
+	if jobCount != 1 || outboxCount != 1 {
+		t.Fatalf("finalization created jobs=%d outbox=%d, want exactly one each", jobCount, outboxCount)
+	}
+	replayedFinalize := performRecordingRequest(handler, http.MethodPost,
+		"/v1/recordings/uploads/"+session.ID+"/finalize", owner.token, nil, nil)
+	if replayedFinalize.Code != http.StatusOK {
+		t.Fatalf("idempotent finalize status=%d body=%s", replayedFinalize.Code, replayedFinalize.Body.String())
+	}
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM processing_jobs WHERE recording_id=$1", recording.ID).Scan(&jobCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM processing_outbox o JOIN processing_jobs j ON j.id=o.job_id WHERE j.recording_id=$1", recording.ID).Scan(&outboxCount); err != nil {
+		t.Fatal(err)
+	}
+	if jobCount != 1 || outboxCount != 1 {
+		t.Fatalf("replayed finalization duplicated processing records: jobs=%d outbox=%d", jobCount, outboxCount)
+	}
 	validation, err := service.GetMediaValidation(ctx, recording.ID, owner.userID, owner.deviceID)
 	if err != nil {
 		t.Fatal(err)
@@ -247,6 +273,31 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 		validation.ContainerFormat != "riff-wav" || validation.Codec != "pcm_s16le" ||
 		validation.VerifiedDurationMS != 1 || !validation.DurationMismatch || !validation.ContentTypeMismatch {
 		t.Fatalf("unexpected verified media metadata: %+v", validation)
+	}
+	verifiedSource, err := processing.NewVerifiedMediaSource(pool, store, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifiedMedia, err := verifiedSource.OpenVerified(ctx, recording.ID, owner.userID, owner.deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifiedBytes, err := io.ReadAll(verifiedMedia.Body)
+	if err != nil {
+		_ = verifiedMedia.Body.Close()
+		t.Fatal(err)
+	}
+	verifier, ok := verifiedMedia.Body.(interface{ Verified() bool })
+	if !ok || !verifier.Verified() || !bytes.Equal(verifiedBytes, audio) ||
+		verifiedMedia.Size != int64(len(audio)) || verifiedMedia.SHA256 != fullHash || verifiedMedia.ContentType != "audio/wav" {
+		_ = verifiedMedia.Body.Close()
+		t.Fatal("MinIO-backed verified source did not return exact accepted media bytes and metadata")
+	}
+	if err = verifiedMedia.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = verifiedSource.OpenVerified(ctx, recording.ID, other.userID, other.deviceID); !errors.Is(err, processing.ErrNotEligible) {
+		t.Fatalf("cross-user verified media access=%v, want not eligible", err)
 	}
 	validationResponse := performRecordingRequest(handler, http.MethodGet,
 		"/v1/recording-validations/"+recording.ID, owner.token, nil, nil)
