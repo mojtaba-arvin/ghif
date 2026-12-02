@@ -89,7 +89,7 @@ type TranscriptResult struct {
 	TotalSegments int                 `json:"total_segments"`
 	Offset        int                 `json:"offset"`
 	Limit         int                 `json:"limit"`
-	NextOffset    *int                `json:"next_offset,omitempty"
+	NextOffset    *int                `json:"next_offset,omitempty"`
 }
 
 type TranscriptSpeaker struct {
