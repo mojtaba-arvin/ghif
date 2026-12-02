@@ -18,8 +18,7 @@ CREATE TABLE processing_results (
     segment_count INTEGER NOT NULL CHECK (segment_count BETWEEN 0 AND 10000),
     result_json JSONB NOT NULL CHECK (octet_length(result_json::text) <= 16777216),
     result_sha256 CHAR(64) NOT NULL CHECK (result_sha256 ~ '^[a-f0-9]{64}$'),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE(recording_id, transcript_id, transcript_revision)
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX processing_results_owner_idx
