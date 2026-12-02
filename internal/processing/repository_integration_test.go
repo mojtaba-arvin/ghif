@@ -248,7 +248,7 @@ func TestProcessingRepositoryFencesStaleLeaseAndBoundsRetries(t *testing.T) {
 	if one.ID != retryJob.ID {
 		t.Fatalf("claimed %s, expected %s", one.ID, retryJob.ID)
 	}
-	state, err := repository.MarkFailure(ctx, one.ID, one.LeaseToken, "temporary_error", true, 0)
+	state, err = repository.MarkFailure(ctx, one.ID, one.LeaseToken, "temporary_error", true, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
