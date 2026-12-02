@@ -1,6 +1,6 @@
 # Ghif roadmap (2026-12)
 
-**Status:** the Go HTTP foundation is merged (PR #14, commit `8f7809b8d3eb6ffeade6c2f32a45917b6f91cb53`) and local PostgreSQL/migrations/MinIO infrastructure is merged (PR #24, merge commit `fcc39b93edd1cb4ee6f1d58f44c46b705a8ae9b9`). Identity/device implementation is in progress on `feat/issue-17-identity-device`; recording and processing remain gated on stable identity and ingestion interfaces. This roadmap distinguishes merged evidence from planned work.
+**Status:** Go HTTP foundation (#14), PostgreSQL/migrations/MinIO infrastructure (#15) and identity/OTP/device registry (#17) are merged. #17 merge commit: `2a896af33bfcd7f82e41276bbde554fd2495f4cb`. Recording ingestion is being implemented on `feat/issue-18-recording-ingestion` (migrations 000012–000019 and authenticated upload/finalization/cleanup APIs); it is not yet merged or CI-verified. Processing (#19) remains gated on #18 stabilization. MIT remains unchanged; #3 is still an owner decision.
 
 ## Product goal
 
@@ -20,25 +20,25 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 
 **Exit:** a clean checkout starts the local stack and runs deterministic tests without paid services or secrets.
 
-## G1 — Identity and devices (implementation in progress)
+## G1 — Identity and devices (merged)
 
-- [ ] Implement E.164 phone identity and OTP challenge/verify lifecycle (current branch adds the implementation and migrations 000003–000011).
-- [ ] Add provider-neutral OTP delivery, test-only fake and opt-in owner-configured Kavenegar adapter.
-- [ ] Store only keyed OTP verifiers; enforce expiry, attempt limits, resend cooldown and phone/IP/device rate limits.
-- [ ] Add EdDSA access-token validation, opaque refresh-token rotation/reuse detection and session/device registry.
-- [ ] Add device registration, ownership and revocation; audit-event persistence remains deferred.
+- [x] Implement E.164 phone identity and OTP challenge/verify lifecycle (merged in PR #25; migrations 000003–000011).
+- [x] Add provider-neutral OTP delivery, test-only fake and opt-in owner-configured Kavenegar adapter.
+- [x] Store only keyed OTP verifiers; enforce expiry, attempt limits, resend cooldown and phone/IP/device rate limits.
+- [x] Add EdDSA access-token validation, opaque refresh-token rotation/reuse detection and session/device registry.
+- [x] Add device registration, ownership and revocation. Audit-event persistence remains deferred.
 - Explicit account deletion and privacy/data-retention policy.
 
 **Exit:** authenticated users can register/revoke devices with tests for replay, brute force, expiry and authorization boundaries.
 
-## G2 — Recording metadata and ingestion
+## G2 — Recording metadata and ingestion (implementation in progress)
 
 - Recording lifecycle state machine and metadata contract.
-- Streaming upload session with resumable chunks, bounded sizes and timeouts.
-- MIME/content validation, duration/media validation, SHA-256 integrity and idempotency.
-- MinIO/S3-compatible storage adapter; local Compose MinIO is the reference development target.
-- Persist upload and recording state in PostgreSQL; never acknowledge durable completion before metadata/object commit is verified.
-- Retention, deletion, retry and orphan reconciliation.
+- [ ] Streaming upload session with resumable chunks, bounded sizes and timeouts (current #18 branch).
+- [ ] MIME/container signature validation, declared-duration cap, SHA-256 integrity and idempotency (duration is a client-declared hint, not yet parsed from media).
+- [x] Reuse the merged MinIO/S3-compatible Store adapter; local Compose MinIO is the integration-test target.
+- [ ] Persist upload/session/part/cleanup state in PostgreSQL; mark uploaded only after object Head and SHA/size verification plus metadata commit.
+- [ ] Retention, deletion, retry and DB-ledger-driven cleanup (the Store has no List/multipart API).
 
 **Exit:** a recording can be uploaded/resumed, verified, retrieved under authorization and deleted with auditable lifecycle transitions.
 
@@ -73,11 +73,10 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 
 ## Cross-project integration sequence
 
-1. Publish the Remote Vault Contract as a standalone, versioned specification repository (#2).
-2. Add JSON fixtures, OpenAPI and mock server/conformance tests.
-3. Android and iOS implement optional clients without importing Ghif internals.
-4. Ghif implements the server side and passes the same conformance suite.
-5. Ghif calls VoxPipe through its provider-neutral processing adapter; VoxPipe does not acquire Ghif dependencies.
+1. Ghif's local/self-hosted backend proceeds independently; Remote Vault #2 is an optional separate contract and is not a prerequisite.
+2. Android and iOS remain independent clients; they may later adopt a separately reviewed public contract without importing Ghif internals.
+3. If/when #2 is owner-approved and licensed, add fixtures/OpenAPI/mock conformance tests for those clients.
+4. Ghif calls VoxPipe through its provider-neutral processing adapter; VoxPipe does not acquire Ghif dependencies.
 
 ## Explicit non-goals for MVP
 
@@ -94,4 +93,4 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 - #2 — standalone Remote Vault Contract repository/specification.
 - #3 — license decision (MIT vs Apache-2.0).
 - #13 — initial Go HTTP foundation (merged).
-- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (merged in PR #24).\n- #17 — identity, OTP, sessions and device registry (implementation in progress).\n- #18 — recording ingestion (design prepared; implementation gated on #17).\n- #19 — durable processing and VoxPipe adapter (gated on #18).
+- #11 — require the actual CI policy gate on protected main (still open; current ruleset protects deletion/non-fast-forward only and does not require status checks).\n- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (merged in PR #24).\n- #17 — identity, OTP, sessions and device registry (merged in PR #25; commit 2a896af33bfcd7f82e41276bbde554fd2495f4cb).\n- #18 — recording ingestion (implementation in progress on feat/issue-18-recording-ingestion; not merged).\n- #19 — durable processing and VoxPipe adapter (gated on #18 merge and stable finalization semantics).
