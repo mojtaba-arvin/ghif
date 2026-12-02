@@ -105,8 +105,11 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 			return fmt.Errorf("remove account otp challenges: %w", err)
 		}
 	}
-	if _, err = tx.Exec(ctx, "UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1", userID); err != nil {
+	if _, err = tx.Exec(ctx, "UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()),replaced_by_session_id=NULL WHERE user_id=$1", userID); err != nil {
 		return fmt.Errorf("revoke account sessions: %w", err)
+	}
+	if _, err = tx.Exec(ctx, "DELETE FROM sessions WHERE user_id=$1", userID); err != nil {
+		return fmt.Errorf("purge revoked account sessions: %w", err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE devices SET revoked_at=COALESCE(revoked_at,now()),
 		client_device_id='deleted:'||id::text,display_name='',platform='other'
