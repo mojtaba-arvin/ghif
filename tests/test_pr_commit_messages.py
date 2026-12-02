@@ -65,6 +65,15 @@ class PullRequestPaginationTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 fetch_pull_request_commits("o/r", 9, "token")
 
+    def test_invalid_pr_title_fails_validation(self) -> None:
+        pull = FakeResponse({"title": "updates", "body": ""})
+        commits = FakeResponse(
+            [{"sha": "c" * 40, "commit": {"message": "feat(api): add an endpoint"}}]
+        )
+        with patch("check_pr_commit_messages.urlopen", side_effect=[pull, commits]):
+            errors = validate_pull_request("o/r", 9, "token")
+        self.assertTrue(any(error.startswith("PR title:") for error in errors))
+
 
 if __name__ == "__main__":
     unittest.main()
