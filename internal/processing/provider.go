@@ -8,10 +8,10 @@ import (
 )
 
 var (
-	ErrInvalidProviderResponse = errors.New("invalid provider response")
-	ErrUnsafeUploadURL         = errors.New("unsafe provider upload url")
+	ErrInvalidProviderResponse  = errors.New("invalid provider response")
+	ErrUnsafeUploadURL          = errors.New("unsafe provider upload url")
 	ErrProviderResponseTooLarge = errors.New("provider response too large")
-	ErrNoJob                   = errors.New("no processing job available")
+	ErrNoJob                    = errors.New("no processing job available")
 )
 
 type CreateRequest struct {
@@ -36,10 +36,10 @@ type AcceptedJob struct {
 }
 
 type JobStatus struct {
-	ID          string
-	State       string
-	Attempts    int
-	MaxAttempts int
+	ID            string
+	State         string
+	Attempts      int
+	MaxAttempts   int
 	LastErrorCode string
 }
 
@@ -64,9 +64,9 @@ type Provider interface {
 }
 
 type VerifiedMedia struct {
-	Body      io.ReadCloser
-	Size      int64
-	SHA256    string
+	Body        io.ReadCloser
+	Size        int64
+	SHA256      string
 	ContentType string
 }
 
@@ -75,6 +75,6 @@ type VerifiedMediaSource interface {
 }
 
 type RetryPolicy struct {
-	BaseDelay   time.Duration
-	MaxDelay    time.Duration
+	BaseDelay time.Duration
+	MaxDelay  time.Duration
 }
