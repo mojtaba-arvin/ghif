@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Fail unless every required pull-request policy job succeeded."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+
+def policy_gate_passes(branch_result: str, commit_result: str) -> bool:
+    return branch_result == "success" and commit_result == "success"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("branch_result")
+    parser.add_argument("commit_result")
+    args = parser.parse_args()
+
+    if not policy_gate_passes(args.branch_result, args.commit_result):
+        print(
+            "Policy gate failed: "
+            f"branch-name={args.branch_result}, commit-message={args.commit_result}",
+            file=sys.stderr,
+        )
+        return 1
+    print("All required pull-request policy jobs succeeded")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -29,6 +29,12 @@ Ghif is the product backend/control plane for identity, devices, recording lifec
 - [Issue #2 — independent contract repository](https://github.com/mojtaba-arvin/ghif/issues/2)
 - [Issue #3 — license decision](https://github.com/mojtaba-arvin/ghif/issues/3)
 
+## Contributing and repository policy
+
+- [Contributor guide](CONTRIBUTING.md)
+- [Branch naming policy](docs/governance/branch-naming.md)
+- [Commit message policy](docs/governance/commit-messages.md)
+
 ## License
 
 The repository currently contains an MIT LICENSE. A prior planning direction considered Apache-2.0; this is intentionally unresolved and tracked in Issue #3. Do not assume a license change has been approved.
