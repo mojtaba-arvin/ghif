@@ -1,6 +1,6 @@
 # Ghif
 
-Ghif is a self-hostable Go modular-monolith backend/control plane. It owns identity, devices, recording metadata and lifecycle, object-storage coordination and (planned) durable processing orchestration.
+Ghif is a self-hostable Go modular-monolith backend/control plane. It owns identity, devices, recording metadata and lifecycle, object-storage coordination and optional durable processing orchestration.
 
 Android and iOS remain independent clients. VoxPipe remains an independently deployable audio-processing engine; Ghif will integrate with it only through its documented versioned public Consumer API. No mobile implementation details or Ghif account/device business logic belong in VoxPipe.
 
@@ -11,19 +11,21 @@ Merged on `main`:
 - PostgreSQL connection pooling, ordered SQL migrations and readiness checks.
 - Provider-neutral object-storage interface and MinIO/S3-compatible adapter.
 - Persisted phone identity, OTP challenges, sessions/refresh-token rotation and device registry.
+- Authenticated, bounded, resumable recording uploads, SHA-256 verification, PostgreSQL lifecycle state and cleanup ledger (#18).
+- Durable processing and VoxPipe adapter design contract (#19 design PR #30).
 
-Under review in the Issue #18 replacement PR:
-- Authenticated, bounded, resumable recording uploads and finalization.
-- SHA-256 integrity verification before the `uploaded` state is committed.
-- PostgreSQL-backed upload sessions, part receipts, cleanup retries and lifecycle audit events.
-- Ownership checks against the authenticated user and active device.
+Under implementation:
+- Independent media validation and verified WAV/PCM metadata (#35).
+- Authenticated bounded streaming media delivery (#34).
+- Durable processing workers and provider adapter implementation (#19), gated on accepted media validation.
 
 Not implemented yet:
-- Durable processing jobs, outbox, worker leases/retries and VoxPipe adapter (#19).
-- Recording playback/download API, transcript/result retrieval, account deletion, cross-device sharing or independently verified media duration.
-- Remote Vault v1 compatibility. The Remote Vault draft remains provisional and is not required for local self-hosting.
+- Playback/download delivery, until #34 merges.
+- Processing job execution, until #19 implementation merges.
+- MP3/AAC/FLAC/Ogg/MP4/WebM/AMR parsing, transcoding, speech recognition or forced alignment.
+- Account deletion, cross-device sharing and Remote Vault v1 compatibility. Remote Vault remains provisional and is not required for local self-hosting.
 
-The recording branch preserves the explicit limitation that `duration_ms` is a client-declared hint capped by server configuration; audio duration is not independently parsed. `uploaded` means object bytes were durably stored and integrity-verified. It never means processing succeeded.
+The legacy `recordings.duration_ms` remains a client-declared hint. Only `recording_media_validations.verified_duration_ms` is independently derived from accepted media. `uploaded` means object bytes are durably stored, integrity-verified and accepted by the configured media validator; it never means processing succeeded.
 
 ## Local self-hosted development
 
@@ -87,12 +89,15 @@ PostgreSQL/MinIO integration tests use disposable local services. They do not re
 - [Delivery roadmap](docs/ROADMAP.md)
 - [Local development](docs/LOCAL_DEVELOPMENT.md)
 - [Recording ingestion state machine and contract](docs/design/RECORDING_INGESTION_DESIGN.md)
+- [Media validation contract](docs/design/MEDIA_VALIDATION_CONTRACT.md)
 - [Processing orchestration design](docs/design/PROCESSING_ORCHESTRATION_DESIGN.md) (design only; gated on #18)
 - [Issue #1 — product foundation](https://github.com/mojtaba-arvin/ghif/issues/1)
 - [Issue #15 — PostgreSQL and MinIO](https://github.com/mojtaba-arvin/ghif/issues/15)
 - [Issue #17 — identity and devices](https://github.com/mojtaba-arvin/ghif/issues/17)
 - [Issue #18 — recording ingestion](https://github.com/mojtaba-arvin/ghif/issues/18)
 - [Issue #19 — durable processing](https://github.com/mojtaba-arvin/ghif/issues/19)
+- [Issue #34 — authorized media delivery](https://github.com/mojtaba-arvin/ghif/issues/34)
+- [Issue #35 — verified media metadata](https://github.com/mojtaba-arvin/ghif/issues/35)
 
 ## Governance and license
 
