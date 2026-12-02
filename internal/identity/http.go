@@ -1,0 +1,218 @@
+package identity
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+)
+
+const maxAuthBody = 16 * 1024
+
+type principalKey struct{}
+
+type otpRequest struct {
+	Phone  string `json:"phone"`
+	Region string `json:"region"`
+}
+
+type otpVerifyRequest struct {
+	ChallengeID    string `json:"challenge_id"`
+	Code           string `json:"code"`
+	ClientDeviceID string `json:"client_device_id"`
+	DisplayName    string `json:"display_name"`
+	Platform       string `json:"platform"`
+}
+
+type refreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+type deviceRequest struct {
+	ClientDeviceID string `json:"client_device_id"`
+	DisplayName    string `json:"display_name"`
+	Platform       string `json:"platform"`
+}
+
+func NewHTTPHandler(service *Service) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/auth/otp/challenges", service.handleRequestOTP)
+	mux.HandleFunc("POST /v1/auth/otp/verify", service.handleVerifyOTP)
+	mux.HandleFunc("POST /v1/auth/refresh", service.handleRefresh)
+	mux.Handle("POST /v1/auth/logout", service.requireAuth(http.HandlerFunc(service.handleLogout)))
+	mux.Handle("POST /v1/devices", service.requireAuth(http.HandlerFunc(service.handleRegisterDevice)))
+	mux.Handle("GET /v1/devices", service.requireAuth(http.HandlerFunc(service.handleListDevices)))
+	mux.Handle("DELETE /v1/devices/{deviceID}", service.requireAuth(http.HandlerFunc(service.handleRevokeDevice)))
+	return mux
+}
+
+func (s *Service) handleRequestOTP(w http.ResponseWriter, r *http.Request) {
+	var request otpRequest
+	if err := decodeAuthJSON(w, r, &request); err != nil {
+		writeAuthError(w, ErrInvalidInput)
+		return
+	}
+	id, expires, err := s.RequestOTP(r.Context(), request.Phone, request.Region, remoteIP(r.RemoteAddr))
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeAuthJSON(w, http.StatusAccepted, struct {
+		ChallengeID string `json:"challenge_id"`
+		ExpiresAt   string `json:"expires_at"`
+	}{ChallengeID: id, ExpiresAt: expires.UTC().Format("2006-01-02T15:04:05Z")})
+}
+
+func (s *Service) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
+	var request otpVerifyRequest
+	if err := decodeAuthJSON(w, r, &request); err != nil {
+		writeAuthError(w, ErrInvalidInput)
+		return
+	}
+	var device *DeviceInput
+	if request.ClientDeviceID != "" || request.DisplayName != "" || request.Platform != "" {
+		device = &DeviceInput{ClientDeviceID: request.ClientDeviceID, DisplayName: request.DisplayName, Platform: request.Platform}
+	}
+	tokens, err := s.VerifyOTP(r.Context(), request.ChallengeID, request.Code, remoteIP(r.RemoteAddr), device)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeAuthJSON(w, http.StatusOK, tokens)
+}
+
+func (s *Service) handleRefresh(w http.ResponseWriter, r *http.Request) {
+	var request refreshRequest
+	if err := decodeAuthJSON(w, r, &request); err != nil {
+		writeAuthError(w, ErrInvalidInput)
+		return
+	}
+	tokens, err := s.Refresh(r.Context(), request.RefreshToken)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeAuthJSON(w, http.StatusOK, tokens)
+}
+
+func (s *Service) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := strings.TrimSpace(r.Header.Get("Authorization"))
+		if !strings.HasPrefix(header, "Bearer ") {
+			writeAuthError(w, ErrUnauthorized)
+			return
+		}
+		principal, err := s.Authenticate(r.Context(), strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
+		if err != nil {
+			writeAuthError(w, ErrUnauthorized)
+			return
+		}
+		ctx := context.WithValue(r.Context(), principalKey{}, principal)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func principalFromRequest(r *http.Request) Principal {
+	principal, _ := r.Context().Value(principalKey{}).(Principal)
+	return principal
+}
+
+func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if err := s.Logout(r.Context(), principalFromRequest(r)); err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
+	var request deviceRequest
+	if err := decodeAuthJSON(w, r, &request); err != nil {
+		writeAuthError(w, ErrInvalidInput)
+		return
+	}
+	principal := principalFromRequest(r)
+	device, err := s.RegisterDevice(r.Context(), principal.UserID, DeviceInput{
+		ClientDeviceID: request.ClientDeviceID, DisplayName: request.DisplayName, Platform: request.Platform,
+	})
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeAuthJSON(w, http.StatusOK, device)
+}
+
+func (s *Service) handleListDevices(w http.ResponseWriter, r *http.Request) {
+	devices, err := s.ListDevices(r.Context(), principalFromRequest(r).UserID)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeAuthJSON(w, http.StatusOK, struct {
+		Devices []Device `json:"devices"`
+	}{Devices: devices})
+}
+
+func (s *Service) handleRevokeDevice(w http.ResponseWriter, r *http.Request) {
+	if err := s.RevokeDevice(r.Context(), principalFromRequest(r).UserID, r.PathValue("deviceID")); err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func decodeAuthJSON(w http.ResponseWriter, r *http.Request, destination any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxAuthBody)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(destination); err != nil {
+		return err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return ErrInvalidInput
+	}
+	return nil
+}
+
+func writeAuthJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func writeAuthError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	code := "internal_error"
+	switch {
+	case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrInvalidPhone):
+		status, code = http.StatusBadRequest, "invalid_request"
+	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrRefreshReuse):
+		status, code = http.StatusUnauthorized, "unauthorized"
+	case errors.Is(err, ErrNotFound):
+		status, code = http.StatusNotFound, "not_found"
+	case errors.Is(err, ErrRateLimited), errors.Is(err, ErrCooldown):
+		status, code = http.StatusTooManyRequests, "rate_limited"
+		w.Header().Set("Retry-After", "60")
+	case errors.Is(err, ErrDeliveryUnavailable):
+		status, code = http.StatusServiceUnavailable, "delivery_unavailable"
+	}
+	writeAuthJSON(w, status, struct {
+		Error string `json:"error"`
+	}{Error: code})
+}
+
+func remoteIP(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err == nil {
+		return host
+	}
+	if ip := net.ParseIP(remoteAddr); ip != nil {
+		return ip.String()
+	}
+	return "unknown"
+}
