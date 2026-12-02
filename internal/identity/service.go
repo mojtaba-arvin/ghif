@@ -81,7 +81,7 @@ func (s *Service) RequestOTP(ctx context.Context, phone, region, remoteIP string
 
 func (s *Service) VerifyOTP(ctx context.Context, challengeID, code, remoteIP string, device *DeviceInput) (IssuedTokens, error) {
 	challengeID = strings.TrimSpace(challengeID)
-	if challengeID == "" || len(code) != 6 {
+	if !validID(challengeID) || len(code) != 6 {
 		return IssuedTokens{}, ErrUnauthorized
 	}
 	if device != nil {
@@ -186,6 +186,9 @@ func (s *Service) ListDevices(ctx context.Context, userID string) ([]Device, err
 }
 
 func (s *Service) RevokeDevice(ctx context.Context, userID, deviceID string) error {
+	if !validID(deviceID) {
+		return ErrNotFound
+	}
 	return s.repository.RevokeDevice(ctx, userID, deviceID)
 }
 
