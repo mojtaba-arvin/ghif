@@ -118,10 +118,50 @@ jobs:
       - name: Run static analysis
         run: go vet ./...
 
+  container-images:
+    name: Container images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build API image
+        run: docker build --pull --target api --build-arg VCS_REF="${GITHUB_SHA}" -t ghif-api:test .
+      - name: Build worker image
+        run: docker build --pull --target worker --build-arg VCS_REF="${GITHUB_SHA}" -t ghif-worker:test .
+      - name: Verify non-root runtime configuration
+        run: |
+          test "$(docker image inspect ghif-api:test --format '{{.Config.User}}')" = "65532:65532"
+          test "$(docker image inspect ghif-worker:test --format '{{.Config.User}}')" = "65532:65532"
+          test "$(docker image inspect ghif-api:test --format '{{json .Config.Entrypoint}}')" = '["/ghif"]'
+          test "$(docker image inspect ghif-worker:test --format '{{json .Config.Entrypoint}}')" = '["/ghif-worker"]'
+      - name: Validate Compose model
+        run: docker compose config --quiet
+      - name: Start disposable API, PostgreSQL and MinIO
+        run: docker compose up -d --build api
+      - name: Verify API health, readiness and non-root process
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8080/healthz >/dev/null && curl --fail --silent http://127.0.0.1:8080/readyz >/dev/null; then
+              docker compose exec -T api /ghif-healthcheck http://127.0.0.1:8080/healthz
+              test "$(docker inspect "$(docker compose ps -q api)" --format '{{.Config.User}}')" = "65532:65532"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+      - name: Tear down disposable stack
+        if: always()
+        run: docker compose down -v
+
   policy-gate:
     name: ${{ github.event_name == 'push' && 'Branch push policy gate' || 'Pull request policy gate' }}
     if: always()
-    needs: [branch-name, commit-message, go-test]
+    needs: [branch-name, commit-message, go-test, container-images]
     runs-on: ubuntu-latest
     steps:
       - name: Check out exact PR head
@@ -134,4 +174,5 @@ jobs:
           BRANCH_RESULT: ${{ needs.branch-name.result }}
           COMMIT_RESULT: ${{ needs.commit-message.result }}
           GO_RESULT: ${{ needs.go-test.result }}
-        run: python3 scripts/check_policy_gate.py "$BRANCH_RESULT" "$COMMIT_RESULT" "$GO_RESULT"
+          CONTAINER_RESULT: ${{ needs.container-images.result }}
+        run: python3 scripts/check_policy_gate.py "$BRANCH_RESULT" "$COMMIT_RESULT" "$GO_RESULT" "$CONTAINER_RESULT"
