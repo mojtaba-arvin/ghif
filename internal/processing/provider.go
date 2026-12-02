@@ -61,6 +61,61 @@ type Status struct {
 	Failure   *Failure
 }
 
+type ResultProvider interface {
+	GetResult(context.Context, string, string, int, int, int) (IngestionResult, error)
+}
+
+type IngestionResult struct {
+	SessionID string
+	State     string
+	ErrorCode string
+	Result    *TranscriptResult
+}
+
+type TranscriptResult struct {
+	SchemaVersion string
+	TranscriptID  string
+	Revision      int
+	AssetID       string
+	Language      string
+	Text          string
+	Provider      string
+	Model         string
+	ModelVersion  string
+	AudioSHA256   string
+	GeneratedAt   time.Time
+	Speakers      []TranscriptSpeaker
+	Segments      []TranscriptSegment
+	TotalSegments int
+	Offset        int
+	Limit         int
+	NextOffset    *int
+}
+
+type TranscriptSpeaker struct {
+	SpeakerID  string
+	Label      string
+	Confidence *float64
+}
+
+type TranscriptSegment struct {
+	SegmentID  string
+	StartMS    int64
+	EndMS      int64
+	Text       string
+	Confidence *float64
+	SpeakerID  *string
+	Words      []TranscriptWord
+}
+
+type TranscriptWord struct {
+	WordIndex  int
+	StartMS    int64
+	EndMS      int64
+	Text       string
+	Confidence *float64
+}
+
 type Provider interface {
 	Create(context.Context, CreateRequest, string) (Session, error)
 	Upload(context.Context, Session, io.Reader, int64) error
