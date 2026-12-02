@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -262,7 +263,7 @@ func (s *Service) FailPart(ctx context.Context, work partWork, code string) erro
 		return err
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, "UPDATE upload_parts SET status='failed',lease_until=NULL,updated_at=now() WHERE id=$1 AND operation_id=$2", work.ID, work.OperationID)
+	tag, err := tx.Exec(ctx, "UPDATE upload_parts SET status='failed',lease_until=NULL,updated_at=now() WHERE id=$1 AND operation_id=$2", work.ID, work.OperationID)
 	if err != nil {
 		return err
 	}
@@ -443,6 +444,9 @@ func (s *Service) FailFinalize(ctx context.Context, work finalizationWork, code 
 	_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,recording_id,state,last_error_code)
 		VALUES($1,$2,$3,'pending',$4) ON CONFLICT(object_key) DO NOTHING`, jobID, work.FinalObjectKey, work.Session.RecordingID, code)
 	if err != nil {
+		return err
+	}
+	if err = enqueuePartCleanup(ctx, tx, work.Session.ID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
