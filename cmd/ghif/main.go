@@ -18,6 +18,7 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/httpapi"
 	"github.com/mojtaba-arvin/ghif/internal/httpserver"
 	"github.com/mojtaba-arvin/ghif/internal/identity"
+	"github.com/mojtaba-arvin/ghif/internal/mediadelivery"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 	"github.com/mojtaba-arvin/ghif/internal/observability"
 	"github.com/mojtaba-arvin/ghif/internal/recordings"
@@ -105,7 +106,14 @@ func main() {
 			recordingRoutes := recordings.NewHTTPHandler(recordingService, identityService)
 			v1Routes.Handle("/v1/recordings", recordingRoutes)
 			v1Routes.Handle("/v1/recordings/", recordingRoutes)
-			logger.Info("recording ingestion api enabled")
+			mediaDelivery, deliveryErr := mediadelivery.NewHTTPHandler(dbPool, storage, identityService, cfg.RecordingMaxBytes)
+			if deliveryErr != nil {
+				logger.Error("media delivery initialization failed", "error", deliveryErr)
+				os.Exit(2)
+			}
+			v1Routes.Handle("GET /v1/recording-media/{recordingID}", mediaDelivery)
+			v1Routes.Handle("GET /v1/recording-downloads/{recordingID}", mediaDelivery)
+			logger.Info("recording ingestion and media delivery APIs enabled")
 		}
 		applicationRoutes = v1Routes
 		logger.Info("identity api enabled")
