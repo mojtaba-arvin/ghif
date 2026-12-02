@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
+	"github.com/mojtaba-arvin/ghif/internal/processing"
 )
 
 type partWork struct {
@@ -461,6 +462,14 @@ func (s *Service) CompleteFinalize(ctx context.Context, work finalizationWork, i
 		VALUES($1,$2,$3,$4,$5)`, work.FinalObjectKey, info.Size, work.Session.ContentType, work.Session.ExpectedSHA256, info.ETag)
 	if err != nil {
 		return Recording{}, err
+	}
+	processingRepository, err := processing.NewRepository(s.pool)
+	if err != nil {
+		return Recording{}, err
+	}
+	if _, err = processingRepository.EnqueueTx(ctx, tx, work.Session.RecordingID, work.UserID, work.DeviceID,
+		processing.DefaultWorkflowVersion, processing.DefaultMaxAttempts); err != nil {
+		return Recording{}, fmt.Errorf("enqueue finalized recording for processing: %w", err)
 	}
 	if err = insertRecordingEvent(ctx, tx, work.Session.RecordingID, work.UserID, work.DeviceID, "uploaded", "finalizing", "uploaded", "system"); err != nil {
 		return Recording{}, err
