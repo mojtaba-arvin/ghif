@@ -20,6 +20,7 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/identity"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 	"github.com/mojtaba-arvin/ghif/internal/observability"
+	"github.com/mojtaba-arvin/ghif/internal/recordings"
 )
 
 func main() {
@@ -48,6 +49,9 @@ func main() {
 		readiness.AddCheck(dbPool.Ping)
 		logger.Info("postgres dependency configured")
 	}
+
+	var storage objectstore.Store
+	var storageCheck func(context.Context) error
 	if cfg.StorageConfigured() {
 		store, storeErr := objectstore.NewMinIO(ctx, objectstore.MinIOConfig{
 			Endpoint: cfg.S3Endpoint, AccessKey: cfg.S3AccessKey, SecretKey: cfg.S3SecretKey,
@@ -57,11 +61,14 @@ func main() {
 			logger.Error("object storage initialization failed", "error", storeErr)
 			os.Exit(1)
 		}
-		readiness.AddCheck(store.Check)
+		storage = store
+		storageCheck = store.Check
+		readiness.AddCheck(storageCheck)
 		logger.Info("object storage dependency configured", "bucket", cfg.S3Bucket)
 	}
 
-	var identityRoutes http.Handler
+	var applicationRoutes http.Handler
+	var recordingService *recordings.Service
 	if cfg.AuthEnabled {
 		tokenManager, tokenErr := identity.NewTokenManager(ed25519.PrivateKey(cfg.AccessTokenPrivateKey), cfg.AccessTokenKeyID, cfg.AuthIssuer, cfg.AuthAudience)
 		if tokenErr != nil {
@@ -80,7 +87,27 @@ func main() {
 			logger.Error("identity service initialization failed", "error", serviceErr)
 			os.Exit(2)
 		}
-		identityRoutes = identity.NewHTTPHandler(identityService)
+		v1Routes := http.NewServeMux()
+		identityRoutes := identity.NewHTTPHandler(identityService)
+		v1Routes.Handle("/v1/auth/", identityRoutes)
+		v1Routes.Handle("/v1/devices", identityRoutes)
+		v1Routes.Handle("/v1/devices/", identityRoutes)
+
+		if storage != nil {
+			recordingService, serviceErr = recordings.NewService(dbPool, storage, recordings.Limits{
+				MaxBytes: cfg.RecordingMaxBytes, PartBytes: cfg.RecordingPartBytes, MaxParts: cfg.RecordingMaxParts,
+				SessionTTL: cfg.RecordingSessionTTL, Retention: cfg.RecordingRetention, MaxDuration: cfg.RecordingMaxDuration,
+			})
+			if serviceErr != nil {
+				logger.Error("recording service initialization failed", "error", serviceErr)
+				os.Exit(2)
+			}
+			recordingRoutes := recordings.NewHTTPHandler(recordingService, identityService)
+			v1Routes.Handle("/v1/recordings", recordingRoutes)
+			v1Routes.Handle("/v1/recordings/", recordingRoutes)
+			logger.Info("recording ingestion api enabled")
+		}
+		applicationRoutes = v1Routes
 		logger.Info("identity api enabled")
 	}
 
@@ -92,10 +119,22 @@ func main() {
 	}
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	var workerDone chan struct{}
+	if recordingService != nil {
+		workerDone = make(chan struct{})
+		go func() {
+			defer close(workerDone)
+			recordingService.RunWorkers(signalCtx, logger)
+		}()
+	}
 	logger.Info("ghif api starting", "address", listener.Addr().String())
-	err = httpserver.Serve(signalCtx, listener, httpapi.NewHandler(readiness, identityRoutes), cfg.ShutdownTimeout, func() {
+	err = httpserver.Serve(signalCtx, listener, httpapi.NewHandler(readiness, applicationRoutes), cfg.ShutdownTimeout, func() {
 		readiness.SetReady(false)
 	}, logger)
+	stop()
+	if workerDone != nil {
+		<-workerDone
+	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		logger.Error("ghif api stopped with error", "error", err)
 		os.Exit(1)

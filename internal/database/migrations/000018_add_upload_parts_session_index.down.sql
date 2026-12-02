@@ -1,0 +1,1 @@
+DROP INDEX upload_parts_session_status_idx;

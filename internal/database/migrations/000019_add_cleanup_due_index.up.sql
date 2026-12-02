@@ -1,0 +1,1 @@
+CREATE INDEX recording_cleanup_due_idx ON recording_cleanup_jobs(state,next_attempt_at,lease_until);
