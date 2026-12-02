@@ -202,7 +202,7 @@ func requestMedia(handler http.Handler, path, token string) *httptest.ResponseRe
 
 func TestAuthorizedMediaDeliveryVerifiesAndStreamsOnlyOwnedAssets(t *testing.T) {
 	f := newDeliveryFixture(t)
-	path := "/v1/recordings/" + f.recordingID + "/media"
+	path := "/v1/recording-media/" + f.recordingID
 	other := requestMedia(f.handler, path, f.otherToken)
 	if other.Code != http.StatusNotFound {
 		t.Fatalf("cross-user read status=%d", other.Code)
@@ -234,7 +234,7 @@ func TestAuthorizedMediaDeliveryVerifiesAndStreamsOnlyOwnedAssets(t *testing.T) 
 
 func TestMediaDeliveryRejectsMissingCorruptAndDeletedObjects(t *testing.T) {
 	f := newDeliveryFixture(t)
-	path := "/v1/recordings/" + f.recordingID + "/media"
+	path := "/v1/recording-media/" + f.recordingID
 	if err := f.store.Delete(context.Background(), f.objectKey); err != nil {
 		t.Fatal(err)
 	}
