@@ -151,6 +151,7 @@ func (r *Repository) ClaimNext(ctx context.Context, lease time.Duration) (Job, e
 		return Job{}, err
 	}
 
+	countAttempt := job.State == "queued" || job.State == "retryable_failure"
 	leaseUntil := time.Now().UTC().Add(lease)
 	_, err = tx.Exec(ctx, `UPDATE processing_jobs
 		SET state='dispatching',
@@ -170,7 +171,7 @@ func (r *Repository) ClaimNext(ctx context.Context, lease time.Duration) (Job, e
 		return Job{}, err
 	}
 	job.State = "dispatching"
-	if job.State == "queued" || job.State == "retryable_failure" {
+	if countAttempt {
 		job.Attempts++
 	}
 	job.LeaseToken = token
