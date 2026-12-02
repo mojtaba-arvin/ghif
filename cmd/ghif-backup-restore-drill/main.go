@@ -58,20 +58,46 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("connect source database: %w", err)
 	}
 	defer sourceConn.Close(ctx)
-	schema := "drill_" + id[:12]
-	schemaSQL := pgx.Identifier{schema}.Sanitize()
-	fixtureID := "fixture-" + id
-	fixturePayload := "ghif-backup-restore-" + id
-	if _, err = sourceConn.Exec(ctx, "CREATE SCHEMA "+schemaSQL); err != nil {
-		return fmt.Errorf("create source fixture schema: %w", err)
+	userRaw, err := randomID()
+	if err != nil {
+		return err
 	}
-	defer sourceConn.Exec(context.Background(), "DROP SCHEMA IF EXISTS "+schemaSQL+" CASCADE")
-	if _, err = sourceConn.Exec(ctx, "CREATE TABLE "+schemaSQL+".proof (id TEXT PRIMARY KEY, payload TEXT NOT NULL)"); err != nil {
-		return fmt.Errorf("create source fixture table: %w", err)
+	deviceRaw, err := randomID()
+	if err != nil {
+		return err
 	}
-	if _, err = sourceConn.Exec(ctx, "INSERT INTO "+schemaSQL+".proof(id,payload) VALUES($1,$2)", fixtureID, fixturePayload); err != nil {
-		return fmt.Errorf("insert source fixture: %w", err)
+	recordingRaw, err := randomID()
+	if err != nil {
+		return err
 	}
+	userID, deviceID, recordingID := formatUUID(userRaw), formatUUID(deviceRaw), formatUUID(recordingRaw)
+	objectKey := "backup-drill/" + recordingID + ".wav"
+	phone := "+1555" + id[:7]
+	if _, err = sourceConn.Exec(ctx, "INSERT INTO users(id,phone_e164) VALUES($1,$2)", userID, phone); err != nil {
+		return fmt.Errorf("insert synthetic user: %w", err)
+	}
+	if _, err = sourceConn.Exec(ctx, "INSERT INTO devices(id,user_id,client_device_id) VALUES($1,$2,$3)", deviceID, userID, "backup-drill-"+id); err != nil {
+		return fmt.Errorf("insert synthetic device: %w", err)
+	}
+	if _, err = sourceConn.Exec(ctx, `INSERT INTO recordings(
+		id,user_id,device_id,status,content_type,expected_size,actual_size,expected_sha256,sha256_hex,object_key,duration_ms,uploaded_at
+	) VALUES($1,$2,$3,'uploaded','audio/wav',$4,$4,$5,$5,$6,1,now())`,
+		recordingID, userID, deviceID, len(objectBytes), expectedHash, objectKey); err != nil {
+		return fmt.Errorf("insert synthetic recording: %w", err)
+	}
+	if _, err = sourceConn.Exec(ctx, `INSERT INTO recording_media_validations(
+		recording_id,state,declared_content_type,declared_duration_ms,verified_content_type,container_format,codec,
+		sample_rate,channels,bits_per_sample,verified_duration_ms,data_bytes,metadata_bytes,content_type_mismatch,duration_mismatch
+	) VALUES($1,'accepted','audio/wav',1,'audio/wav','riff-wav','pcm_s16le',16000,1,16,1,$2,0,false,false)`,
+		recordingID, len(objectBytes)); err != nil {
+		return fmt.Errorf("insert accepted media validation: %w", err)
+	}
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", recordingID)
+		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", userID)
+	}()
 
 	dumpPath := backupDir + "/postgres.dump"
 	dumpFile, err := os.OpenFile(dumpPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
@@ -139,11 +165,22 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("connect restored database: %w", err)
 	}
-	var restoredPayload string
-	err = restoredConn.QueryRow(ctx, "SELECT payload FROM "+schemaSQL+".proof WHERE id=$1", fixtureID).Scan(&restoredPayload)
+	var restoredStatus, restoredUserID, restoredDeviceID, restoredObjectKey, restoredHash, validationState, verifiedType string
+	var restoredSize int64
+	err = restoredConn.QueryRow(ctx, `SELECT r.status,r.user_id::text,r.device_id::text,r.object_key,r.actual_size,r.sha256_hex,
+		v.state,v.verified_content_type
+		FROM recordings r JOIN recording_media_validations v ON v.recording_id=r.id
+		WHERE r.id=$1`, recordingID).Scan(&restoredStatus, &restoredUserID, &restoredDeviceID, &restoredObjectKey,
+		&restoredSize, &restoredHash, &validationState, &verifiedType)
 	_ = restoredConn.Close(ctx)
-	if err != nil || restoredPayload != fixturePayload {
-		return fmt.Errorf("restored database fixture mismatch (query error: %v)", err)
+	if err != nil {
+		return fmt.Errorf("query restored recording fixture: %w", err)
+	}
+	if restoredStatus != "uploaded" || restoredUserID != userID || restoredDeviceID != deviceID ||
+		restoredObjectKey != objectKey || restoredSize != int64(len(objectBytes)) ||
+		!strings.EqualFold(strings.TrimSpace(restoredHash), expectedHash) ||
+		validationState != "accepted" || verifiedType != "audio/wav" {
+		return errors.New("restored Ghif user/device/recording metadata does not match the backup fixture")
 	}
 
 	useSSL := strings.EqualFold(os.Getenv("GHIF_TEST_S3_USE_SSL"), "true")
@@ -157,7 +194,6 @@ func run(ctx context.Context) error {
 	}
 	sourceBucket := bucketBase + "-src-" + id[:8]
 	targetBucket := bucketBase + "-dst-" + id[:8]
-	objectKey := "fixtures/" + id + ".wav"
 	if err = client.MakeBucket(ctx, sourceBucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
 		return fmt.Errorf("create source fixture bucket: %w", err)
 	}
@@ -266,6 +302,10 @@ func validFixture(data []byte, expectedSize int64, expectedSHA string) bool {
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]) == expectedSHA
+}
+
+func formatUUID(raw string) string {
+	return raw[:8] + "-" + raw[8:12] + "-" + raw[12:16] + "-" + raw[16:20] + "-" + raw[20:32]
 }
 
 func randomID() (string, error) {
