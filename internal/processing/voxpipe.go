@@ -48,7 +48,7 @@ func NewVoxPipeClient(cfg VoxPipeConfig) (*VoxPipeClient, error) {
 }
 
 func (c *VoxPipeClient) Create(ctx context.Context, request CreateRequest, idempotencyKey string) (Session,error) {
-	if request.ExpectedSizeBytes < 1 || !validDigest(request.ExpectedSHA256) ||
+	if request.ExpectedSizeBytes < 1 || !validDigest(request.ExpectedSHA256) || request.ExpectedSHA256 != strings.ToLower(request.ExpectedSHA256) ||
 		request.SourceKind != "file_upload" || len(idempotencyKey) < 8 || len(idempotencyKey) > 128 {
 		return Session{}, ErrInvalidProviderResponse
 	}
