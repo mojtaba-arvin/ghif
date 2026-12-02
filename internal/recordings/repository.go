@@ -203,6 +203,13 @@ func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID str
 			if leaseUntil != nil && time.Now().Before(*leaseUntil) {
 				return Session{}, partWork{}, ErrConflict
 			}
+			var pendingCount int
+			if err = tx.QueryRow(ctx, "SELECT count(*) FROM upload_parts WHERE session_id=$1 AND status='pending'", sessionID).Scan(&pendingCount); err != nil {
+				return Session{}, partWork{}, err
+			}
+			if pendingCount > 2 {
+				return Session{}, partWork{}, ErrConflict
+			}
 			if err = enqueueOnePartCleanup(ctx, tx, work.ID, work.RecordingID, work.ObjectKey, "stale_part_attempt"); err != nil {
 				return Session{}, partWork{}, err
 			}
@@ -215,6 +222,13 @@ func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID str
 			return Session{}, partWork{}, ErrConflict
 		}
 		if status == "failed" {
+			var pendingCount int
+			if err = tx.QueryRow(ctx, "SELECT count(*) FROM upload_parts WHERE session_id=$1 AND status='pending'", sessionID).Scan(&pendingCount); err != nil {
+				return Session{}, partWork{}, err
+			}
+			if pendingCount >= 2 {
+				return Session{}, partWork{}, ErrConflict
+			}
 			work.ObjectKey, err = newObjectKey("recordings/staging")
 			if err != nil {
 				return Session{}, partWork{}, err
@@ -232,6 +246,13 @@ func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID str
 			return Session{}, partWork{}, err
 		}
 	} else if errors.Is(err, pgx.ErrNoRows) {
+		var pendingCount int
+		if err = tx.QueryRow(ctx, "SELECT count(*) FROM upload_parts WHERE session_id=$1 AND status='pending'", sessionID).Scan(&pendingCount); err != nil {
+			return Session{}, partWork{}, err
+		}
+		if pendingCount >= 2 {
+			return Session{}, partWork{}, ErrConflict
+		}
 		work.ID, err = newUUID()
 		if err != nil {
 			return Session{}, partWork{}, err
