@@ -27,7 +27,7 @@ func NewKavenegarDelivery(apiKey, template string) (*KavenegarDelivery, error) {
 		apiKey: apiKey, template: template,
 		endpoint: "https://api.kavenegar.com/v1",
 		client: &http.Client{
-			Timeout: 8 * time.Second,
+			Timeout:       8 * time.Second,
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}, nil
