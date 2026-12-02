@@ -1,6 +1,6 @@
 # Durable processing and VoxPipe Consumer adapter design (Issue #19)
 
-**Status:** design and contract-test plan only. No processing migrations, worker, HTTP client or provider adapter is implemented in this document branch. #15 and #17 are merged. #18 is under review in PR #27 and must merge before implementation begins. This design must be reconciled against the exact merged #18 schema and API before code is written.
+**Status:** the design contract is merged in PR #30. Processing scaffolding is implemented separately in PR #42 against the #35 validation branch: durable job/outbox schema, lease-fenced repository operations, a bounded worker seam and a versioned VoxPipe Consumer HTTP adapter. It is not mounted or connected to recording finalization. #35 must merge before the processing branch can be retargeted to main and validated end-to-end.
 
 ## Product and ownership boundary
 
@@ -10,7 +10,7 @@ Ghif owns recording identity, user/device authorization, the durable processing 
 - Ghif never supplies a VoxPipe tenant ID. The configured service bearer token is validated by VoxPipe and maps to the deployment's tenant/capabilities.
 - No audio bytes, transcript text, signed URLs, credentials or private storage keys appear in logs or lifecycle events.
 - Remote Vault #2 is optional and is not a prerequisite.
-- The worker is optional. Disabling processing must leave Ghif recording upload, metadata, retention and deletion operational.
+- The worker is optional and is not started by the default application. Disabling processing must leave Ghif recording upload, metadata, retention, validation, media delivery and deletion operational.
 
 ## Verified VoxPipe contract source
 
@@ -40,7 +40,7 @@ The create request accepts `expected_size_bytes`, `expected_sha256`, optional `c
 
 A successful #18 finalization transaction already commits the recording's `uploaded` state, object metadata and lifecycle event. Once #18 is merged, #19 should extend that same transaction to insert one Ghif processing job. Do not poll recording events asynchronously and hope to enqueue later; that creates a crash window between upload completion and job creation.
 
-Use the processing job row itself as the durable queue (equivalent atomic enqueue), unless a separate outbox is justified by a concrete need. Enforce uniqueness by `(recording_id, workflow_version)`; the initial workflow version is a Ghif-owned constant. A transaction rollback must roll back both the uploaded transition and job insert. A retry of finalization must return the existing job, never create another.
+Use a separate transactional outbox alongside the processing job. The current scaffold inserts both atomically from an explicit post-validation enqueue operation; it is deliberately not called from recording finalization until #35 is stable. Enforce uniqueness by `(recording_id, workflow_version)`; the initial workflow version is a Ghif-owned constant. A transaction rollback must roll back both the uploaded transition and job insert. A retry of finalization must return the existing job, never create another.
 
 Suggested job fields:
 - opaque UUID, recording ID, workflow version, provider name and Ghif-owned state;
