@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -31,6 +32,13 @@ type Config struct {
 	AuthAudience          string
 	KavenegarAPIKey       string
 	KavenegarTemplate     string
+
+	RecordingMaxBytes     int64
+	RecordingPartBytes    int64
+	RecordingMaxParts     int
+	RecordingSessionTTL   time.Duration
+	RecordingRetention    time.Duration
+	RecordingMaxDuration time.Duration
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -40,7 +48,13 @@ func Load(getenv func(string) string) (Config, error) {
 		LogLevel:        slog.LevelInfo,
 		S3Bucket:        "ghif-audio",
 		S3Region:        "us-east-1",
-		OTPProvider:     "disabled",
+		OTPProvider:          "disabled",
+		RecordingMaxBytes:    512 << 20,
+		RecordingPartBytes:   8 << 20,
+		RecordingMaxParts:    64,
+		RecordingSessionTTL:  24 * time.Hour,
+		RecordingRetention:   90 * 24 * time.Hour,
+		RecordingMaxDuration: 4 * time.Hour,
 	}
 	if raw := getenv("GHIF_HTTP_ADDR"); raw != "" {
 		cfg.HTTPAddr = strings.TrimSpace(raw)
@@ -69,6 +83,42 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("GHIF_LOG_LEVEL must be debug, info, warn, or error")
 		}
 	}
+	cfg.RecordingMaxBytes, err = parseInt64(getenv("GHIF_RECORDING_MAX_BYTES"), cfg.RecordingMaxBytes)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_RECORDING_MAX_BYTES: %w", err)
+	}
+	cfg.RecordingPartBytes, err = parseInt64(getenv("GHIF_RECORDING_PART_BYTES"), cfg.RecordingPartBytes)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_RECORDING_PART_BYTES: %w", err)
+	}
+	cfg.RecordingMaxParts, err = parseInt(getenv("GHIF_RECORDING_MAX_PARTS"), cfg.RecordingMaxParts)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_RECORDING_MAX_PARTS: %w", err)
+	}
+	if raw := strings.TrimSpace(getenv("GHIF_RECORDING_SESSION_TTL")); raw != "" {
+		cfg.RecordingSessionTTL, err = time.ParseDuration(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_RECORDING_SESSION_TTL must be a duration")
+		}
+	}
+	if raw := strings.TrimSpace(getenv("GHIF_RECORDING_RETENTION")); raw != "" {
+		cfg.RecordingRetention, err = time.ParseDuration(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_RECORDING_RETENTION must be a duration")
+		}
+	}
+	if raw := strings.TrimSpace(getenv("GHIF_RECORDING_MAX_DURATION")); raw != "" {
+		cfg.RecordingMaxDuration, err = time.ParseDuration(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_RECORDING_MAX_DURATION must be a duration")
+		}
+	}
+	if cfg.RecordingMaxBytes <= 0 || cfg.RecordingPartBytes <= 0 || cfg.RecordingPartBytes > cfg.RecordingMaxBytes ||
+		cfg.RecordingMaxParts <= 0 || (cfg.RecordingMaxBytes+cfg.RecordingPartBytes-1)/cfg.RecordingPartBytes > int64(cfg.RecordingMaxParts) ||
+		cfg.RecordingSessionTTL <= 0 || cfg.RecordingRetention <= 0 || cfg.RecordingMaxDuration <= 0 {
+		return Config{}, fmt.Errorf("recording size, part, part-count, session TTL, retention and duration limits must be positive and internally consistent")
+	}
+
 	cfg.DatabaseURL = strings.TrimSpace(getenv("GHIF_DATABASE_URL"))
 	cfg.S3Endpoint = strings.TrimSpace(getenv("GHIF_S3_ENDPOINT"))
 	cfg.S3AccessKey = getenv("GHIF_S3_ACCESS_KEY")
@@ -177,4 +227,26 @@ func decodeSecret(value string, minimum int) ([]byte, error) {
 		return nil, fmt.Errorf("decoded value must contain at least %d bytes", minimum)
 	}
 	return decoded, nil
+}
+
+func parseInt64(value string, fallback int64) (int64, error) {
+	if strings.TrimSpace(value) == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("must be an integer")
+	}
+	return parsed, nil
+}
+
+func parseInt(value string, fallback int) (int, error) {
+	if strings.TrimSpace(value) == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil {
+		return 0, fmt.Errorf("must be an integer")
+	}
+	return parsed, nil
 }
