@@ -32,7 +32,7 @@ Merged on `main`:
 - Non-root, static API/worker images and default local Compose API + PostgreSQL + MinIO stack; exact-head image builds and Compose smoke are part of the protected PR policy gate (PR #75).
 
 Under implementation:
-- Complete transcript/result retrieval and persistence. VoxPipe PR #305 adds the tenant-safe result endpoint and dedicated `transcript:result:read` scope; Ghif integration and end-to-end acceptance remain open (#45 / #67).
+- Tenant-scoped transcript result retrieval and durable Ghif persistence are being integrated on the result-retrieval branch; VoxPipe PR #305 adds the read endpoint and dedicated `transcript:result:read` scope. Exact-head tests and end-to-end acceptance remain open (#45 / #67).
 - Local account revocation and cleanup lifecycle (PR #78); provider-side erasure remains dependent on Ghif #68 / VoxPipe #304.
 - Versioned image publication, SBOM/provenance, multi-architecture digest promotion and tested upgrade/rollback remain release work; merged image builds are not a published production release.
 
