@@ -123,3 +123,22 @@ A failed database dump or object mirror invalidates the whole backup set. Do not
 Issue #47 requires an automated disposable PostgreSQL/MinIO restore drill. The manual steps above are operator guidance only and do not satisfy that acceptance criterion. Record the exact commit, workflow run, fixture counts, object hashes, restore duration and any failure injection in the issue/PR. Never upload production backups or secrets as CI artifacts.
 
 Related: local development (../LOCAL_DEVELOPMENT.md), roadmap (../ROADMAP.md), Issue #47.
+
+
+## Self-hosted release checklist
+
+Before publishing or upgrading a self-hosted release:
+
+- [ ] Record the exact Ghif release/commit and supported Go/PostgreSQL versions.
+- [ ] Review configuration changes and provide an updated, secret-free .env.example.
+- [ ] Confirm production secrets are supplied by the operator's secret manager; no example credential is reused in production.
+- [ ] Review pending migrations and test them against a disposable copy of the previous supported schema.
+- [ ] Take a paired PostgreSQL/object-store backup and verify its checksum before a schema-changing upgrade.
+- [ ] Confirm the target object-store endpoint, bucket, permissions and lifecycle policy.
+- [ ] Run unit, race, integration and static-analysis checks on the exact release commit.
+- [ ] Run health/readiness and authenticated upload/finalize/media-retrieval smoke tests using synthetic test data.
+- [ ] Keep optional processing disabled unless a least-privilege provider credential and tenant mapping have been explicitly configured and verified.
+- [ ] Review deletion/retention behavior and ensure cleanup workers are healthy.
+- [ ] Record the restore-drill workflow evidence from Issue #49; do not infer RPO/RTO from a backup's existence.
+- [ ] Decide and document whether rollback is supported for this release. If a down migration is destructive or unsafe, specify forward recovery.
+- [ ] Publish upgrade notes, known limitations and the exact recovery procedure with the release.
