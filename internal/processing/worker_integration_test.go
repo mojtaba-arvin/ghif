@@ -15,6 +15,7 @@ type fakeProvider struct {
 	status         Status
 	createKeys     []string
 	uploadFailures int
+	resultCalls int
 }
 
 func (p *fakeProvider) Create(_ context.Context, request CreateRequest, idempotencyKey string) (Session, error) {
@@ -53,14 +54,49 @@ func (p *fakeProvider) Cancel(context.Context, string) error {
 	return nil
 }
 
+func (p *fakeProvider) GetResult(_ context.Context, sessionID, transcriptID string, revision, limit, offset int) (IngestionResult, error) {
+	p.resultCalls++
+	sum := sha256.Sum256(p.uploaded)
+	if transcriptID != "" && (transcriptID != "cccccccc-cccc-4ccc-8ccc-cccccccccccc" || revision != 1) {
+		return IngestionResult{}, ErrInvalidProviderResponse
+	}
+	return IngestionResult{
+		SessionID: sessionID,
+		State: "completed",
+		Result: &TranscriptResult{
+			SchemaVersion: "1.0.0", TranscriptID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+			Revision: 1, AssetID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+			Language: "fa-IR", Text: "", Provider: "fixture-provider", Model: "fixture-model",
+			AudioSHA256: hex.EncodeToString(sum[:]), GeneratedAt: time.Now().UTC(),
+			Speakers: []TranscriptSpeaker{}, Segments: []TranscriptSegment{},
+			TotalSegments: 0, Offset: offset, Limit: limit,
+		},
+	}, nil
+}
+
 type fakeMediaSource struct {
 	data []byte
 }
 
+type fakeVerifiedReader struct {
+	reader *bytes.Reader
+	verified bool
+}
+
+func (r *fakeVerifiedReader) Read(buffer []byte) (int, error) {
+	n, err := r.reader.Read(buffer)
+	if err == io.EOF {
+		r.verified = true
+	}
+	return n, err
+}
+func (r *fakeVerifiedReader) Close() error { return nil }
+func (r *fakeVerifiedReader) Verified() bool { return r.verified }
+
 func (s fakeMediaSource) OpenVerified(context.Context, string, string, string) (VerifiedMedia, error) {
 	sum := sha256.Sum256(s.data)
 	return VerifiedMedia{
-		Body: io.NopCloser(bytes.NewReader(s.data)), Size: int64(len(s.data)),
+		Body: &fakeVerifiedReader{reader: bytes.NewReader(s.data)}, Size: int64(len(s.data)),
 		SHA256: hex.EncodeToString(sum[:]), ContentType: "audio/wav",
 	}, nil
 }
