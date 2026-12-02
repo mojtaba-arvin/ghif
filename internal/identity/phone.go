@@ -20,7 +20,7 @@ func NormalizePhone(value, region string) (string, error) {
 		region = "ZZ"
 	}
 	number, err := phonenumbers.Parse(value, region)
-	if err != nil || !phonenumbers.IsValidNumber(number) {
+	if err != nil || !phonenumbers.IsValidNumber(number) || number.GetExtension() != "" {
 		return "", fmt.Errorf("%w", ErrInvalidPhone)
 	}
 	return phonenumbers.Format(number, phonenumbers.E164), nil
