@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mojtaba-arvin/ghif/internal/media"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 )
 
