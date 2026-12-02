@@ -674,6 +674,9 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 	if currentStatus != "uploaded" && currentStatus != "deletion_pending" {
 		return ErrNotFound
 	}
+	if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE recording_id=$1", recordingID); err != nil {
+		return err
+	}
 	if objectKey == "" {
 		return ErrConflict
 	}
@@ -724,6 +727,9 @@ func (s *Service) ScheduleRetention(ctx context.Context) error {
 	}
 	rows.Close()
 	for _, item := range expired {
+		if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE recording_id=$1", item.id); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, "UPDATE recordings SET status='deletion_pending',updated_at=now() WHERE id=$1", item.id)
 		if err != nil {
 			return err
