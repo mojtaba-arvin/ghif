@@ -40,8 +40,8 @@ func TestLoadRejectsInvalidConfiguration(t *testing.T) {
 		{name: "invalid timeout", values: map[string]string{"GHIF_SHUTDOWN_TIMEOUT": "later"}},
 		{name: "zero timeout", values: map[string]string{"GHIF_SHUTDOWN_TIMEOUT": "0s"}},
 		{name: "invalid log level", values: map[string]string{"GHIF_LOG_LEVEL": "trace"}},
-		{name: "partial storage", values: map[string]string{"GHIF_S3_ENDPOINT":                 "localhost:9000"}},
-		{name: "invalid storage ssl", values: map[string]string{"GHIF_S3_ENDPOINT": "localhost:9000", "GHIF_S3_ACCESS_KEY":               "local", "GHIF_S3_SECRET_KEY":               "secret", "GHIF_S3_USE_SSL": "sometimes"}},
+		{name: "partial storage", values: map[string]string{"GHIF_S3_ENDPOINT": "localhost:9000"}},
+		{name: "invalid storage ssl", values: map[string]string{"GHIF_S3_ENDPOINT": "localhost:9000", "GHIF_S3_ACCESS_KEY": "local", "GHIF_S3_SECRET_KEY": "secret", "GHIF_S3_USE_SSL": "sometimes"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -143,7 +143,7 @@ func TestProcessingIsDisabledWithoutProviderCredentialsByDefault(t *testing.T) {
 }
 
 func TestProcessingRequiresExplicitTenantScopedOIDCConfiguration(t *testing.T) {
-	values := map[string]string{"GHIF_PROCESSING_ENABLED":          "true"}
+	values := map[string]string{"GHIF_PROCESSING_ENABLED": "true"}
 	if _, err := Load(func(key string) string { return values[key] }); err == nil {
 		t.Fatal("processing must require PostgreSQL and object storage")
 	}
@@ -198,18 +198,18 @@ func TestProcessingRejectsUnsafeTenantScopeAndLease(t *testing.T) {
 
 func validProcessingEnvironment() map[string]string {
 	return map[string]string{
-		"GHIF_PROCESSING_ENABLED":          "true",
-		"GHIF_DATABASE_URL":                "postgres://test:test@localhost:5432/ghif?sslmode=disable",
-		"GHIF_S3_ENDPOINT":                 "localhost:9000",
-		"GHIF_S3_ACCESS_KEY":               "local",
-		"GHIF_S3_SECRET_KEY":               "secret",
-		"GHIF_VOXPIPE_BASE_URL":                        "https://voxpipe.example.invalid",
-		"GHIF_VOXPIPE_OIDC_TOKEN_URL":            "https://identity.example.invalid/oauth/token",
-		"GHIF_VOXPIPE_OIDC_CLIENT_ID":            "ghif-worker-test",
-		"GHIF_VOXPIPE_OIDC_CLIENT_SECRET":    "test-client-secret",
-		"GHIF_VOXPIPE_OIDC_ISSUER":                  "https://identity.example.invalid/",
-		"GHIF_VOXPIPE_OIDC_AUDIENCE":              "voxpipe-api",
-		"GHIF_VOXPIPE_OIDC_TENANT_ID":            "8d20a4e1-4d6b-4c4a-9c2a-8b2f3e6d5a10",
-		"GHIF_VOXPIPE_OIDC_SCOPE":                    "ingestion:read ingestion:write",
+		"GHIF_PROCESSING_ENABLED":         "true",
+		"GHIF_DATABASE_URL":               "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_S3_ENDPOINT":                "localhost:9000",
+		"GHIF_S3_ACCESS_KEY":              "local",
+		"GHIF_S3_SECRET_KEY":              "secret",
+		"GHIF_VOXPIPE_BASE_URL":           "https://voxpipe.example.invalid",
+		"GHIF_VOXPIPE_OIDC_TOKEN_URL":     "https://identity.example.invalid/oauth/token",
+		"GHIF_VOXPIPE_OIDC_CLIENT_ID":     "ghif-worker-test",
+		"GHIF_VOXPIPE_OIDC_CLIENT_SECRET": "test-client-secret",
+		"GHIF_VOXPIPE_OIDC_ISSUER":        "https://identity.example.invalid/",
+		"GHIF_VOXPIPE_OIDC_AUDIENCE":      "voxpipe-api",
+		"GHIF_VOXPIPE_OIDC_TENANT_ID":     "8d20a4e1-4d6b-4c4a-9c2a-8b2f3e6d5a10",
+		"GHIF_VOXPIPE_OIDC_SCOPE":         "ingestion:read ingestion:write",
 	}
 }
