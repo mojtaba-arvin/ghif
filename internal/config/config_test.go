@@ -128,3 +128,63 @@ func TestRecordingLimitsDefaultsAndValidation(t *testing.T) {
 		t.Fatal("inconsistent max bytes / part size / part count must be rejected")
 	}
 }
+
+func TestProcessingIsDisabledWithoutProviderCredentials(t *testing.T) {
+	cfg, err := Load(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ProcessingEnabled || cfg.ProcessingProvider != "voxpipe" {
+		t.Fatalf("processing must remain disabled by default: %+v", cfg)
+	}
+	if cfg.ProcessingLease != 2*time.Minute || cfg.ProcessingPollInterval != 10*time.Second ||
+		cfg.ProcessingJobTimeout != 24*time.Hour || cfg.ProcessingHTTPTimeout != 30*time.Second ||
+		cfg.ProcessingMaxAttempts != 5 {
+		t.Fatalf("unexpected processing defaults: %+v", cfg)
+	}
+}
+
+func TestProcessingRequiresAuthDatabaseStorageAndOwnerProviderConfig(t *testing.T) {
+	values := map[string]string{"GHIF_PROCESSING_ENABLED": "true"}
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("processing must require auth, PostgreSQL and object storage")
+	}
+}
+
+func TestProcessingLoadsOwnerProvidedProviderConfiguration(t *testing.T) {
+	values := map[string]string{
+		"GHIF_AUTH_ENABLED":                  "true",
+		"GHIF_DATABASE_URL":                  "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_REFRESH_PEPPER":           base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":      "key-test",
+		"GHIF_AUTH_ISSUER":                   "ghif-test",
+		"GHIF_AUTH_AUDIENCE":                 "ghif-api-test",
+		"GHIF_OTP_PROVIDER":                  "kavenegar",
+		"GHIF_KAVENEGAR_API_KEY":             "test-owner-key",
+		"GHIF_KAVENEGAR_TEMPLATE":            "test-owner-template",
+		"GHIF_S3_ENDPOINT":                   "localhost:9000",
+		"GHIF_S3_ACCESS_KEY":                 "local",
+		"GHIF_S3_SECRET_KEY":                 "local-secret",
+		"GHIF_PROCESSING_ENABLED":            "true",
+		"GHIF_PROCESSING_PROVIDER":           "voxpipe",
+		"GHIF_VOXPIPE_BASE_URL":              "http://voxpipe:8080",
+		"GHIF_VOXPIPE_API_TOKEN":             "test-provider-token",
+		"GHIF_PROCESSING_LEASE":              "90s",
+		"GHIF_PROCESSING_POLL_INTERVAL":      "5s",
+		"GHIF_PROCESSING_JOB_TIMEOUT":        "12h",
+		"GHIF_PROCESSING_HTTP_TIMEOUT":       "20s",
+		"GHIF_PROCESSING_MAX_ATTEMPTS":       "4",
+	}
+	cfg, err := Load(func(key string) string { return values[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.ProcessingEnabled || cfg.VoxPipeBaseURL != "http://voxpipe:8080" ||
+		cfg.ProcessingLease != 90*time.Second || cfg.ProcessingPollInterval != 5*time.Second ||
+		cfg.ProcessingJobTimeout != 12*time.Hour || cfg.ProcessingHTTPTimeout != 20*time.Second ||
+		cfg.ProcessingMaxAttempts != 4 {
+		t.Fatalf("processing configuration was not loaded: %+v", cfg)
+	}
+}
