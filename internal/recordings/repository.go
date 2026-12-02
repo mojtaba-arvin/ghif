@@ -804,8 +804,12 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, "UPDATE recording_cleanup_jobs SET state='succeeded',lease_until=NULL,updated_at=now() WHERE id=$1", jobID); err != nil {
+	tag, err := tx.Exec(ctx, "UPDATE recording_cleanup_jobs SET state='succeeded',lease_until=NULL,updated_at=now() WHERE id=$1 AND state='running'", jobID)
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrConflict
 	}
 	if _, err = tx.Exec(ctx, "UPDATE upload_parts SET status='deleted',updated_at=now() WHERE object_key=$1", objectKey); err != nil {
 		return err
