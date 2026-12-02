@@ -353,7 +353,6 @@ func TestFinalizationRecoversAfterObjectCommit(t *testing.T) {
 
 func TestExpiredUploadSessionSchedulesPartCleanup(t *testing.T) {
 	service, _, _, _, owner, _, ctx := newRecordingIntegration(t)
-	service.limits.SessionTTL = time.Millisecond
 	audio := syntheticWAV()
 	sum := sha256.Sum256(audio)
 	session, err := service.CreateSession(ctx, owner.userID, owner.deviceID, "expire-upload-key-0001",
@@ -361,7 +360,14 @@ func TestExpiredUploadSessionSchedulesPartCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(5 * time.Millisecond)
+	part := audio[:16]
+	partSum := sha256.Sum256(part)
+	if _, err = service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, 1, bytes.NewReader(part), int64(len(part)), hex.EncodeToString(partSum[:])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.pool.Exec(ctx, "UPDATE upload_sessions SET expires_at=now()-interval '1 second' WHERE id=$1", session.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err = service.ExpireSessions(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -378,5 +384,15 @@ func TestExpiredUploadSessionSchedulesPartCleanup(t *testing.T) {
 	}
 	if recording.Status != "expired" {
 		t.Fatalf("recording status=%s, want expired", recording.Status)
+	}
+	if err = service.ProcessCleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var pending int
+	if err = service.pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded'", session.RecordingID).Scan(&pending); err != nil {
+		t.Fatal(err)
+	}
+	if pending != 0 {
+		t.Fatalf("expired upload staging cleanup pending jobs=%d", pending)
 	}
 }
