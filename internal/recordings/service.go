@@ -63,7 +63,7 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 	var source io.Reader = body
 	if partNumber == 1 {
 		prefix := make([]byte, 16)
-		if _, err = io.ReadFull(body, prefix); err != nil || !matchesAudioHeader(prefix, session.ContentType) {
+		if _, err = io.ReadFull(body, prefix); err != nil || !matchesSupportedMediaHeader(prefix) {
 			_ = s.FailPart(ctx, work, "invalid_audio_header")
 			return PartReceipt{}, ErrInvalidInput
 		}
@@ -91,6 +91,11 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 		return PartReceipt{}, err
 	}
 	return PartReceipt{PartNumber: partNumber, Size: work.ExpectedSize, SHA256: work.ExpectedHash, Status: "stored"}, nil
+}
+
+
+func matchesSupportedMediaHeader(header []byte) bool {
+	return len(header) >= 12 && string(header[:4]) == "RIFF" && string(header[8:12]) == "WAVE"
 }
 
 func matchesAudioHeader(header []byte, contentType string) bool {
