@@ -92,7 +92,7 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 		"GHIF_DATABASE_URL": "postgres://test:test@localhost:5432/ghif?sslmode=disable",
 		"GHIF_AUTH_OTP_PEPPER": base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_AUTH_REFRESH_PEPPER": base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 64)),
+		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID": "key-test",
 		"GHIF_AUTH_ISSUER": "ghif-test",
 		"GHIF_AUTH_AUDIENCE": "ghif-api-test",
