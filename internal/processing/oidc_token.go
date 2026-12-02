@@ -205,17 +205,18 @@ func audienceMatches(raw json.RawMessage, expected string) bool {
 
 func normalizedIngestionScopes(value string) string {
 	fields := strings.Fields(value)
-	hasRead, hasWrite := false, false
-	for _, field := range fields {
-		switch field {
-		case "ingestion:read":
-			hasRead = true
-		case "ingestion:write":
-			hasWrite = true
-		}
+	if len(fields) != 3 {
+		return ""
 	}
-	if hasRead && hasWrite && len(fields) == 2 {
-		return "ingestion:read ingestion:write"
+	seen := map[string]bool{}
+	for _, field := range fields {
+		if seen[field] {
+			return ""
+		}
+		seen[field] = true
+	}
+	if seen["ingestion:read"] && seen["ingestion:write"] && seen["transcript:result:read"] {
+		return "ingestion:read ingestion:write transcript:result:read"
 	}
 	return ""
 }
