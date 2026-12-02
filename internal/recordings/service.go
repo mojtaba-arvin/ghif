@@ -180,7 +180,7 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 func (s *Service) ProcessCleanup(ctx context.Context) error {
 	jobID, key, recordingID, err := s.ClaimCleanup(ctx)
 	if errors.Is(err, ErrNotFound) {
-		return nil
+		return ErrNotFound
 	}
 	if err != nil {
 		return err
@@ -246,7 +246,9 @@ func (s *Service) RunWorkers(ctx context.Context, logger *slog.Logger) {
 			logger.Warn("recording finalization recovery failed")
 		}
 		for i := 0; i < 20; i++ {
-			if err := s.ProcessCleanup(ctx); err != nil {
+			if err := s.ProcessCleanup(ctx); errors.Is(err, ErrNotFound) {
+				break
+			} else if err != nil {
 				if logger != nil {
 					logger.Warn("recording cleanup cycle failed")
 				}
