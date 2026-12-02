@@ -9,19 +9,22 @@ from scripts.check_policy_gate import policy_gate_passes
 
 
 class PolicyGateTests(unittest.TestCase):
-    def test_gate_passes_only_when_both_jobs_succeed(self) -> None:
+    def test_gate_passes_only_when_all_jobs_succeed(self) -> None:
         self.assertTrue(policy_gate_passes("success", "success", "success"))
 
     def test_gate_fails_for_every_non_success_dependency_state(self) -> None:
-        for branch, commit in (
-            ("failure", "success"),
-            ("success", "failure"),
-            ("skipped", "success"),
-            ("success", "cancelled"),
-            ("cancelled", "cancelled"),
-        ):
-            with self.subTest(branch=branch, commit=commit):
-                self.assertFalse(policy_gate_passes(branch, commit, "success"))
+        cases = (
+            ("failure", "success", "success"),
+            ("success", "failure", "success"),
+            ("success", "success", "failure"),
+            ("skipped", "success", "success"),
+            ("success", "cancelled", "success"),
+            ("success", "success", "skipped"),
+            ("cancelled", "cancelled", "cancelled"),
+        )
+        for branch, commit, go in cases:
+            with self.subTest(branch=branch, commit=commit, go=go):
+                self.assertFalse(policy_gate_passes(branch, commit, go))
 
     def test_gate_cli_exit_codes(self) -> None:
         root = Path(__file__).resolve().parents[1]
