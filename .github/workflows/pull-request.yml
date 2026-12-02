@@ -119,7 +119,7 @@ jobs:
         run: go vet ./...
 
   policy-gate:
-    name: Pull request policy gate
+    name: ${{ github.event_name == 'push' && 'Branch push policy gate' || 'Pull request policy gate' }}
     if: always()
     needs: [branch-name, commit-message, go-test]
     runs-on: ubuntu-latest
