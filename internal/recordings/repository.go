@@ -838,12 +838,20 @@ func (s *Service) RetryCleanup(ctx context.Context, jobID string, code string) e
 
 
 func insertRecordingEvent(ctx context.Context, tx pgx.Tx, recordingID, userID, deviceID, eventType, fromStatus, toStatus, actorType string) error {
+	var lockedID string
+	if err := tx.QueryRow(ctx, "SELECT id::text FROM recordings WHERE id=$1 FOR UPDATE", recordingID).Scan(&lockedID); err != nil {
+		return err
+	}
+	var sequence int64
+	if err := tx.QueryRow(ctx, "SELECT COALESCE(MAX(sequence_no),0)+1 FROM recording_events WHERE recording_id=$1", recordingID).Scan(&sequence); err != nil {
+		return err
+	}
 	eventID, err := newUUID()
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO recording_events(id,recording_id,user_id,device_id,event_type,from_status,to_status,actor_type)
-		VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8)`, eventID, recordingID, userID, deviceID, eventType, fromStatus, toStatus, actorType)
+	_, err = tx.Exec(ctx, `INSERT INTO recording_events(id,recording_id,user_id,device_id,sequence_no,event_type,from_status,to_status,actor_type)
+		VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9)`, eventID, recordingID, userID, deviceID, sequence, eventType, fromStatus, toStatus, actorType)
 	return err
 }
 
@@ -855,7 +863,7 @@ func (s *Service) ListEvents(ctx context.Context, recordingID, userID, deviceID 
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT event_type,COALESCE(from_status,''),to_status,actor_type,created_at
-		FROM recording_events WHERE recording_id=$1 AND user_id=$2 AND device_id=$3 ORDER BY created_at,id`,
+		FROM recording_events WHERE recording_id=$1 AND user_id=$2 AND device_id=$3 ORDER BY sequence_no`,
 		recordingID, userID, deviceID)
 	if err != nil {
 		return nil, err
