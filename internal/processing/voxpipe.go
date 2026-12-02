@@ -295,7 +295,12 @@ func (e *ProviderError) Error() string {
 }
 
 func (c *VoxPipeClient) do(ctx context.Context, method, path string, body []byte, idempotencyKey, contentType string) (*http.Response, error) {
-	target := c.base.ResolveReference(&url.URL{Path: path})
+	reference, err := url.ParseRequestURI(path)
+	if err != nil || reference.IsAbs() || reference.Host != "" || reference.Fragment != "" ||
+		!strings.HasPrefix(reference.Path, "/") {
+		return nil, ErrInvalidProviderResponse
+	}
+	target := c.base.ResolveReference(reference)
 	var source io.Reader
 	if body != nil {
 		source = bytes.NewReader(body)
