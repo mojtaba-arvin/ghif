@@ -13,15 +13,25 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"fmt"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mojtaba-arvin/ghif/internal/database"
 	"github.com/mojtaba-arvin/ghif/internal/identity"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 )
+
+
+func newTestUUID(t *testing.T) string {
+	t.Helper()
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil { t.Fatal(err) }
+	raw[6] = (raw[6] & 0x0f) | 0x40
+	raw[8] = (raw[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", raw[0:4], raw[4:6], raw[6:8], raw[8:10], raw[10:16])
+}
 
 type deliveryFixture struct {
 	pool *pgxpool.Pool
@@ -63,7 +73,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err != nil { t.Fatal(err) }
 
 	makePrincipal := func() (string,string) {
-		userID, deviceID, sessionID, familyID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+		userID, deviceID, sessionID, familyID := newTestUUID(t), uuid.NewString(), uuid.NewString(), uuid.NewString()
 		phone := "+1999" + strings.ReplaceAll(userID, "-", "")[:10]
 		if _, err := pool.Exec(ctx, "INSERT INTO users(id,phone_e164) VALUES($1,$2)", userID, phone); err != nil { t.Fatal(err) }
 		if _, err := pool.Exec(ctx, "INSERT INTO devices(id,user_id,client_device_id,display_name,platform) VALUES($1,$2,$3,'Delivery test','other')",
