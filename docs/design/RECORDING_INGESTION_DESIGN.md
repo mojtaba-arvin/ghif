@@ -1,6 +1,6 @@
 # Recording ingestion state machine and contract-test plan (Issue #18)
 
-**Status:** implementation in progress on `feat/issue-18-recording-ingestion`. Dependencies are merged: #15 in PR #24 (fcc39b93edd1cb4ee6f1d58f44c46b705a8ae9b9), #17 in PR #25 (2a896af33bfcd7f82e41276bbde554fd2495f4cb), and the exact #15 storage audit in PR #26 (9d100a1692aa01d053e0b956669223af1b8a4d49). This branch adds migrations 000012–000021, bounded upload APIs and recovery/cleanup code; it is not yet merged or CI-verified.
+**Status:** reconstructed on `rebuild/issue-18-recording-ingestion`; CI verification is pending. Dependencies are merged: #15 in PR #24 (fcc39b93edd1cb4ee6f1d58f44c46b705a8ae9b9), #17 in PR #25 (2a896af33bfcd7f82e41276bbde554fd2495f4cb), and the exact #15 storage audit in PR #26 (9d100a1692aa01d053e0b956669223af1b8a4d49). This branch adds migrations 000012–000021, bounded upload APIs and recovery/cleanup code; it is not yet merged or CI-verified.
 
 ## Ownership and persistence boundary
 
@@ -193,7 +193,7 @@ The current branch is based on the merged #15/#17 main and adds the following im
 - `POST /v1/recordings/uploads/{sessionID}/finalize`: idempotent finalization.
 - `DELETE /v1/recordings/uploads/{sessionID}`: cancel an open session.
 - `GET /v1/recordings` and `GET /v1/recordings/{recordingID}`: current-device metadata only.
-- `DELETE /v1/recordings/{recordingID}`: asynchronous retryable deletion (202).\n- `GET /v1/recordings/{recordingID}/events`: owner-scoped lifecycle audit history.
+- `DELETE /v1/recordings/{recordingID}`: asynchronous retryable deletion (202).\n- `GET /v1/recordings/{recordingID}/events/history`: owner-scoped lifecycle audit history.
 
 No endpoint accepts a user ID, device ID, bucket name or object key from the caller. Responses never expose object keys or storage credentials.
 
