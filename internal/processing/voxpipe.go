@@ -16,14 +16,15 @@ import (
 
 type VoxPipeConfig struct {
 	BaseURL          string
-	BearerToken      string
+	BearerToken      string // Test-only compatibility; production workers use TokenSource.
+	TokenSource      BearerTokenSource
 	RequestTimeout   time.Duration
 	MaxResponseBytes int64
 }
 
 type VoxPipeClient struct {
 	base             *url.URL
-	token            string
+	tokenSource      BearerTokenSource
 	client           *http.Client
 	maxResponseBytes int64
 }
@@ -36,9 +37,19 @@ func NewVoxPipeClient(cfg VoxPipeConfig) (*VoxPipeClient, error) {
 	base, err := url.Parse(strings.TrimSpace(cfg.BaseURL))
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" ||
 		base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
-		(base.Path != "" && base.Path != "/") || strings.TrimSpace(cfg.BearerToken) == "" ||
+		(base.Path != "" && base.Path != "/") ||
 		cfg.RequestTimeout <= 0 || cfg.MaxResponseBytes < 256 || cfg.MaxResponseBytes > 1<<20 {
 		return nil, errors.New("invalid VoxPipe client configuration")
+	}
+	tokenSource := cfg.TokenSource
+	if tokenSource != nil && strings.TrimSpace(cfg.BearerToken) != "" {
+		return nil, errors.New("configure either a VoxPipe token source or a static test token, not both")
+	}
+	if tokenSource == nil && strings.TrimSpace(cfg.BearerToken) != "" {
+		tokenSource = staticBearerTokenSource(strings.TrimSpace(cfg.BearerToken))
+	}
+	if tokenSource == nil {
+		return nil, errors.New("VoxPipe client requires a service token source")
 	}
 	base.Path = ""
 	client := &http.Client{
@@ -47,7 +58,7 @@ func NewVoxPipeClient(cfg VoxPipeConfig) (*VoxPipeClient, error) {
 	}
 	return &VoxPipeClient{
 		base:             base,
-		token:            strings.TrimSpace(cfg.BearerToken),
+		tokenSource:      tokenSource,
 		client:           client,
 		maxResponseBytes: cfg.MaxResponseBytes,
 	}, nil
@@ -122,11 +133,15 @@ func (c *VoxPipeClient) Upload(ctx context.Context, session Session, body io.Rea
 	if err != nil {
 		return err
 	}
+	token, err := c.tokenSource.Token(ctx)
+	if err != nil {
+		return err
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPut, uploadURL, body)
 	if err != nil {
 		return err
 	}
-	request.Header.Set("Authorization", "Bearer "+c.token)
+	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/octet-stream")
 	request.ContentLength = size
 	response, err := c.client.Do(request)
@@ -223,6 +238,35 @@ func (c *VoxPipeClient) Status(ctx context.Context, sessionID string) (Status, e
 	return status, nil
 }
 
+// Check validates the configured service token mapping and probes the
+// unauthenticated VoxPipe readiness endpoint. It does not expose provider
+// availability through Ghif API readiness.
+func (c *VoxPipeClient) Check(ctx context.Context) error {
+	if _, err := c.tokenSource.Token(ctx); err != nil {
+		return err
+	}
+	target := c.base.ResolveReference(&url.URL{Path: "/health/ready"})
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Accept", "application/json")
+	response, err := c.client.Do(request)
+	if err != nil {
+		return &ProviderError{Retryable: true, Code: "provider_network_error"}
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+	if response.StatusCode != http.StatusOK {
+		return &ProviderError{
+			StatusCode: response.StatusCode,
+			Retryable:  response.StatusCode == 408 || response.StatusCode == 429 || response.StatusCode >= 500,
+			Code:       "provider_not_ready",
+		}
+	}
+	return nil
+}
+
 func (c *VoxPipeClient) Cancel(ctx context.Context, sessionID string) error {
 	if !validUUID(sessionID) {
 		return ErrInvalidProviderResponse
@@ -255,11 +299,15 @@ func (c *VoxPipeClient) do(ctx context.Context, method, path string, body []byte
 	if body != nil {
 		source = bytes.NewReader(body)
 	}
+	token, err := c.tokenSource.Token(ctx)
+	if err != nil {
+		return nil, err
+	}
 	request, err := http.NewRequestWithContext(ctx, method, target.String(), source)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Authorization", "Bearer "+c.token)
+	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Accept", "application/json")
 	if contentType != "" {
 		request.Header.Set("Content-Type", contentType)
