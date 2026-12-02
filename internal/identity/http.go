@@ -43,6 +43,8 @@ func NewHTTPHandler(service *Service) http.Handler {
 	mux.HandleFunc("POST /v1/auth/otp/verify", service.handleVerifyOTP)
 	mux.HandleFunc("POST /v1/auth/refresh", service.handleRefresh)
 	mux.Handle("POST /v1/auth/logout", service.requireAuth(http.HandlerFunc(service.handleLogout)))
+	mux.Handle("DELETE /v1/account", service.requireAuth(http.HandlerFunc(service.handleDeleteAccount)))
+	mux.HandleFunc("GET /v1/account/deletion", service.handleGetAccountDeletionStatus)
 	mux.Handle("POST /v1/devices", service.requireAuth(http.HandlerFunc(service.handleRegisterDevice)))
 	mux.Handle("GET /v1/devices", service.requireAuth(http.HandlerFunc(service.handleListDevices)))
 	mux.Handle("DELETE /v1/devices/{deviceID}", service.requireAuth(http.HandlerFunc(service.handleRevokeDevice)))
@@ -200,8 +202,10 @@ func writeAuthError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrInvalidPhone):
 		status, code = http.StatusBadRequest, "invalid_request"
-	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrRefreshReuse):
+	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrRefreshReuse), errors.Is(err, ErrDeletionReceiptInvalid):
 		status, code = http.StatusUnauthorized, "unauthorized"
+	case errors.Is(err, ErrDeletionConflict):
+		status, code = http.StatusConflict, "deletion_conflict"
 	case errors.Is(err, ErrNotFound):
 		status, code = http.StatusNotFound, "not_found"
 	case errors.Is(err, ErrRateLimited), errors.Is(err, ErrCooldown):
