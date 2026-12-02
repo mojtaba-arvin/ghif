@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "PART_CONFLICT",
+    "message": "The part number was already received with different bytes.",
+    "retryable": false,
+    "request_id": "req_opaque_01"
+  }
+}
