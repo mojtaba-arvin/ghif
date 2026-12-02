@@ -27,6 +27,7 @@ type finalizationWork struct {
 	FinalObjectKey string
 	Parts []partWork
 	AlreadyCompleted bool
+	InProgress bool
 	Recording Recording
 	UserID string
 	DeviceID string
@@ -351,7 +352,14 @@ func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID
 			return finalizationWork{}, err
 		}
 		if leaseUntil != nil && time.Now().Before(*leaseUntil) {
-			return finalizationWork{}, ErrConflict
+			recording, getErr := getRecordingTx(ctx, tx, session.RecordingID, userID, deviceID)
+			if getErr != nil {
+				return finalizationWork{}, getErr
+			}
+			if err = tx.Commit(ctx); err != nil {
+				return finalizationWork{}, err
+			}
+			return finalizationWork{Session: session, InProgress: true, Recording: recording, UserID: userID, DeviceID: deviceID}, nil
 		}
 	} else if session.Status != "open" {
 		return finalizationWork{}, ErrConflict
