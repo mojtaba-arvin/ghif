@@ -32,10 +32,10 @@ type DeviceInput struct {
 }
 
 type SessionInput struct {
-	ID             string
-	FamilyID       string
-	RefreshHash    []byte
-	ExpiresAt      time.Time
+	ID          string
+	FamilyID    string
+	RefreshHash []byte
+	ExpiresAt   time.Time
 }
 
 type AuthIdentity struct {
@@ -46,12 +46,12 @@ type AuthIdentity struct {
 }
 
 type Device struct {
-	ID             string    `json:"id"`
-	ClientDeviceID string    `json:"client_device_id"`
-	DisplayName    string    `json:"display_name"`
-	Platform       string    `json:"platform"`
-	CreatedAt      time.Time `json:"created_at"`
-	LastSeenAt     time.Time `json:"last_seen_at"`
+	ID             string     `json:"id"`
+	ClientDeviceID string     `json:"client_device_id"`
+	DisplayName    string     `json:"display_name"`
+	Platform       string     `json:"platform"`
+	CreatedAt      time.Time  `json:"created_at"`
+	LastSeenAt     time.Time  `json:"last_seen_at"`
 	RevokedAt      *time.Time `json:"revoked_at,omitempty"`
 }
 
