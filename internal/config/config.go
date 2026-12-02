@@ -39,6 +39,16 @@ type Config struct {
 	RecordingSessionTTL  time.Duration
 	RecordingRetention   time.Duration
 	RecordingMaxDuration time.Duration
+
+	ProcessingEnabled     bool
+	ProcessingProvider    string
+	VoxPipeBaseURL        string
+	VoxPipeAPIToken       string
+	ProcessingLease       time.Duration
+	ProcessingPollInterval time.Duration
+	ProcessingJobTimeout  time.Duration
+	ProcessingHTTPTimeout time.Duration
+	ProcessingMaxAttempts int
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -55,6 +65,12 @@ func Load(getenv func(string) string) (Config, error) {
 		RecordingSessionTTL:  24 * time.Hour,
 		RecordingRetention:   90 * 24 * time.Hour,
 		RecordingMaxDuration: 4 * time.Hour,
+		ProcessingProvider: "voxpipe",
+		ProcessingLease: 2 * time.Minute,
+		ProcessingPollInterval: 10 * time.Second,
+		ProcessingJobTimeout: 24 * time.Hour,
+		ProcessingHTTPTimeout: 30 * time.Second,
+		ProcessingMaxAttempts: 5,
 	}
 	var err error
 	if raw := getenv("GHIF_HTTP_ADDR"); raw != "" {
@@ -192,6 +208,52 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("auth requires GHIF_OTP_PROVIDER=kavenegar and owner-provided GHIF_KAVENEGAR_API_KEY and GHIF_KAVENEGAR_TEMPLATE")
 		}
 	}
+
+	processingEnabled, err := parseBool(getenv("GHIF_PROCESSING_ENABLED"), false)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_PROCESSING_ENABLED: %w", err)
+	}
+	cfg.ProcessingEnabled = processingEnabled
+	cfg.ProcessingProvider = strings.ToLower(strings.TrimSpace(valueOr(getenv("GHIF_PROCESSING_PROVIDER"), "voxpipe")))
+	cfg.VoxPipeBaseURL = strings.TrimSpace(getenv("GHIF_VOXPIPE_BASE_URL"))
+	cfg.VoxPipeAPIToken = strings.TrimSpace(getenv("GHIF_VOXPIPE_API_TOKEN"))
+	if raw := strings.TrimSpace(getenv("GHIF_PROCESSING_LEASE")); raw != "" {
+		cfg.ProcessingLease, err = time.ParseDuration(raw)
+		if err != nil || cfg.ProcessingLease <= 0 {
+			return Config{}, fmt.Errorf("GHIF_PROCESSING_LEASE must be a positive duration")
+		}
+	}
+	if raw := strings.TrimSpace(getenv("GHIF_PROCESSING_POLL_INTERVAL")); raw != "" {
+		cfg.ProcessingPollInterval, err = time.ParseDuration(raw)
+		if err != nil || cfg.ProcessingPollInterval <= 0 {
+			return Config{}, fmt.Errorf("GHIF_PROCESSING_POLL_INTERVAL must be a positive duration")
+		}
+	}
+	if raw := strings.TrimSpace(getenv("GHIF_PROCESSING_JOB_TIMEOUT")); raw != "" {
+		cfg.ProcessingJobTimeout, err = time.ParseDuration(raw)
+		if err != nil || cfg.ProcessingJobTimeout <= 0 {
+			return Config{}, fmt.Errorf("GHIF_PROCESSING_JOB_TIMEOUT must be a positive duration")
+		}
+	}
+	if raw := strings.TrimSpace(getenv("GHIF_PROCESSING_HTTP_TIMEOUT")); raw != "" {
+		cfg.ProcessingHTTPTimeout, err = time.ParseDuration(raw)
+		if err != nil || cfg.ProcessingHTTPTimeout <= 0 {
+			return Config{}, fmt.Errorf("GHIF_PROCESSING_HTTP_TIMEOUT must be a positive duration")
+		}
+	}
+	cfg.ProcessingMaxAttempts, err = parseInt(getenv("GHIF_PROCESSING_MAX_ATTEMPTS"), cfg.ProcessingMaxAttempts)
+	if err != nil || cfg.ProcessingMaxAttempts < 1 || cfg.ProcessingMaxAttempts > 20 {
+		return Config{}, fmt.Errorf("GHIF_PROCESSING_MAX_ATTEMPTS must be between 1 and 20")
+	}
+	if cfg.ProcessingEnabled {
+		if !cfg.AuthEnabled || !cfg.DatabaseConfigured() || !cfg.StorageConfigured() {
+			return Config{}, fmt.Errorf("processing requires enabled auth, PostgreSQL and S3-compatible storage")
+		}
+		if cfg.ProcessingProvider != "voxpipe" || cfg.VoxPipeBaseURL == "" || cfg.VoxPipeAPIToken == "" {
+			return Config{}, fmt.Errorf("processing requires GHIF_PROCESSING_PROVIDER=voxpipe and owner-provided GHIF_VOXPIPE_BASE_URL and GHIF_VOXPIPE_API_TOKEN")
+		}
+	}
+
 	return cfg, nil
 }
 
