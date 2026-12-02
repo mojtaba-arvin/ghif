@@ -1,0 +1,341 @@
+package identity
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var (
+	ErrDeletionReceiptInvalid = errors.New("account deletion receipt is invalid")
+	ErrDeletionConflict       = errors.New("account deletion request conflicts with an existing request")
+)
+
+type AccountDeletionStatus struct {
+	State                    string     `json:"state"`
+	RequestedAt              time.Time  `json:"requested_at"`
+	LocalRecordingsRemaining int        `json:"local_recordings_remaining"`
+	PendingStorageCleanup    int        `json:"pending_storage_cleanup"`
+	ProviderErasurePending   int        `json:"provider_erasure_pending"`
+	CompletedAt              *time.Time `json:"completed_at,omitempty"`
+}
+
+func (s *Service) RequestAccountDeletion(ctx context.Context, userID, receipt string) (AccountDeletionStatus, error) {
+	if _, err := base64.RawURLEncoding.DecodeString(receipt); err != nil {
+		return AccountDeletionStatus{}, ErrInvalidInput
+	}
+	decoded, _ := base64.RawURLEncoding.DecodeString(receipt)
+	if len(decoded) != 32 {
+		return AccountDeletionStatus{}, ErrInvalidInput
+	}
+	hash := sha256.Sum256(decoded)
+	if err := s.repository.RequestAccountDeletion(ctx, userID, hash[:]); err != nil {
+		return AccountDeletionStatus{}, err
+	}
+	return s.repository.AccountDeletionStatus(ctx, hash[:])
+}
+
+func (s *Service) GetAccountDeletionStatus(ctx context.Context, receipt string) (AccountDeletionStatus, error) {
+	decoded, err := base64.RawURLEncoding.DecodeString(receipt)
+	if err != nil || len(decoded) != 32 {
+		return AccountDeletionStatus{}, ErrDeletionReceiptInvalid
+	}
+	hash := sha256.Sum256(decoded)
+	return s.repository.AccountDeletionStatus(ctx, hash[:])
+}
+
+func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, receiptHash []byte) error {
+	if !validID(userID) || len(receiptHash) != sha256.Size {
+		return ErrInvalidInput
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin account deletion: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var phone sql.NullString
+	var deletionState string
+	err = tx.QueryRow(ctx, "SELECT phone_e164,deletion_state FROM users WHERE id=$1 FOR UPDATE", userID).Scan(&phone, &deletionState)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load account for deletion: %w", err)
+	}
+
+	var requestID string
+	var storedHash []byte
+	err = tx.QueryRow(ctx, "SELECT id::text,receipt_hash FROM account_deletion_requests WHERE user_id=$1 FOR UPDATE", userID).Scan(&requestID, &storedHash)
+	if err == nil {
+		if subtle.ConstantTimeCompare(storedHash, receiptHash) != 1 {
+			return ErrDeletionConflict
+		}
+		return tx.Commit(ctx)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("load existing deletion request: %w", err)
+	}
+	if deletionState != "active" {
+		return ErrDeletionConflict
+	}
+
+	requestID, err = newID()
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO account_deletion_requests(id,user_id,receipt_hash,state)
+		VALUES($1,$2,$3,'local_cleanup_pending')`, requestID, userID, receiptHash); err != nil {
+		return fmt.Errorf("create deletion request: %w", err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE users SET deletion_state='local_cleanup_pending',
+		deletion_requested_at=now(),updated_at=now() WHERE id=$1`, userID); err != nil {
+		return fmt.Errorf("mark account deletion pending: %w", err)
+	}
+
+	if phone.Valid {
+		if _, err = tx.Exec(ctx, "DELETE FROM otp_challenges WHERE phone_e164=$1", phone.String); err != nil {
+			return fmt.Errorf("remove account otp challenges: %w", err)
+		}
+	}
+	if _, err = tx.Exec(ctx, "UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()),replaced_by_session_id=NULL WHERE user_id=$1", userID); err != nil {
+		return fmt.Errorf("revoke account sessions: %w", err)
+	}
+	if _, err = tx.Exec(ctx, "DELETE FROM sessions WHERE user_id=$1", userID); err != nil {
+		return fmt.Errorf("purge revoked account sessions: %w", err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE devices SET revoked_at=COALESCE(revoked_at,now()),
+		client_device_id='deleted:'||id::text,display_name='',platform='other'
+		WHERE user_id=$1`, userID); err != nil {
+		return fmt.Errorf("revoke and anonymize account devices: %w", err)
+	}
+
+	providerRows, err := tx.Query(ctx, `SELECT DISTINCT j.provider_session_id::text
+		FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
+		WHERE rec.user_id=$1 AND j.provider_session_id IS NOT NULL`, userID)
+	if err != nil {
+		return fmt.Errorf("find provider references: %w", err)
+	}
+	providerSessions := make([]string, 0)
+	for providerRows.Next() {
+		var sessionID string
+		if err = providerRows.Scan(&sessionID); err != nil {
+			providerRows.Close()
+			return err
+		}
+		providerSessions = append(providerSessions, sessionID)
+	}
+	if err = providerRows.Err(); err != nil {
+		providerRows.Close()
+		return err
+	}
+	providerRows.Close()
+	for _, sessionID := range providerSessions {
+		refID, idErr := newID()
+		if idErr != nil {
+			return idErr
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO account_deletion_provider_refs(id,request_id,provider_session_id)
+			VALUES($1,$2,$3) ON CONFLICT(request_id,provider_session_id) DO NOTHING`, refID, requestID, sessionID); err != nil {
+			return fmt.Errorf("record provider erasure dependency: %w", err)
+		}
+	}
+
+	if _, err = tx.Exec(ctx, `UPDATE processing_jobs j SET state='cancelled',lease_token=NULL,lease_until=NULL,
+		completed_at=COALESCE(completed_at,now()),updated_at=now()
+		FROM recordings rec
+		WHERE rec.id=j.recording_id AND rec.user_id=$1
+			AND j.state IN ('queued','dispatching','processing','retryable_failure')`, userID); err != nil {
+		return fmt.Errorf("cancel local processing jobs: %w", err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE processing_outbox o SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now()
+		FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
+		WHERE o.job_id=j.id AND rec.user_id=$1 AND j.state='cancelled'`, userID); err != nil {
+		return fmt.Errorf("close processing outbox entries: %w", err)
+	}
+
+	rows, err := tx.Query(ctx, `SELECT id::text,device_id::text,COALESCE(object_key,''),status
+		FROM recordings WHERE user_id=$1 AND status<>'deleted' ORDER BY created_at FOR UPDATE`, userID)
+	if err != nil {
+		return fmt.Errorf("list account recordings: %w", err)
+	}
+	type recordingCleanup struct{ id, deviceID, objectKey, state string }
+	recordings := make([]recordingCleanup, 0)
+	for rows.Next() {
+		var item recordingCleanup
+		if err = rows.Scan(&item.id, &item.deviceID, &item.objectKey, &item.state); err != nil {
+			rows.Close()
+			return err
+		}
+		recordings = append(recordings, item)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	for _, rec := range recordings {
+		if rec.state != "deletion_pending" {
+			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deletion_pending',updated_at=now() WHERE id=$1", rec.id); err != nil {
+				return err
+			}
+			if err = insertAccountDeletionEvent(ctx, tx, rec.id, userID, rec.deviceID, "deletion_requested", rec.state, "deletion_pending"); err != nil {
+				return fmt.Errorf("record account recording deletion event: %w", err)
+			}
+		}
+		if rec.objectKey != "" {
+			jobID, idErr := newID()
+			if idErr != nil {
+				return idErr
+			}
+			if _, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,recording_id,state)
+				VALUES($1,$2,$3,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, rec.objectKey, rec.id); err != nil {
+				return err
+			}
+		}
+
+		sessions, queryErr := tx.Query(ctx, "SELECT id::text FROM upload_sessions WHERE recording_id=$1 FOR UPDATE", rec.id)
+		if queryErr != nil {
+			return queryErr
+		}
+		sessionIDs := make([]string, 0)
+		for sessions.Next() {
+			var sessionID string
+			if queryErr = sessions.Scan(&sessionID); queryErr != nil {
+				sessions.Close()
+				return queryErr
+			}
+			sessionIDs = append(sessionIDs, sessionID)
+		}
+		if queryErr = sessions.Err(); queryErr != nil {
+			sessions.Close()
+			return queryErr
+		}
+		sessions.Close()
+		for _, sessionID := range sessionIDs {
+			if _, err = tx.Exec(ctx, "UPDATE upload_sessions SET status='cancelled',finalize_lease_until=NULL,finalize_operation_id=NULL,updated_at=now() WHERE id=$1 AND status IN ('open','finalizing')", sessionID); err != nil {
+				return err
+			}
+			parts, partErr := tx.Query(ctx, "SELECT id::text,object_key FROM upload_parts WHERE session_id=$1 AND status IN ('pending','stored','failed') FOR UPDATE", sessionID)
+			if partErr != nil {
+				return partErr
+			}
+			type cleanupPart struct{ id, key string }
+			cleanupParts := make([]cleanupPart, 0)
+			for parts.Next() {
+				var part cleanupPart
+				if partErr = parts.Scan(&part.id, &part.key); partErr != nil {
+					parts.Close()
+					return partErr
+				}
+				cleanupParts = append(cleanupParts, part)
+			}
+			if partErr = parts.Err(); partErr != nil {
+				parts.Close()
+				return partErr
+			}
+			parts.Close()
+			for _, part := range cleanupParts {
+				jobID, idErr := newID()
+				if idErr != nil {
+					return idErr
+				}
+				if _, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,recording_id,part_id,state)
+					VALUES($1,$2,$3,$4,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, part.key, rec.id, part.id); err != nil {
+					return err
+				}
+				if _, err = tx.Exec(ctx, "UPDATE upload_parts SET status='cleanup_pending',updated_at=now() WHERE id=$1", part.id); err != nil {
+					return err
+				}
+			}
+		}
+
+		var pending int
+		if err = tx.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded'", rec.id).Scan(&pending); err != nil {
+			return err
+		}
+		if pending == 0 {
+			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1", rec.id); err != nil {
+				return err
+			}
+			if err = insertAccountDeletionEvent(ctx, tx, rec.id, userID, rec.deviceID, "deleted", "deletion_pending", "deleted"); err != nil {
+				return err
+			}
+		}
+	}
+
+	if err = refreshAccountDeletionState(ctx, tx, userID, requestID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func insertAccountDeletionEvent(ctx context.Context, tx pgx.Tx, recordingID, userID, deviceID, eventType, fromStatus, toStatus string) error {
+	id, err := newID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO recording_events(id,recording_id,user_id,device_id,sequence_no,event_type,from_status,to_status,actor_type)
+		SELECT $1,$2,$3,$4,COALESCE(max(sequence_no),0)+1,$5,$6,$7,'system'
+		FROM recording_events WHERE recording_id=$2`, id, recordingID, userID, deviceID, eventType, fromStatus, toStatus)
+	return err
+}
+
+func refreshAccountDeletionState(ctx context.Context, tx pgx.Tx, userID, requestID string) error {
+	var localPending, providerPending int
+	if err := tx.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM recordings WHERE user_id=$1 AND status<>'deleted')
+		+
+		(SELECT count(*) FROM recording_cleanup_jobs j JOIN recordings r ON r.id=j.recording_id
+		 WHERE r.user_id=$1 AND j.state<>'succeeded'),
+		(SELECT count(*) FROM account_deletion_provider_refs WHERE request_id=$2 AND state='pending')`,
+		userID, requestID).Scan(&localPending, &providerPending); err != nil {
+		return err
+	}
+	state := "local_cleanup_pending"
+	if localPending == 0 {
+		state = "completed"
+		if providerPending > 0 {
+			state = "provider_pending"
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE account_deletion_requests SET state=$2,
+		local_completed_at=CASE WHEN $3=0 THEN COALESCE(local_completed_at,now()) ELSE local_completed_at END,
+		completed_at=CASE WHEN $2='completed' THEN COALESCE(completed_at,now()) ELSE NULL END
+		WHERE id=$1`, requestID, state, localPending); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE users SET deletion_state=$2,
+		phone_e164=CASE WHEN $3=0 THEN NULL ELSE phone_e164 END,
+		deletion_completed_at=CASE WHEN $2='completed' THEN COALESCE(deletion_completed_at,now()) ELSE NULL END,
+		updated_at=now() WHERE id=$1`, userID, state, localPending)
+	return err
+}
+
+func (r *Repository) AccountDeletionStatus(ctx context.Context, receiptHash []byte) (AccountDeletionStatus, error) {
+	var status AccountDeletionStatus
+	err := r.pool.QueryRow(ctx, `SELECT d.state,d.requested_at,
+		(SELECT count(*) FROM recordings rec WHERE rec.user_id=d.user_id AND rec.status<>'deleted'),
+		(SELECT count(*) FROM recording_cleanup_jobs j JOIN recordings rec ON rec.id=j.recording_id
+		 WHERE rec.user_id=d.user_id AND j.state<>'succeeded'),
+		(SELECT count(*) FROM account_deletion_provider_refs p WHERE p.request_id=d.id AND p.state='pending'),
+		d.completed_at
+		FROM account_deletion_requests d WHERE d.receipt_hash=$1`, receiptHash).Scan(
+		&status.State, &status.RequestedAt, &status.LocalRecordingsRemaining,
+		&status.PendingStorageCleanup, &status.ProviderErasurePending, &status.CompletedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AccountDeletionStatus{}, ErrDeletionReceiptInvalid
+	}
+	if err != nil {
+		return AccountDeletionStatus{}, fmt.Errorf("read account deletion status: %w", err)
+	}
+	return status, nil
+}
