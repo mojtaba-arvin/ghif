@@ -52,7 +52,7 @@ func (r contextReader) Read(p []byte) (int, error) {
 // It streams over the complete object to detect truncation without retaining
 // audio bytes in memory. Unknown RIFF chunks count against the metadata budget.
 func ValidateWAV(ctx context.Context, source io.Reader, objectSize int64, limits Limits) (Metadata, error) {
-	if source == nil || objectSize < 44 || limits.MaxBytes < 44 || limits.MaxDuration <= 0 || limits.MaxMetadataBytes < 16 {
+	if source == nil || objectSize < 44 || limits.MaxBytes < 44 || limits.MaxDuration <= 0 {
 		return Metadata{}, ErrMalformed
 	}
 	if objectSize > limits.MaxBytes {
