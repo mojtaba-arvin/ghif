@@ -3,6 +3,9 @@ name: Pull request policy
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
+  push:
+    branches-ignore:
+      - main
 
 permissions:
   contents: read
@@ -16,11 +19,11 @@ jobs:
       - name: Check out exact PR head
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Validate human branch name
         env:
-          BRANCH_NAME: ${{ github.head_ref }}
+          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
         run: python3 scripts/check_branch_name.py "$BRANCH_NAME"
 
   commit-message:
@@ -35,10 +38,14 @@ jobs:
       - name: Run validator unit tests
         run: python3 -m unittest discover -s tests -v
       - name: Validate PR title and every commit
+        if: github.event_name == 'pull_request'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 scripts/check_pr_commit_messages.py
+      - name: Validate pushed commit message
+        if: github.event_name == 'push'
+        run: python3 scripts/check_commit_message.py --message "$(git log -1 --format=%s)"
 
   go-test:
     name: Go tests
