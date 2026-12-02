@@ -80,12 +80,12 @@ After a recording has finalized and its media validation state is `accepted`, an
 ```sh
 curl --fail-with-body \
   -H "Authorization: Bearer $GHIF_ACCESS_TOKEN" \
-  http://localhost:8080/v1/recordings/$RECORDING_ID/media \
+  http://localhost:8080/v1/recording-media/$RECORDING_ID \
   -o recording.wav
 
 curl --fail-with-body \
   -H "Authorization: Bearer $GHIF_ACCESS_TOKEN" \
-  http://localhost:8080/v1/recordings/$RECORDING_ID/download \
+  http://localhost:8080/v1/recording-downloads/$RECORDING_ID \
   -o recording.wav
 ```
 
