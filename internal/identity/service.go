@@ -18,10 +18,10 @@ const (
 )
 
 type Service struct {
-	repository   *Repository
-	delivery     OTPDelivery
-	tokens       *TokenManager
-	otpPepper    []byte
+	repository    *Repository
+	delivery      OTPDelivery
+	tokens        *TokenManager
+	otpPepper     []byte
 	refreshPepper []byte
 }
 
