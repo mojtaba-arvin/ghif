@@ -201,6 +201,9 @@ func (r *Repository) VerifyChallenge(ctx context.Context, challengeID string, ve
 	err = tx.QueryRow(ctx, `INSERT INTO users(id,phone_e164) VALUES($1,$2)
 		ON CONFLICT(phone_e164) DO UPDATE SET updated_at=now()
 		WHERE users.deletion_state='active' RETURNING id`, generatedUserID, phone).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AuthIdentity{}, ErrUnauthorized
+	}
 	if err != nil {
 		return AuthIdentity{}, fmt.Errorf("create or load user: %w", err)
 	}
@@ -244,7 +247,8 @@ func (r *Repository) RefreshSession(ctx context.Context, oldHash []byte, next Se
 	var wasReplaced bool
 	err = tx.QueryRow(ctx, `SELECT id,user_id,COALESCE(device_id::text,''),family_id,expires_at,revoked_at,
 		replaced_by_session_id IS NOT NULL
-		FROM sessions WHERE refresh_token_hash=$1 FOR UPDATE`, oldHash).
+		FROM sessions s JOIN users u ON u.id=s.user_id AND u.deletion_state='active'
+		WHERE s.refresh_token_hash=$1 FOR UPDATE OF s`, oldHash).
 		Scan(&identity.SessionID, &identity.UserID, &identity.DeviceID, &identity.FamilyID, &expiresAt, &revokedAt, &wasReplaced)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if commitErr := tx.Commit(ctx); commitErr != nil {
