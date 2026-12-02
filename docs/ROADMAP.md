@@ -50,7 +50,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - [x] Add an explicitly managed worker process with bounded concurrency, graceful shutdown, health/readiness and opt-in processing Compose profile (PR #73). Processing remains disabled by default.
 - [x] Add authenticated owner/device-scoped local processing status API (PR #70).
 - [ ] Merge VoxPipe PR #305 after exact-head Go/PostgreSQL and full policy checks; it adds tenant-scoped transcript result retrieval with a dedicated least-privilege scope.
-- [ ] Integrate result paging/revision pinning and durable normalized result persistence in Ghif; expose authenticated user/device-owned result API and mark jobs succeeded only after persistence (#45 / #67).
+- [ ] Merge the Ghif result-retrieval branch after #78 and exact-head CI; it adds pinned result paging, source SHA re-verification, atomic result persistence/job success, authenticated user/device-owned result API, and result purging on recording/account deletion (#45 / #67).
 - [ ] Complete end-to-end Compose acceptance covering real MinIO bytes, fake provider dispatch, restart/lease recovery, retries, cancellation and cross-user denial.
 - [ ] Configure real VoxPipe credentials/tenant mapping only in an operator environment; never commit or fabricate credentials.
 
