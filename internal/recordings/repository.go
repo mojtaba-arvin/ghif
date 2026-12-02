@@ -12,6 +12,7 @@ import (
 
 type partWork struct {
 	ID string
+	RecordingID string
 	OperationID string
 	ObjectKey string
 	ExpectedSize int64
@@ -177,6 +178,7 @@ func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID str
 		return Session{}, partWork{}, err
 	}
 	var work partWork
+	work.RecordingID = session.RecordingID
 	var status string
 	err = tx.QueryRow(ctx, `SELECT id,operation_id,object_key,expected_size,sha256_hex,status,COALESCE(etag,'')
 		FROM upload_parts WHERE session_id=$1 AND part_number=$2 FOR UPDATE`, sessionID, partNumber).
@@ -200,7 +202,7 @@ func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID str
 			if leaseUntil != nil && time.Now().Before(*leaseUntil) {
 				return Session{}, partWork{}, ErrConflict
 			}
-			if err = enqueueOnePartCleanup(ctx, tx, work.ID, work.ObjectKey, "stale_part_attempt"); err != nil {
+			if err = enqueueOnePartCleanup(ctx, tx, work.ID, work.RecordingID, work.ObjectKey, "stale_part_attempt"); err != nil {
 				return Session{}, partWork{}, err
 			}
 			work.ObjectKey, err = newObjectKey("recordings/staging")
@@ -286,8 +288,8 @@ func (s *Service) FailPart(ctx context.Context, work partWork, code string) erro
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,part_id,state,last_error_code)
-		VALUES($1,$2,$3,'pending',$4) ON CONFLICT(object_key) DO NOTHING`, jobID, work.ObjectKey, work.ID, code)
+	_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,recording_id,part_id,state,last_error_code)
+		VALUES($1,$2,$3,$4,'pending',$5) ON CONFLICT(object_key) DO NOTHING`, jobID, work.ObjectKey, work.RecordingID, work.ID, code)
 	if err != nil {
 		return err
 	}
@@ -349,6 +351,7 @@ func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID
 			return finalizationWork{}, err
 		}
 		total += part.ExpectedSize
+		part.RecordingID = session.RecordingID
 		parts = append(parts, part)
 	}
 	if err = rows.Err(); err != nil {
@@ -419,8 +422,8 @@ func (s *Service) CompleteFinalize(ctx context.Context, work finalizationWork, i
 		if idErr != nil {
 			return Recording{}, idErr
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,part_id,state)
-			VALUES($1,$2,$3,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, part.ObjectKey, part.ID)
+		_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,recording_id,part_id,state)
+			VALUES($1,$2,$3,$4,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, part.ObjectKey, work.Session.RecordingID, part.ID)
 		if err != nil {
 			return Recording{}, err
 		}
@@ -461,7 +464,7 @@ func (s *Service) FailFinalize(ctx context.Context, work finalizationWork, code 
 	if err != nil {
 		return err
 	}
-	if err = enqueuePartCleanup(ctx, tx, work.Session.ID); err != nil {
+	if err = enqueuePartCleanup(ctx, tx, work.Session.ID, work.Session.RecordingID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -488,23 +491,23 @@ func (s *Service) CancelSession(ctx context.Context, userID, deviceID, sessionID
 	if _, err = tx.Exec(ctx, "UPDATE recordings SET status='cancelled',updated_at=now() WHERE id=$1", recordingID); err != nil {
 		return err
 	}
-	if err = enqueuePartCleanup(ctx, tx, sessionID); err != nil {
+	if err = enqueuePartCleanup(ctx, tx, sessionID, recordingID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
-func enqueueOnePartCleanup(ctx context.Context, tx pgx.Tx, partID, key, code string) error {
+func enqueueOnePartCleanup(ctx context.Context, tx pgx.Tx, partID, recordingID, key, code string) error {
 	jobID, err := newUUID()
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,part_id,state,last_error_code)
-		VALUES($1,$2,$3,'pending',$4) ON CONFLICT(object_key) DO NOTHING`, jobID, key, partID, code)
+	_, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,recording_id,part_id,state,last_error_code)
+		VALUES($1,$2,$3,$4,'pending',$5) ON CONFLICT(object_key) DO NOTHING`, jobID, key, recordingID, partID, code)
 	return err
 }
 
-func enqueuePartCleanup(ctx context.Context, tx pgx.Tx, sessionID string) error {
+func enqueuePartCleanup(ctx context.Context, tx pgx.Tx, sessionID, recordingID string) error {
 	rows, err := tx.Query(ctx, "SELECT id,object_key FROM upload_parts WHERE session_id=$1 AND status IN ('pending','stored','failed')", sessionID)
 	if err != nil {
 		return err
@@ -519,8 +522,8 @@ func enqueuePartCleanup(ctx context.Context, tx pgx.Tx, sessionID string) error 
 		if idErr != nil {
 			return idErr
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,part_id,state)
-			VALUES($1,$2,$3,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, key, partID); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,recording_id,part_id,state)
+			VALUES($1,$2,$3,$4,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, key, recordingID, partID); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, "UPDATE upload_parts SET status='cleanup_pending' WHERE id=$1", partID); err != nil {
@@ -684,7 +687,7 @@ func (s *Service) ExpireSessions(ctx context.Context) error {
 		if _, err = tx.Exec(ctx, "UPDATE recordings SET status='expired',updated_at=now() WHERE id=$1", item.recordingID); err != nil {
 			return err
 		}
-		if err = enqueuePartCleanup(ctx, tx, item.id); err != nil {
+		if err = enqueuePartCleanup(ctx, tx, item.id, item.recordingID); err != nil {
 			return err
 		}
 	}
@@ -736,11 +739,17 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 			return err
 		}
 		if pending == 0 {
+			var finalObjectKey string
+			if err = tx.QueryRow(ctx, "SELECT COALESCE(object_key,'') FROM recordings WHERE id=$1", recordingID).Scan(&finalObjectKey); err != nil {
+				return err
+			}
 			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID); err != nil {
 				return err
 			}
-			if _, err = tx.Exec(ctx, "DELETE FROM storage_objects WHERE object_key=$1", objectKey); err != nil {
-				return err
+			if finalObjectKey != "" {
+				if _, err = tx.Exec(ctx, "DELETE FROM storage_objects WHERE object_key=$1", finalObjectKey); err != nil {
+					return err
+				}
 			}
 		}
 	}
