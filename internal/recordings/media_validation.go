@@ -38,7 +38,7 @@ func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork
 		return ErrStorageUnavailable
 	}
 	declaredType := normalizeContentType(work.Session.ContentType)
-	verifiedMS := metadata.Duration.Milliseconds()
+	verifiedMS := int64((metadata.Duration + time.Millisecond - 1) / time.Millisecond)
 	typeMismatch := declaredType != metadata.MIMEType
 	durationMismatch := absInt64(declaredDuration-verifiedMS) > 250
 	_, err = s.pool.Exec(ctx, `INSERT INTO recording_media_validations(
