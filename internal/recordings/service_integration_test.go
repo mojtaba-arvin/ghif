@@ -242,7 +242,7 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	if strings.Contains(finalized.Body.String(), "object_key") {
 		t.Fatal("object storage key leaked in API response")
 	}
-	eventResponse := performRecordingRequest(handler, http.MethodGet, "/v1/recordings/"+recording.ID+"/events", owner.token, nil, nil)
+	eventResponse := performRecordingRequest(handler, http.MethodGet, "/v1/recording-events/"+recording.ID, owner.token, nil, nil)
 	if eventResponse.Code != http.StatusOK {
 		t.Fatalf("recording events status=%d body=%s", eventResponse.Code, eventResponse.Body.String())
 	}
@@ -256,7 +256,7 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 		eventPayload.Events[1].EventType != "finalizing" || eventPayload.Events[2].EventType != "uploaded" {
 		t.Fatalf("unexpected lifecycle audit history: %+v", eventPayload.Events)
 	}
-	otherEvents := performRecordingRequest(handler, http.MethodGet, "/v1/recordings/"+recording.ID+"/events", other.token, nil, nil)
+	otherEvents := performRecordingRequest(handler, http.MethodGet, "/v1/recording-events/"+recording.ID, other.token, nil, nil)
 	if otherEvents.Code != http.StatusNotFound {
 		t.Fatalf("cross-user event access status=%d body=%s", otherEvents.Code, otherEvents.Body.String())
 	}
