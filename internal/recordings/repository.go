@@ -566,25 +566,38 @@ func enqueuePartCleanup(ctx context.Context, tx pgx.Tx, sessionID, recordingID s
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	type cleanupPart struct{ id, key string }
+	parts := make([]cleanupPart, 0)
 	for rows.Next() {
-		var partID, key string
-		if err = rows.Scan(&partID, &key); err != nil {
+		var part cleanupPart
+		if err = rows.Scan(&part.id, &part.key); err != nil {
+			rows.Close()
 			return err
 		}
+		parts = append(parts, part)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	// pgx does not permit another command on this transaction connection while
+	// the result rows are still open. Collect first, then enqueue cleanup jobs.
+	for _, part := range parts {
 		jobID, idErr := newUUID()
 		if idErr != nil {
 			return idErr
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO recording_cleanup_jobs(id,object_key,recording_id,part_id,state)
-			VALUES($1,$2,$3,$4,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, key, recordingID, partID); err != nil {
+			VALUES($1,$2,$3,$4,'pending') ON CONFLICT(object_key) DO NOTHING`, jobID, part.key, recordingID, part.id); err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, "UPDATE upload_parts SET status='cleanup_pending' WHERE id=$1", partID); err != nil {
+		if _, err = tx.Exec(ctx, "UPDATE upload_parts SET status='cleanup_pending' WHERE id=$1", part.id); err != nil {
 			return err
 		}
 	}
-	return rows.Err()
+	return nil
 }
 
 type queryRower interface {
