@@ -21,6 +21,7 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/mediadelivery"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 	"github.com/mojtaba-arvin/ghif/internal/observability"
+	"github.com/mojtaba-arvin/ghif/internal/processing"
 	"github.com/mojtaba-arvin/ghif/internal/recordings"
 )
 
@@ -106,6 +107,13 @@ func main() {
 			recordingRoutes := recordings.NewHTTPHandler(recordingService, identityService)
 			v1Routes.Handle("/v1/recordings", recordingRoutes)
 			v1Routes.Handle("/v1/recordings/", recordingRoutes)
+			processingRepository, repositoryErr := processing.NewRepository(dbPool)
+			if repositoryErr != nil {
+				logger.Error("processing status repository initialization failed", "error", repositoryErr)
+				os.Exit(2)
+			}
+			v1Routes.Handle("GET /v1/recordings/{recordingID}/processing",
+				processing.NewHTTPHandler(processingRepository, identityService))
 			mediaDelivery, deliveryErr := mediadelivery.NewHTTPHandler(dbPool, storage, identityService, cfg.RecordingMaxBytes)
 			if deliveryErr != nil {
 				logger.Error("media delivery initialization failed", "error", deliveryErr)
