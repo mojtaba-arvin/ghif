@@ -38,6 +38,7 @@ func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempoten
 	if err := s.ValidateCreateRequest(request); err != nil {
 		return Session{}, err
 	}
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
 	if idempotencyKey == "" || len(idempotencyKey) > 128 || len(idempotencyKey) < 8 {
 		return Session{}, ErrInvalidInput
 	}
@@ -337,7 +338,7 @@ func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID
 	if session.Status == "open" && !time.Now().Before(session.ExpiresAt) {
 		return finalizationWork{}, ErrConflict
 	}
-	rows, err := tx.Query(ctx, `SELECT id,operation_id,object_key,expected_size,sha256_hex,etag
+	rows, err := tx.Query(ctx, `SELECT part_number,id,operation_id,object_key,expected_size,actual_size,sha256_hex,etag
 		FROM upload_parts WHERE session_id=$1 AND status='stored' ORDER BY part_number`, sessionID)
 	if err != nil {
 		return finalizationWork{}, err
@@ -345,10 +346,16 @@ func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID
 	parts := make([]partWork, 0, session.ExpectedParts)
 	var total int64
 	for rows.Next() {
-		var part partWork
-		if err = rows.Scan(&part.ID, &part.OperationID, &part.ObjectKey, &part.ExpectedSize, &part.ExpectedHash, &part.ETag); err != nil {
+		var part part partWork
+		var partNumber int
+		var actualSize int64
+		if err = rows.Scan(&partNumber, &part.ID, &part.OperationID, &part.ObjectKey, &part.ExpectedSize, &actualSize, &part.ExpectedHash, &part.ETag); err != nil {
 			rows.Close()
 			return finalizationWork{}, err
+		}
+		if partNumber != len(parts)+1 || actualSize != part.ExpectedSize {
+			rows.Close()
+			return finalizationWork{}, ErrConflict
 		}
 		total += part.ExpectedSize
 		part.RecordingID = session.RecordingID
