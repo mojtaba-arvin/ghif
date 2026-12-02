@@ -1,6 +1,6 @@
 # Ghif roadmap (2026-12)
 
-**Status:** Go HTTP foundation (#14), PostgreSQL/migrations/MinIO infrastructure (#15) and identity/OTP/device registry (#17) are merged. #17 merge commit: `2a896af33bfcd7f82e41276bbde554fd2495f4cb`. Recording ingestion is being implemented on `feat/issue-18-recording-ingestion` (migrations 000012–000021, authenticated upload/finalization/cleanup APIs and sequenced lifecycle audit events); it is not yet merged or CI-verified. Processing (#19) remains gated on #18 stabilization. MIT remains unchanged; #3 is still an owner decision.
+**Status:** Go HTTP foundation (#14), PostgreSQL/migrations/MinIO infrastructure (#15) and identity/OTP/device registry (#17) are merged. #17 merge commit: `2a896af33bfcd7f82e41276bbde554fd2495f4cb`. Recording ingestion is under exact-head CI in replacement PR #32 on `feat/issue-18-recording-ingestion-reconstruction` (migrations 000012–000021, authenticated upload/finalization/cleanup APIs and sequenced lifecycle audit events). PR #27 remains open and untouched until #32 is equivalent and green. Processing (#19) has a separate design-only branch; implementation remains gated on #18 merging. MIT remains unchanged; #3 is still an owner decision.
 
 ## Product goal
 
@@ -34,11 +34,11 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 ## G2 — Recording metadata and ingestion (implementation in progress)
 
 - Recording lifecycle state machine and metadata contract.
-- [ ] Streaming upload session with resumable chunks, bounded sizes and timeouts (current #18 branch).
-- [ ] MIME/container signature validation, declared-duration cap, SHA-256 integrity and idempotency (duration is a client-declared hint, not yet parsed from media).
+- [ ] Streaming upload session with resumable chunks, bounded sizes and timeouts (implemented in replacement PR #32; exact-head CI pending).
+- [ ] MIME/container signature validation, declared-duration cap, SHA-256 integrity and idempotency (implemented in PR #32; duration remains a client-declared hint, not independently parsed).
 - [x] Reuse the merged MinIO/S3-compatible Store adapter; local Compose MinIO is the integration-test target.
-- [ ] Persist upload/session/part/cleanup state in PostgreSQL; mark uploaded only after object Head and SHA/size verification plus metadata commit.
-- [ ] Retention, deletion, retry and DB-ledger-driven cleanup (the Store has no List/multipart API).
+- [ ] Persist upload/session/part/cleanup state in PostgreSQL; mark uploaded only after object Head and SHA/size verification plus metadata commit (implemented in PR #32; CI pending).
+- [ ] Retention, deletion, retry and DB-ledger-driven cleanup (implemented in PR #32; the Store has no List/multipart API).
 
 **Exit:** a recording can be uploaded/resumed, verified, retrieved under authorization and deleted with auditable lifecycle transitions.
 
@@ -93,4 +93,4 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 - #2 — standalone Remote Vault Contract repository/specification.
 - #3 — license decision (MIT vs Apache-2.0).
 - #13 — initial Go HTTP foundation (merged).
-- #11 — require the actual CI policy gate on protected main (still open; current ruleset protects deletion/non-fast-forward only and does not require status checks).\n- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (merged in PR #24).\n- #17 — identity, OTP, sessions and device registry (merged in PR #25; commit 2a896af33bfcd7f82e41276bbde554fd2495f4cb).\n- #18 — recording ingestion (implementation in progress on feat/issue-18-recording-ingestion; not merged).\n- #19 — durable processing and VoxPipe adapter (gated on #18 merge and stable finalization semantics).
+- #11 — require the actual CI policy gate on protected main (still open; current ruleset protects deletion/non-fast-forward only and does not require status checks).\n- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (merged in PR #24).\n- #17 — identity, OTP, sessions and device registry (merged in PR #25; commit 2a896af33bfcd7f82e41276bbde554fd2495f4cb).\n- #18 — recording ingestion (replacement PR #32; exact-head CI pending; original PR #27 left open).\n- #19 — durable processing and VoxPipe adapter (design only on design/issue-19-voxpipe-consumer-boundary; implementation gated on #18 merge and finalization API audit).
