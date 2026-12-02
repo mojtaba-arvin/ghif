@@ -130,6 +130,20 @@ func (r *Repository) ClaimNext(ctx context.Context, lease time.Duration) (Job, e
 	}
 	defer tx.Rollback(ctx)
 
+	_, err = tx.Exec(ctx, `WITH exhausted AS (
+		UPDATE processing_jobs j SET state='terminal_failure',last_error_code='lease_recovery_exhausted',
+			lease_token=NULL,lease_until=NULL,completed_at=now(),updated_at=now()
+		FROM processing_outbox o
+		WHERE o.job_id=j.id AND o.state='leased' AND o.lease_until<=now()
+			AND j.state='dispatching' AND j.attempts>=j.max_attempts
+		RETURNING j.id
+	)
+	UPDATE processing_outbox o SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now()
+	WHERE o.job_id IN (SELECT id FROM exhausted)`)
+	if err != nil {
+		return Job{}, err
+	}
+
 	var job Job
 	err = tx.QueryRow(ctx, `SELECT j.id::text,j.recording_id::text,r.user_id::text,r.device_id::text,
 		j.workflow_version,j.provider,j.state,j.attempts,j.max_attempts,j.idempotency_key,
@@ -138,6 +152,7 @@ func (r *Repository) ClaimNext(ctx context.Context, lease time.Duration) (Job, e
 		JOIN processing_outbox o ON o.job_id=j.id
 		JOIN recordings r ON r.id=j.recording_id
 		WHERE ((o.state='pending' AND o.available_at<=now()) OR (o.state='leased' AND o.lease_until<=now()))
+			AND j.attempts<j.max_attempts
 			AND j.state IN ('queued','retryable_failure','dispatching')
 		ORDER BY o.available_at,j.created_at
 		LIMIT 1 FOR UPDATE OF j,o SKIP LOCKED`).Scan(
@@ -151,11 +166,11 @@ func (r *Repository) ClaimNext(ctx context.Context, lease time.Duration) (Job, e
 		return Job{}, err
 	}
 
-	countAttempt := job.State == "queued" || job.State == "retryable_failure"
+	countAttempt := job.State == "queued" || job.State == "retryable_failure" || job.State == "dispatching"
 	leaseUntil := time.Now().UTC().Add(lease)
 	_, err = tx.Exec(ctx, `UPDATE processing_jobs
 		SET state='dispatching',
-			attempts=attempts+CASE WHEN state IN ('queued','retryable_failure') THEN 1 ELSE 0 END,
+			attempts=attempts+CASE WHEN state IN ('queued','retryable_failure','dispatching') THEN 1 ELSE 0 END,
 			lease_token=$2,lease_until=$3,updated_at=now()
 		WHERE id=$1`, job.ID, token, leaseUntil)
 	if err != nil {
