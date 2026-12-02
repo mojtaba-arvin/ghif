@@ -8,6 +8,50 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /v1/session:
+    get:
+      operationId: getCurrentSession
+      summary: Read the current verified session projection
+      responses:
+        "200": {description: Current session, content: {application/json: {schema: {$ref: "#/components/schemas/Session"}}}}
+        "401": {description: Unauthenticated}
+    delete:
+      operationId: revokeCurrentSession
+      summary: Revoke the current session
+      responses:
+        "204": {description: Session revoked}
+        "401": {description: Unauthenticated}
+  /v1/account/deletions:
+    post:
+      operationId: requestAccountDeletion
+      summary: Revoke account access and durably schedule account data deletion
+      description: Requires an authenticated session and a client-generated 256-bit X-Deletion-Receipt. The receipt is the sole credential for polling after sessions are revoked.
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+        - {$ref: "#/components/parameters/DeletionReceipt"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm]
+              properties:
+                confirm: {type: boolean, const: true}
+      responses:
+        "202": {description: Deletion accepted, content: {application/json: {schema: {$ref: "#/components/schemas/AccountDeletionStatus"}}}}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/account/deletions/status:
+    get:
+      operationId: getAccountDeletionStatus
+      security: []
+      summary: Poll account deletion using the high-entropy deletion receipt
+      parameters:
+        - {$ref: "#/components/parameters/DeletionReceipt"}
+      responses:
+        "200": {description: Account deletion progress, content: {application/json: {schema: {$ref: "#/components/schemas/AccountDeletionStatus"}}}}
+        "401": {description: Invalid deletion receipt}
   /v1/devices:
     get:
       operationId: listDevices
@@ -52,6 +96,20 @@ paths:
         "204": {description: Device and its sessions revoked}
         "404": {$ref: "#/components/responses/NotFound"}
   /v1/recordings:
+    post:
+      operationId: createRecording
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordingCreateRequest"
+      responses:
+        "201": {description: Recording metadata created, content: {application/json: {schema: {$ref: "#/components/schemas/Recording"}}}}
+        "200": {description: Idempotent replay, content: {application/json: {schema: {$ref: "#/components/schemas/Recording"}}}}
+        "409": {$ref: "#/components/responses/Conflict"}
     get:
       operationId: listRecordings
       parameters:
@@ -184,6 +242,12 @@ components:
       in: header
       required: true
       schema: {type: string, minLength: 16, maxLength: 128}
+    DeletionReceipt:
+      name: X-Deletion-Receipt
+      in: header
+      required: true
+      description: Client-generated 256-bit random value encoded as unpadded base64url; treat as a bearer secret.
+      schema: {type: string, minLength: 43, maxLength: 43}
     DeviceId:
       name: device_id
       in: path
@@ -200,6 +264,34 @@ components:
       required: true
       schema: {type: string, minLength: 1, maxLength: 128}
   schemas:
+    Session:
+      type: object
+      additionalProperties: false
+      required: [session_id, expires_at, active]
+      properties:
+        session_id: {type: string}
+        device_id: {type: [string, "null"]}
+        expires_at: {type: string, format: date-time}
+        active: {type: boolean}
+    RecordingCreateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        recorded_at: {type: string, format: date-time}
+        duration_ms: {type: integer, minimum: 1}
+        content_type_hint: {type: string, maxLength: 128}
+        client_reference: {type: string, maxLength: 128}
+    AccountDeletionStatus:
+      type: object
+      additionalProperties: false
+      required: [deletion_id, state, requested_at, local_cleanup_remaining, provider_erasure_pending]
+      properties:
+        deletion_id: {type: string}
+        state: {type: string, enum: [local_cleanup_pending, provider_pending, completed]}
+        requested_at: {type: string, format: date-time}
+        local_cleanup_remaining: {type: integer, minimum: 0}
+        provider_erasure_pending: {type: integer, minimum: 0}
+        completed_at: {type: [string, "null"], format: date-time}
     Device:
       type: object
       additionalProperties: false
