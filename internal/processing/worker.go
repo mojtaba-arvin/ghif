@@ -119,12 +119,12 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 		_, markErr := w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, "provider_session_integrity_mismatch", false, 0)
 		return markErr
 	}
+	if err = w.repository.SaveProviderSession(ctx, job.ID, job.LeaseToken, session.ID); err != nil {
+		return err
+	}
+	job.ProviderSessionID = session.ID
 	switch session.State {
 	case "completed":
-		if err = w.repository.SaveProviderSession(ctx, job.ID, job.LeaseToken, session.ID); err != nil {
-			return err
-		}
-		job.ProviderSessionID = session.ID
 		return w.completeWithResult(ctx, job, session.ID)
 	case "queued", "processing", "failed":
 		status, statusErr := w.provider.Status(ctx, session.ID)
@@ -151,10 +151,6 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 		return w.fail(ctx, job, ErrInvalidProviderResponse)
 	}
 
-	if err = w.repository.SaveProviderSession(ctx, job.ID, job.LeaseToken, session.ID); err != nil {
-		return err
-	}
-	job.ProviderSessionID = session.ID
 	if err = w.provider.Upload(ctx, session, media.Body, media.Size); err != nil {
 		if errors.Is(err, ErrVerifiedMediaMismatch) {
 			_ = w.provider.Cancel(ctx, session.ID)
