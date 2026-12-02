@@ -229,6 +229,11 @@ func run(ctx context.Context) error {
 	corrupt := append([]byte(nil), restoredBytes...)
 	corrupt[0] ^= 0xff
 	corruptKey := "fixtures/corrupt-" + id + ".wav"
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = client.RemoveObject(cleanupCtx, targetBucket, corruptKey, minio.RemoveObjectOptions{})
+	}()
 	if _, err = client.PutObject(ctx, targetBucket, corruptKey, strings.NewReader(string(corrupt)), int64(len(corrupt)),
 		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
 		return fmt.Errorf("write corrupt object fixture: %w", err)
