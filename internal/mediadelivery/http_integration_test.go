@@ -84,7 +84,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		t.Fatal(err)
 	}
 	auth, err := identity.NewService(identity.NewRepository(pool), identity.DisabledDelivery{}, tokens,
-		[]byte("media-delivery-test-otp-pepper-32"), []byte("media-delivery-test-refresh-32"))
+		[]byte(strings.Repeat("p", 32)), []byte(strings.Repeat("r", 32)))
 	if err != nil {
 		t.Fatal(err)
 	}
