@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mojtaba-arvin/ghif/internal/identity"
@@ -44,8 +43,8 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	recordingID, err := uuid.Parse(r.PathValue("recordingID"))
-	if err != nil {
+	recordingID := r.PathValue("recordingID")
+	if !validUUID(recordingID) {
 		writeError(w, http.StatusNotFound, "not_found")
 		return
 	}
@@ -63,7 +62,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		JOIN recording_media_validations v ON v.recording_id=r.id
 		WHERE r.id=$1 AND r.user_id=$2 AND r.device_id=$3 AND d.revoked_at IS NULL
 			AND r.status='uploaded' AND r.deleted_at IS NULL AND v.state='accepted'
-		FOR SHARE OF r`, recordingID.String(), principal.UserID, principal.DeviceID).
+		FOR SHARE OF r`, recordingID, principal.UserID, principal.DeviceID).
 		Scan(&item.objectKey, &item.size, &item.sha256, &item.mimeType)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "not_found")
@@ -118,7 +117,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", item.mimeType)
 	w.Header().Set("Content-Length", fmt.Sprint(item.size))
-	w.Header().Set("Content-Disposition", disposition+`; filename="recording-`+recordingID.String()+`.wav"`)
+	w.Header().Set("Content-Disposition", disposition+`; filename="recording-`+recordingID+`.wav"`)
 	w.Header().Set("ETag", `"`+item.sha256+`"`)
 	w.Header().Set("Accept-Ranges", "none")
 	w.Header().Set("Cache-Control", "private, no-store")
@@ -129,6 +128,16 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = tx.Commit(r.Context())
+}
+
+
+func validUUID(value string) bool {
+	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
+		return false
+	}
+	compact := strings.ReplaceAll(value, "-", "")
+	decoded, err := hex.DecodeString(compact)
+	return err == nil && len(decoded) == 16
 }
 
 func validSHA256(value string) bool {
