@@ -1,9 +1,9 @@
 package identity
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
-	"bytes"
 	"strings"
 	"testing"
 )
@@ -50,7 +50,6 @@ func TestAccessTokenValidation(t *testing.T) {
 		t.Fatal("tampered token must be rejected")
 	}
 }
-
 
 func TestTokenManagerRejectsInconsistentPrivateKey(t *testing.T) {
 	_, private, err := ed25519.GenerateKey(rand.Reader)
