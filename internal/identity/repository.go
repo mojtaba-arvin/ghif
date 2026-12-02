@@ -1,0 +1,361 @@
+package identity
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Repository struct {
+	pool *pgxpool.Pool
+}
+
+type ChallengeInput struct {
+	ID           string
+	Phone        string
+	VerifierHash []byte
+	ExpiresAt    time.Time
+	ResendAfter  time.Time
+	MaxAttempts  int16
+	CreatedAt    time.Time
+}
+
+type DeviceInput struct {
+	ClientDeviceID string
+	DisplayName    string
+	Platform       string
+}
+
+type SessionInput struct {
+	ID          string
+	FamilyID    string
+	RefreshHash []byte
+	ExpiresAt   time.Time
+}
+
+type AuthIdentity struct {
+	UserID    string
+	DeviceID  string
+	SessionID string
+	FamilyID  string
+}
+
+type Device struct {
+	ID             string     `json:"id"`
+	ClientDeviceID string     `json:"client_device_id"`
+	DisplayName    string     `json:"display_name"`
+	Platform       string     `json:"platform"`
+	CreatedAt      time.Time  `json:"created_at"`
+	LastSeenAt     time.Time  `json:"last_seen_at"`
+	RevokedAt      *time.Time `json:"revoked_at,omitempty"`
+}
+
+func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
+
+func (r *Repository) CreateChallenge(ctx context.Context, input ChallengeInput, phoneRateKey, ipRateKey []byte) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin otp challenge: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	phoneCount, err := consumeRateLimit(ctx, tx, phoneRateKey, input.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("consume phone otp rate limit: %w", err)
+	}
+	ipCount, err := consumeRateLimit(ctx, tx, ipRateKey, input.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("consume ip otp rate limit: %w", err)
+	}
+	if phoneCount > 3 || ipCount > 10 {
+		if err = tx.Commit(ctx); err != nil {
+			return err
+		}
+		return ErrRateLimited
+	}
+
+	var resendAfter time.Time
+	err = tx.QueryRow(ctx, `SELECT resend_after FROM otp_challenges
+		WHERE phone_e164=$1 AND consumed_at IS NULL AND delivery_failed_at IS NULL AND expires_at>$2
+		ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, input.Phone, input.CreatedAt).Scan(&resendAfter)
+	if err == nil && input.CreatedAt.Before(resendAfter) {
+		if err = tx.Commit(ctx); err != nil {
+			return err
+		}
+		return ErrCooldown
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("check otp resend cooldown: %w", err)
+	}
+	if _, err = tx.Exec(ctx, "UPDATE otp_challenges SET consumed_at=$2 WHERE phone_e164=$1 AND consumed_at IS NULL", input.Phone, input.CreatedAt); err != nil {
+		return fmt.Errorf("invalidate prior otp challenge: %w", err)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO otp_challenges(id,phone_e164,verifier_hash,expires_at,resend_after,max_attempts,created_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7)`, input.ID, input.Phone, input.VerifierHash, input.ExpiresAt, input.ResendAfter, input.MaxAttempts, input.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("create otp challenge: %w", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit otp challenge: %w", err)
+	}
+	return nil
+}
+
+func consumeRateLimit(ctx context.Context, tx pgx.Tx, key []byte, now time.Time) (int, error) {
+	var count int
+	windowCutoff := now.Add(-time.Minute)
+	err := tx.QueryRow(ctx, `INSERT INTO auth_rate_limits(bucket_key,window_started_at,request_count,updated_at)
+		VALUES($1,$2,1,$2)
+		ON CONFLICT(bucket_key) DO UPDATE SET
+			request_count=CASE WHEN auth_rate_limits.window_started_at <= $3 THEN 1 ELSE auth_rate_limits.request_count+1 END,
+			window_started_at=CASE WHEN auth_rate_limits.window_started_at <= $3 THEN $2 ELSE auth_rate_limits.window_started_at END,
+			updated_at=$2
+		RETURNING request_count`, key, now, windowCutoff).Scan(&count)
+	if err == nil && count == 1 {
+		retentionCutoff := now.Add(-24 * time.Hour)
+		_, err = tx.Exec(ctx, "DELETE FROM auth_rate_limits WHERE updated_at < $1", retentionCutoff)
+	}
+	return count, err
+}
+
+func (r *Repository) MarkDeliveryFailed(ctx context.Context, challengeID string) error {
+	_, err := r.pool.Exec(ctx, "UPDATE otp_challenges SET delivery_failed_at=now(),consumed_at=now() WHERE id=$1 AND consumed_at IS NULL", challengeID)
+	return err
+}
+
+func (r *Repository) VerifyChallenge(ctx context.Context, challengeID string, verifier, challengeRateKey, ipRateKey, deviceRateKey []byte, now time.Time, device *DeviceInput, session SessionInput) (AuthIdentity, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return AuthIdentity{}, fmt.Errorf("begin otp verification: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	challengeCount, err := consumeRateLimit(ctx, tx, challengeRateKey, now)
+	if err != nil {
+		return AuthIdentity{}, fmt.Errorf("consume challenge rate limit: %w", err)
+	}
+	ipCount, err := consumeRateLimit(ctx, tx, ipRateKey, now)
+	if err != nil {
+		return AuthIdentity{}, fmt.Errorf("consume verification ip rate limit: %w", err)
+	}
+	deviceCount := 0
+	if len(deviceRateKey) > 0 {
+		deviceCount, err = consumeRateLimit(ctx, tx, deviceRateKey, now)
+		if err != nil {
+			return AuthIdentity{}, fmt.Errorf("consume verification device rate limit: %w", err)
+		}
+	}
+	if challengeCount > 10 || ipCount > 30 || deviceCount > 20 {
+		if err = tx.Commit(ctx); err != nil {
+			return AuthIdentity{}, err
+		}
+		return AuthIdentity{}, ErrRateLimited
+	}
+
+	var phone string
+	var storedVerifier []byte
+	var expiresAt time.Time
+	var attempts, maxAttempts int16
+	var consumedAt, deliveryFailedAt *time.Time
+	err = tx.QueryRow(ctx, `SELECT phone_e164,verifier_hash,expires_at,attempts,max_attempts,consumed_at,delivery_failed_at
+		FROM otp_challenges WHERE id=$1 FOR UPDATE`, challengeID).
+		Scan(&phone, &storedVerifier, &expiresAt, &attempts, &maxAttempts, &consumedAt, &deliveryFailedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if commitErr := tx.Commit(ctx); commitErr != nil {
+			return AuthIdentity{}, commitErr
+		}
+		return AuthIdentity{}, ErrUnauthorized
+	}
+	if err != nil {
+		return AuthIdentity{}, fmt.Errorf("load otp challenge: %w", err)
+	}
+	if consumedAt != nil || deliveryFailedAt != nil || !now.Before(expiresAt) || attempts >= maxAttempts {
+		if err = tx.Commit(ctx); err != nil {
+			return AuthIdentity{}, err
+		}
+		return AuthIdentity{}, ErrUnauthorized
+	}
+	if subtle.ConstantTimeCompare(storedVerifier, verifier) != 1 {
+		if _, err = tx.Exec(ctx, "UPDATE otp_challenges SET attempts=attempts+1 WHERE id=$1", challengeID); err != nil {
+			return AuthIdentity{}, fmt.Errorf("increment otp attempts: %w", err)
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return AuthIdentity{}, err
+		}
+		return AuthIdentity{}, ErrUnauthorized
+	}
+	if _, err = tx.Exec(ctx, "UPDATE otp_challenges SET consumed_at=$2 WHERE id=$1", challengeID, now); err != nil {
+		return AuthIdentity{}, fmt.Errorf("consume otp challenge: %w", err)
+	}
+
+	generatedUserID, err := newID()
+	if err != nil {
+		return AuthIdentity{}, err
+	}
+	var userID string
+	err = tx.QueryRow(ctx, `INSERT INTO users(id,phone_e164) VALUES($1,$2)
+		ON CONFLICT(phone_e164) DO UPDATE SET updated_at=now() RETURNING id`, generatedUserID, phone).Scan(&userID)
+	if err != nil {
+		return AuthIdentity{}, fmt.Errorf("create or load user: %w", err)
+	}
+
+	deviceID := ""
+	if device != nil && device.ClientDeviceID != "" {
+		generatedDeviceID, idErr := newID()
+		if idErr != nil {
+			return AuthIdentity{}, idErr
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO devices(id,user_id,client_device_id,display_name,platform)
+			VALUES($1,$2,$3,$4,$5)
+			ON CONFLICT(user_id,client_device_id) DO UPDATE SET
+				display_name=EXCLUDED.display_name,platform=EXCLUDED.platform,last_seen_at=now(),revoked_at=NULL
+			RETURNING id`, generatedDeviceID, userID, device.ClientDeviceID, device.DisplayName, device.Platform).Scan(&deviceID)
+		if err != nil {
+			return AuthIdentity{}, fmt.Errorf("register device during otp verification: %w", err)
+		}
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO sessions(id,user_id,device_id,family_id,refresh_token_hash,expires_at)
+		VALUES($1,$2,NULLIF($3,'')::uuid,$4,$5,$6)`, session.ID, userID, deviceID, session.FamilyID, session.RefreshHash, session.ExpiresAt)
+	if err != nil {
+		return AuthIdentity{}, fmt.Errorf("create session: %w", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return AuthIdentity{}, fmt.Errorf("commit otp verification: %w", err)
+	}
+	return AuthIdentity{UserID: userID, DeviceID: deviceID, SessionID: session.ID, FamilyID: session.FamilyID}, nil
+}
+
+func (r *Repository) RefreshSession(ctx context.Context, oldHash []byte, next SessionInput, now time.Time) (AuthIdentity, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return AuthIdentity{}, fmt.Errorf("begin refresh rotation: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var identity AuthIdentity
+	var expiresAt time.Time
+	var revokedAt *time.Time
+	var wasReplaced bool
+	err = tx.QueryRow(ctx, `SELECT id,user_id,COALESCE(device_id::text,''),family_id,expires_at,revoked_at,
+		replaced_by_session_id IS NOT NULL
+		FROM sessions WHERE refresh_token_hash=$1 FOR UPDATE`, oldHash).
+		Scan(&identity.SessionID, &identity.UserID, &identity.DeviceID, &identity.FamilyID, &expiresAt, &revokedAt, &wasReplaced)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if commitErr := tx.Commit(ctx); commitErr != nil {
+			return AuthIdentity{}, commitErr
+		}
+		return AuthIdentity{}, ErrUnauthorized
+	}
+	if err != nil {
+		return AuthIdentity{}, fmt.Errorf("load refresh session: %w", err)
+	}
+	if revokedAt != nil || wasReplaced {
+		if _, err = tx.Exec(ctx, "UPDATE sessions SET revoked_at=COALESCE(revoked_at,$2) WHERE family_id=$1", identity.FamilyID, now); err != nil {
+			return AuthIdentity{}, fmt.Errorf("revoke reused refresh family: %w", err)
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return AuthIdentity{}, err
+		}
+		return AuthIdentity{}, ErrRefreshReuse
+	}
+	if !now.Before(expiresAt) {
+		_, _ = tx.Exec(ctx, "UPDATE sessions SET revoked_at=$2 WHERE id=$1", identity.SessionID, now)
+		if err = tx.Commit(ctx); err != nil {
+			return AuthIdentity{}, err
+		}
+		return AuthIdentity{}, ErrUnauthorized
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO sessions(id,user_id,device_id,family_id,refresh_token_hash,expires_at)
+		VALUES($1,$2,NULLIF($3,'')::uuid,$4,$5,$6)`, next.ID, identity.UserID, identity.DeviceID, identity.FamilyID, next.RefreshHash, next.ExpiresAt)
+	if err != nil {
+		return AuthIdentity{}, fmt.Errorf("create rotated refresh session: %w", err)
+	}
+	_, err = tx.Exec(ctx, "UPDATE sessions SET revoked_at=$2,replaced_by_session_id=$3 WHERE id=$1", identity.SessionID, now, next.ID)
+	if err != nil {
+		return AuthIdentity{}, fmt.Errorf("consume old refresh token: %w", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return AuthIdentity{}, fmt.Errorf("commit refresh rotation: %w", err)
+	}
+	identity.SessionID = next.ID
+	return identity, nil
+}
+
+func (r *Repository) SessionActive(ctx context.Context, sessionID, userID string) bool {
+	var active bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM sessions s LEFT JOIN devices d ON d.id=s.device_id
+		WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now()
+		AND (s.device_id IS NULL OR d.revoked_at IS NULL)
+	)`, sessionID, userID).Scan(&active)
+	return err == nil && active
+}
+
+func (r *Repository) Logout(ctx context.Context, sessionID string) error {
+	_, err := r.pool.Exec(ctx, "UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1", sessionID)
+	return err
+}
+
+func (r *Repository) RegisterDevice(ctx context.Context, userID string, input DeviceInput) (Device, error) {
+	id, err := newID()
+	if err != nil {
+		return Device{}, err
+	}
+	var device Device
+	err = r.pool.QueryRow(ctx, `INSERT INTO devices(id,user_id,client_device_id,display_name,platform)
+		VALUES($1,$2,$3,$4,$5)
+		ON CONFLICT(user_id,client_device_id) DO UPDATE SET
+			display_name=EXCLUDED.display_name,platform=EXCLUDED.platform,last_seen_at=now(),revoked_at=NULL
+		RETURNING id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at`,
+		id, userID, input.ClientDeviceID, input.DisplayName, input.Platform).
+		Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform, &device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
+	if err != nil {
+		return Device{}, fmt.Errorf("register device: %w", err)
+	}
+	return device, nil
+}
+
+func (r *Repository) ListDevices(ctx context.Context, userID string) ([]Device, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at
+		FROM devices WHERE user_id=$1 ORDER BY created_at DESC`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list devices: %w", err)
+	}
+	defer rows.Close()
+	devices := make([]Device, 0)
+	for rows.Next() {
+		var device Device
+		if err = rows.Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform, &device.CreatedAt, &device.LastSeenAt, &device.RevokedAt); err != nil {
+			return nil, fmt.Errorf("scan device: %w", err)
+		}
+		devices = append(devices, device)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate devices: %w", err)
+	}
+	return devices, nil
+}
+
+func (r *Repository) RevokeDevice(ctx context.Context, userID, deviceID string) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, "UPDATE devices SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1 AND user_id=$2", deviceID, userID)
+	if err != nil {
+		return fmt.Errorf("revoke device: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if _, err = tx.Exec(ctx, "UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE device_id=$1", deviceID); err != nil {
+		return fmt.Errorf("revoke device sessions: %w", err)
+	}
+	return tx.Commit(ctx)
+}

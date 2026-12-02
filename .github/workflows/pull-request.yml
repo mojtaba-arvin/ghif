@@ -85,6 +85,10 @@ jobs:
           done
           docker logs ghif-minio
           exit 1
+      - name: Diagnose Go formatting
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then gofmt -d $files; fi
       - name: Verify formatting
         run: make fmt-check
       - name: Run unit, race and local integration tests

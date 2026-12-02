@@ -1,6 +1,6 @@
 # Ghif roadmap (2026-12)
 
-**Status:** the initial Go HTTP foundation is merged to main (PR #14, commit `8f7809b8d3eb6ffeade6c2f32a45917b6f91cb53`). PostgreSQL, migrations, object storage and product-domain capabilities are not yet implemented. This roadmap distinguishes merged evidence from planned work.
+**Status:** the Go HTTP foundation is merged (PR #14, commit `8f7809b8d3eb6ffeade6c2f32a45917b6f91cb53`) and local PostgreSQL/migrations/MinIO infrastructure is merged (PR #24, merge commit `fcc39b93edd1cb4ee6f1d58f44c46b705a8ae9b9`). Identity/device implementation is in progress on `feat/issue-17-identity-device`; recording and processing remain gated on stable identity and ingestion interfaces. This roadmap distinguishes merged evidence from planned work.
 
 ## Product goal
 
@@ -13,20 +13,20 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 - Confirm the project license before substantive public contributions. Current LICENSE is MIT; a previous plan considered Apache-2.0. No license change is made by this roadmap.
 - [x] Establish Go toolchain/version, module layout, formatting, static analysis, unit-test and CI policy. The initial Go module, HTTP entry point, configuration, JSON logging, health/readiness endpoints, graceful shutdown, tests and PR CI job were merged in #13 / PR #14. The API is a runnable foundation, not yet a database-backed product.
 - Define a modular-monolith architecture and ADRs; avoid premature microservices.
-- Add Docker Compose for local PostgreSQL and MinIO; no paid cloud dependency.
-- Define configuration, secret handling, structured logs, tracing, health/readiness and migrations.
+- [x] Add reproducible Docker Compose for local PostgreSQL and MinIO; no paid cloud dependency. Merged in #15 / PR #24.
+- [x] Define configuration, local-only secret examples, structured logs, health/readiness and versioned migrations. Merged in #15 / PR #24.
 - Define data classification, consent, retention, deletion, audit and tenant isolation.
 - Publish OpenAPI only after the Remote Vault contract boundary is agreed.
 
 **Exit:** a clean checkout starts the local stack and runs deterministic tests without paid services or secrets.
 
-## G1 — Identity and devices
+## G1 — Identity and devices (implementation in progress)
 
-- E.164 phone identity and OTP challenge/verify lifecycle.
-- OTP provider interface; Kavenegar is a candidate adapter, not a hard dependency.
-- Store only hashed/short-lived OTP challenges; rate-limit by account, phone, IP and device.
-- Access JWT, refresh-token rotation/revocation and session/device registry.
-- Device registration, ownership, revocation and audit.
+- [ ] Implement E.164 phone identity and OTP challenge/verify lifecycle (current branch adds the implementation and migrations 000003–000011).
+- [ ] Add provider-neutral OTP delivery, test-only fake and opt-in owner-configured Kavenegar adapter.
+- [ ] Store only keyed OTP verifiers; enforce expiry, attempt limits, resend cooldown and phone/IP/device rate limits.
+- [ ] Add EdDSA access-token validation, opaque refresh-token rotation/reuse detection and session/device registry.
+- [ ] Add device registration, ownership and revocation; audit-event persistence remains deferred.
 - Explicit account deletion and privacy/data-retention policy.
 
 **Exit:** authenticated users can register/revoke devices with tests for replay, brute force, expiry and authorization boundaries.
@@ -94,4 +94,4 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 - #2 — standalone Remote Vault Contract repository/specification.
 - #3 — license decision (MIT vs Apache-2.0).
 - #13 — initial Go HTTP foundation (merged).
-- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (next implementation increment).
+- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (merged in PR #24).\n- #17 — identity, OTP, sessions and device registry (implementation in progress).\n- #18 — recording ingestion (design prepared; implementation gated on #17).\n- #19 — durable processing and VoxPipe adapter (gated on #18).

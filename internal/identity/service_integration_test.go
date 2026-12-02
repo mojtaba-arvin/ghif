@@ -1,0 +1,269 @@
+package identity
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mojtaba-arvin/ghif/internal/database"
+)
+
+func newIntegrationIdentity(t *testing.T) (*Service, *FakeDelivery, context.Context) {
+	t.Helper()
+	databaseURL := os.Getenv("GHIF_TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("GHIF_TEST_DATABASE_URL is not configured")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	pool, err := database.Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err = database.MigrateUp(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := NewTokenManager(privateKey, "test-key", "ghif-test", "ghif-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := NewFakeDelivery()
+	service, err := NewService(NewRepository(pool), fake, tokens, []byte("otp-pepper-for-integration-tests-32-bytes"), []byte("refresh-pepper-for-integration-tests-32"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service, fake, ctx
+}
+
+func requestAndVerify(t *testing.T, service *Service, fake *FakeDelivery, ctx context.Context, phone, ip string, device *DeviceInput) IssuedTokens {
+	t.Helper()
+	challengeID, _, err := service.RequestOTP(ctx, phone, "", ip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, ok := fake.Last()
+	if !ok {
+		t.Fatal("fake provider did not capture otp")
+	}
+	tokens, err := service.VerifyOTP(ctx, challengeID, message.Code, ip, device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tokens
+}
+
+func TestOTPVerifyAndDeviceOwnership(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	firstTokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0123", "192.0.2.10", &DeviceInput{
+		ClientDeviceID: "android-device-1", DisplayName: "Phone", Platform: "android",
+	})
+	firstPrincipal, err := service.Authenticate(ctx, firstTokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	devices, err := service.ListDevices(ctx, firstPrincipal.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 || devices[0].ClientDeviceID != "android-device-1" {
+		t.Fatalf("unexpected owner devices: %+v", devices)
+	}
+
+	secondTokens := requestAndVerify(t, service, fake, ctx, "+44 20 7946 0018", "192.0.2.11", nil)
+	secondPrincipal, err := service.Authenticate(ctx, secondTokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = service.RevokeDevice(ctx, secondPrincipal.UserID, devices[0].ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-user device revoke = %v, want not found", err)
+	}
+	if err = service.RevokeDevice(ctx, firstPrincipal.UserID, devices[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Authenticate(ctx, firstTokens.AccessToken); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("revoked device session remained active: %v", err)
+	}
+	if _, err = service.Authenticate(ctx, secondTokens.AccessToken); err != nil {
+		t.Fatalf("revoking another user's device affected this session: %v", err)
+	}
+}
+
+func TestRefreshRotationDetectsReuseAndRevokesFamily(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	initial := requestAndVerify(t, service, fake, ctx, "+1 202 555 0144", "192.0.2.20", nil)
+	rotated, err := service.Refresh(ctx, initial.RefreshToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Authenticate(ctx, initial.AccessToken); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("old access token remained active after refresh: %v", err)
+	}
+	if _, err = service.Refresh(ctx, initial.RefreshToken); !errors.Is(err, ErrRefreshReuse) {
+		t.Fatalf("refresh reuse = %v, want reuse detection", err)
+	}
+	if _, err = service.Authenticate(ctx, rotated.AccessToken); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("refresh family was not revoked after reuse: %v", err)
+	}
+}
+
+func TestOTPResendCooldownAndRateLimit(t *testing.T) {
+	service, _, ctx := newIntegrationIdentity(t)
+	phone := "+1 202 555 0166"
+	if _, _, err := service.RequestOTP(ctx, phone, "", "192.0.2.30"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, _, err := service.RequestOTP(ctx, phone, "", "192.0.2.30"); !errors.Is(err, ErrCooldown) {
+			t.Fatalf("resend %d = %v, want cooldown", i, err)
+		}
+	}
+	if _, _, err := service.RequestOTP(ctx, phone, "", "192.0.2.30"); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("fourth request = %v, want rate limit", err)
+	}
+}
+
+func TestDeliveryFailureInvalidatesChallenge(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	fake.SetError(ErrDeliveryUnavailable)
+	phone := "+1 202 555 0188"
+	if _, _, err := service.RequestOTP(ctx, phone, "", "192.0.2.40"); !errors.Is(err, ErrDeliveryUnavailable) {
+		t.Fatalf("delivery failure = %v", err)
+	}
+	var deliveryFailedAt, consumedAt *time.Time
+	if err := service.repository.pool.QueryRow(ctx, `SELECT delivery_failed_at,consumed_at FROM otp_challenges
+		WHERE phone_e164=$1 ORDER BY created_at DESC LIMIT 1`, "+12025550188").Scan(&deliveryFailedAt, &consumedAt); err != nil {
+		t.Fatal(err)
+	}
+	if deliveryFailedAt == nil || consumedAt == nil {
+		t.Fatal("failed delivery challenge must be invalidated")
+	}
+}
+
+func TestOTPVerifierAndRateLimitKeysArePseudonymous(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	phone := "+1 202 555 0199"
+	ip := "192.0.2.99"
+	challengeID, _, err := service.RequestOTP(ctx, phone, "", ip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, ok := fake.Last()
+	if !ok {
+		t.Fatal("fake provider did not capture otp")
+	}
+	var verifier []byte
+	if err = service.repository.pool.QueryRow(ctx, "SELECT verifier_hash FROM otp_challenges WHERE id=$1", challengeID).Scan(&verifier); err != nil {
+		t.Fatal(err)
+	}
+	if len(verifier) != 32 || bytes.Equal(verifier, []byte(message.Code)) {
+		t.Fatal("otp verifier must be a keyed digest, not plaintext")
+	}
+	for _, key := range [][]byte{
+		keyedDigest(service.otpPepper, "phone:"+message.Destination),
+		keyedDigest(service.otpPepper, "ip:"+ip),
+	} {
+		var count int
+		if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM auth_rate_limits WHERE bucket_key=$1", key).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("pseudonymous rate-limit key has %d rows, want 1", count)
+		}
+	}
+}
+
+func TestHTTPAuthResponsesDoNotExposePhoneOrOTP(t *testing.T) {
+	service, fake, _ := newIntegrationIdentity(t)
+	handler := NewHTTPHandler(service)
+	phone := "+12025550177"
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges", strings.NewReader(`{"phone":"+12025550177"}`))
+	request.RemoteAddr = "192.0.2.77:12345"
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("challenge status = %d, body=%s", response.Code, response.Body.String())
+	}
+	if strings.Contains(response.Body.String(), phone) {
+		t.Fatal("phone number leaked in challenge response")
+	}
+	var challenge struct {
+		ID string `json:"challenge_id"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &challenge); err != nil {
+		t.Fatal(err)
+	}
+	message, ok := fake.Last()
+	if !ok {
+		t.Fatal("fake provider did not capture otp")
+	}
+	if strings.Contains(response.Body.String(), message.Code) {
+		t.Fatal("otp code leaked in challenge response")
+	}
+	verifyBody, _ := json.Marshal(otpVerifyRequest{ChallengeID: challenge.ID, Code: message.Code})
+	verifyRequest := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/verify", bytes.NewReader(verifyBody))
+	verifyRequest.RemoteAddr = request.RemoteAddr
+	verifyResponse := httptest.NewRecorder()
+	handler.ServeHTTP(verifyResponse, verifyRequest)
+	if verifyResponse.Code != http.StatusOK {
+		t.Fatalf("verify status = %d, body=%s", verifyResponse.Code, verifyResponse.Body.String())
+	}
+	if strings.Contains(verifyResponse.Body.String(), phone) || strings.Contains(verifyResponse.Body.String(), message.Code) {
+		t.Fatal("phone or otp leaked in token response")
+	}
+	var tokens IssuedTokens
+	if err := json.Unmarshal(verifyResponse.Body.Bytes(), &tokens); err != nil {
+		t.Fatal(err)
+	}
+	devicesRequest := httptest.NewRequest(http.MethodGet, "/v1/devices", nil)
+	devicesRequest.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+	devicesResponse := httptest.NewRecorder()
+	handler.ServeHTTP(devicesResponse, devicesRequest)
+	if devicesResponse.Code != http.StatusOK {
+		t.Fatalf("device list status = %d, body=%s", devicesResponse.Code, devicesResponse.Body.String())
+	}
+}
+
+func TestOTPAttemptLimitLocksChallenge(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	challengeID, _, err := service.RequestOTP(ctx, "+1 202 555 0197", "", "192.0.2.97")
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, ok := fake.Last()
+	if !ok {
+		t.Fatal("fake provider did not capture otp")
+	}
+	wrong := "000000"
+	if wrong == message.Code {
+		wrong = "111111"
+	}
+	for attempt := 0; attempt < otpMaxAttempts; attempt++ {
+		if _, err = service.VerifyOTP(ctx, challengeID, wrong, "192.0.2.97", nil); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("wrong code attempt %d = %v", attempt+1, err)
+		}
+	}
+	if _, err = service.VerifyOTP(ctx, challengeID, message.Code, "192.0.2.97", nil); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("correct code after lockout = %v, want unauthorized", err)
+	}
+	var attempts int16
+	if err = service.repository.pool.QueryRow(ctx, "SELECT attempts FROM otp_challenges WHERE id=$1", challengeID).Scan(&attempts); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != otpMaxAttempts {
+		t.Fatalf("stored attempts = %d, want %d", attempts, otpMaxAttempts)
+	}
+}

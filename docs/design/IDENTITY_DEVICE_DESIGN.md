@@ -1,12 +1,12 @@
 # Identity and device domain design (Issue #17)
 
-**Status:** design prepared against the PostgreSQL conventions proposed by PR #20; not an approved migration/API implementation. Do not merge identity migrations until #15 is merged and its exact schema/migration runner is re-audited.
+**Status:** implementation is in progress on `feat/issue-17-identity-device`, based on merged #15 main. This document records the current implementation decisions; final acceptance still depends on exact-head CI and review.
 
 ## Persistence conventions inherited from #15
 
 - PostgreSQL is the source of truth; use the existing bounded `pgxpool.Pool`.
-- Migrations are embedded SQL files named `NNNNNN_description.up.sql` and matching `.down.sql`, applied transactionally and recorded in `schema_migrations`.
-- The current infrastructure branch adds migrations 000001 and 000002. Identity's first migration must be selected only after #15 lands; do not assume its final migration numbers or edit its files.
+- Migrations are embedded SQL files named `NNNNNN_description.up.sql` and matching `.down.sql`, applied one version per transaction and recorded in `schema_migrations`; the runner serializes concurrent migration processes with a PostgreSQL advisory transaction lock.
+- Merged #15 owns migrations 000001 (`storage_objects`) and 000002 (storage-object creation index). Identity starts at 000003 and adds users, OTP challenges, rate-limit buckets, devices, sessions and supporting indexes through 000011. No #15 migration files are modified.
 - Keep repositories and domain services inside the Go modular monolith. HTTP handlers must not contain SQL or OTP/token cryptography.
 - No identity behavior, OTP provider, account state or product-specific rule belongs in VoxPipe or the mobile applications.
 
@@ -56,7 +56,7 @@ Do not expose database models directly. Use stable error codes and avoid returni
 ## Provider boundary
 
 - Define an `OTPDelivery` interface that accepts a destination and message payload, with no provider credentials in domain code.
-- A deterministic fake provider captures test deliveries in memory and is the only provider used by ordinary CI.
+- A deterministic fake provider captures test deliveries in memory and exists only in `_test.go`; it is the only provider used by ordinary CI.
 - A real Kavenegar adapter is optional and must remain disabled unless the owner supplies credentials through deployment secret configuration. Never run real SMS delivery in CI.
 - Delivery failures must not mark a challenge as delivered or verified; define retry semantics without revealing codes in logs.
 
@@ -104,3 +104,24 @@ All security tests must use fake delivery and test-only keys. Assert log output 
 ## Explicit non-goals
 
 No recording upload, audio object lifecycle, processing jobs, VoxPipe adapter, mobile implementation, published Remote Vault contract, account billing, or license change is part of #17.
+
+
+## Current implementation decisions (Issue #17)
+
+- Phone numbers are normalized to E.164 using `github.com/nyaruka/phonenumbers/v2 v2.0.10`; national input requires a region, international input is parsed independently, invalid numbers and extensions are rejected. This version keeps the repository on Go 1.24; v2.0.11 raises the library's Go directive to 1.25.
+- OTP: six digits from `crypto/rand`, five-minute expiry, sixty-second resend cooldown and five attempts. A challenge verifier is HMAC-SHA-256 over challenge ID and code using an owner-managed pepper. PostgreSQL stores only the 32-byte verifier, not the code.
+- Challenge issuance limits: three requests per phone/minute and ten per source IP/minute. Verification limits: ten attempts per challenge/minute, thirty per IP/minute and twenty per device/minute where supplied. Rate-limit keys are HMAC digests, not raw phone/IP/device identifiers; stale buckets are pruned after 24 hours when new buckets are created.
+- Delivery is provider-neutral. The fake provider is test-only. The Kavenegar adapter uses an eight-second HTTP timeout, does not follow redirects, bounds response reads and returns generic errors. It is activated only when `GHIF_AUTH_ENABLED=true` and the owner supplies the API key and template. No credentials or real SMS calls are used by CI.
+- Auth is disabled by default. Enabling it requires PostgreSQL, separate base64 OTP and refresh peppers, an Ed25519 seed/private key, key ID, issuer, audience and owner-provided Kavenegar configuration. There are no secret defaults.
+- Access tokens are EdDSA JWTs with `kid`, issuer, audience, subject, session ID, JTI, issued-at, not-before and a 15-minute expiry. The parser allows only EdDSA and validates signature, key ID, issuer, audience and expiry. The current implementation configures one active signing key; multi-key verification/rotation is deferred and must be designed before rotating production keys.
+- Refresh tokens contain 256 bits of random material, are returned once, and are persisted only as HMAC digests. Session lifetime is 30 days. Rotation consumes the old token and inserts its replacement transactionally. Reuse revokes the entire token family.
+- Device IDs are scoped to a user with a unique (user_id, client_device_id) constraint. Device revocation and session revocation commit together; all device queries are scoped by the authenticated subject.
+- Identity endpoints are mounted only when auth is enabled: `POST /v1/auth/otp/challenges`, `POST /v1/auth/otp/verify`, `POST /v1/auth/refresh`, `POST /v1/auth/logout`, `POST /v1/devices`, `GET /v1/devices`, and `DELETE /v1/devices/{deviceID}`. Bodies are capped at 16 KiB, unknown JSON fields are rejected, and token responses use `Cache-Control: no-store`.
+- Kavenegar delivery and identity routes are not enabled in CI. Tests use an in-memory fake provider and ephemeral test keys. No OTP, refresh token, signing key, provider key, full phone or raw IP is logged.
+
+## Current implementation gaps
+
+- No multi-key JWT verification/rotation keyring yet; use one stable owner-managed Ed25519 key until a rotation protocol is added.
+- Account deletion, user export, consent/audit events, and broader retention workflows are not part of this increment.
+- Kavenegar is the only concrete delivery adapter; other providers can implement `OTPDelivery` without changing the domain service.
+- Device metadata is intentionally minimal; there is no device fingerprinting or cross-user lookup.

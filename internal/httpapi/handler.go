@@ -44,7 +44,7 @@ func (r *Readiness) IsReady(ctx context.Context) bool {
 	return true
 }
 
-func NewHandler(readiness *Readiness) http.Handler {
+func NewHandler(readiness *Readiness, applicationHandlers ...http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeStatus(w, http.StatusOK, "ok")
@@ -56,6 +56,9 @@ func NewHandler(readiness *Readiness) http.Handler {
 		}
 		writeStatus(w, http.StatusOK, "ready")
 	})
+	if len(applicationHandlers) > 0 && applicationHandlers[0] != nil {
+		mux.Handle("/v1/", applicationHandlers[0])
+	}
 	return mux
 }
 func writeStatus(w http.ResponseWriter, status int, value string) {
