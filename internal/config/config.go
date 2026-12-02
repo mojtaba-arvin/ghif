@@ -313,9 +313,6 @@ func validUUID(value string) bool {
 
 func validIngestionScopes(value string) bool {
 	scopes := strings.Fields(value)
-	if len(scopes) != 2 {
-		return false
-	}
 	if len(scopes) != 3 {
 		return false
 	}
