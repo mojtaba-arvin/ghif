@@ -75,7 +75,7 @@ func(w *Worker)dispatch(ctx context.Context,job Job)error{
 		}
 	}
 
-	media,err:=w.source.OpenVerified(ctx,job.RecordingID)
+	media,err:=w.source.OpenVerified(ctx,job.RecordingID,job.UserID,job.DeviceID)
 	if err!=nil{return w.fail(ctx,job,err)}
 	if media.Body==nil||media.Size<1||!validDigest(media.SHA256)||media.ContentType!="audio/wav"{
 		if media.Body!=nil{_ = media.Body.Close()}
