@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"log/slog"
 	"testing"
 	"time"
@@ -60,5 +61,50 @@ func TestLoadStorageConfiguration(t *testing.T) {
 	}
 	if !cfg.StorageConfigured() || !cfg.S3UseSSL {
 		t.Fatalf("storage config not loaded: %+v", cfg)
+	}
+}
+
+
+func TestAuthIsDisabledByDefault(t *testing.T) {
+	cfg, err := Load(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AuthEnabled || cfg.OTPProvider != "disabled" {
+		t.Fatalf("auth must be disabled by default: %+v", cfg)
+	}
+}
+
+func TestAuthRequiresOwnerConfiguration(t *testing.T) {
+	values := map[string]string{"GHIF_AUTH_ENABLED": "true"}
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("auth must require PostgreSQL")
+	}
+	values["GHIF_DATABASE_URL"] = "postgres://test:test@localhost:5432/ghif?sslmode=disable"
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("auth must require owner-supplied secrets and provider configuration")
+	}
+}
+
+func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
+	values := map[string]string{
+		"GHIF_AUTH_ENABLED": "true",
+		"GHIF_DATABASE_URL": "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_REFRESH_PEPPER": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 64)),
+		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID": "key-test",
+		"GHIF_AUTH_ISSUER": "ghif-test",
+		"GHIF_AUTH_AUDIENCE": "ghif-api-test",
+		"GHIF_OTP_PROVIDER": "kavenegar",
+		"GHIF_KAVENEGAR_API_KEY": "test-owner-key",
+		"GHIF_KAVENEGAR_TEMPLATE": "test-owner-template",
+	}
+	cfg, err := Load(func(key string) string { return values[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AuthEnabled || len(cfg.OTPPepper) != 32 || len(cfg.RefreshTokenPepper) != 32 || len(cfg.AccessTokenPrivateKey) != 64 {
+		t.Fatalf("identity configuration was not loaded: %+v", cfg)
 	}
 }
