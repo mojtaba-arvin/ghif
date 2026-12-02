@@ -64,7 +64,6 @@ func TestLoadStorageConfiguration(t *testing.T) {
 	}
 }
 
-
 func TestAuthIsDisabledByDefault(t *testing.T) {
 	cfg, err := Load(func(string) string { return "" })
 	if err != nil {
@@ -88,17 +87,17 @@ func TestAuthRequiresOwnerConfiguration(t *testing.T) {
 
 func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	values := map[string]string{
-		"GHIF_AUTH_ENABLED": "true",
-		"GHIF_DATABASE_URL": "postgres://test:test@localhost:5432/ghif?sslmode=disable",
-		"GHIF_AUTH_OTP_PEPPER": base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_REFRESH_PEPPER": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ENABLED":                  "true",
+		"GHIF_DATABASE_URL":                  "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_REFRESH_PEPPER":           base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID": "key-test",
-		"GHIF_AUTH_ISSUER": "ghif-test",
-		"GHIF_AUTH_AUDIENCE": "ghif-api-test",
-		"GHIF_OTP_PROVIDER": "kavenegar",
-		"GHIF_KAVENEGAR_API_KEY": "test-owner-key",
-		"GHIF_KAVENEGAR_TEMPLATE": "test-owner-template",
+		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":      "key-test",
+		"GHIF_AUTH_ISSUER":                   "ghif-test",
+		"GHIF_AUTH_AUDIENCE":                 "ghif-api-test",
+		"GHIF_OTP_PROVIDER":                  "kavenegar",
+		"GHIF_KAVENEGAR_API_KEY":             "test-owner-key",
+		"GHIF_KAVENEGAR_TEMPLATE":            "test-owner-template",
 	}
 	cfg, err := Load(func(key string) string { return values[key] })
 	if err != nil {
