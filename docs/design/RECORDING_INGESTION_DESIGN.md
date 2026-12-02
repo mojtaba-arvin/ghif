@@ -134,3 +134,42 @@ Run deterministic fake-storage failure-injection tests for all DB/storage failur
 ## Explicit non-goals
 
 No transcript generation, processing jobs, VoxPipe adapter, model execution, Android/iOS code, dashboard, Remote Vault publication, microservices, Kubernetes or license change.
+
+
+## Exact #15 storage-interface audit (merged main)
+
+Audited against main merge commit `fcc39b93edd1cb4ee6f1d58f44c46b705a8ae9b9`; this section replaces any assumption that #18 may rely on a multipart/list API.
+
+The provider-neutral `objectstore.Store` contract currently exposes exactly:
+
+- `Put(ctx, key, reader, size, contentType, metadata) -> ObjectInfo`
+- `Get(ctx, key) -> io.ReadCloser`
+- `Head(ctx, key) -> ObjectInfo`
+- `Delete(ctx, key) -> error`
+
+`ObjectInfo` contains key, size, content type, ETag and user metadata. `Put` requires a known non-negative size and non-empty content type. The interface does **not** expose List, multipart create/upload/complete/abort, conditional writes, server-side compose, versioning or checksum verification. #18 must not pretend those capabilities exist or import MinIO types into the domain.
+
+The MinIO adapter:
+- Validates object keys before Put/Get/Head/Delete and rejects absolute, non-clean and traversal-like keys.
+- Uses known-size `PutObject`, returns size/ETag/metadata, uses `StatObject` for Head, and verifies object existence with Stat before returning a Get stream.
+- Deletes with `RemoveObject`; #18 must test missing-object deletion behavior and make cleanup idempotent.
+- Creates the configured bucket if absent and exposes a bucket Check for readiness.
+
+The PostgreSQL metadata repository currently exposes:
+- `RecordObject`: upsert object key, size, content type, SHA-256 hex, ETag.
+- `GetObjectRecord`: read those fields and created_at by object key.
+- `DeleteObjectRecord`: delete metadata by object key.
+
+These database operations are not atomic with object-store operations. #18 therefore must persist an intent/staging row and server-generated object key before each object write, then record observed size/hash/ETag and transition state only after Head verification. Cleanup/recovery must be driven from PostgreSQL's known staging/final object keys; the current Store has no List operation with which to discover arbitrary orphan objects. Use unique, never-reused object keys so the current metadata upsert cannot overwrite another recording's object metadata.
+
+## #18 implementation constraints derived from the audit
+
+1. Use a staging-object-per-part strategy for bounded resumability. Each part has a known size and checksum before calling Store.Put; PostgreSQL stores the opaque key and accepted receipt.
+2. Finalization streams accepted parts in order through a bounded pipe into Store.Put. The expected total size is known from the upload session, so it satisfies the existing Put contract. Compute SHA-256 on the exact stream; then call Store.Head and compare observed size plus persisted checksum metadata before committing `uploaded`.
+3. Persist the final object key and a `finalizing` lease/operation ID before the final Put. If the process crashes after Put but before the final DB commit, a retry can Head the same key and either verify/commit or delete it after the recovery grace period.
+4. Since Store lacks List and multipart abort, cleanup workers must enumerate PostgreSQL staging-part/final-object rows, not bucket contents. A future List capability requires a separate interface review and conformance tests.
+5. The existing `storage_objects` table is a generic object metadata ledger, not the recording state machine. #18 needs its own recording/upload-session/part receipt schema after #17 merges; do not overload `storage_objects` with upload lifecycle state.
+6. Keep the finalization transaction short: no long streaming I/O while holding a PostgreSQL row lock. Claim with a bounded lease, stream outside the transaction, then conditionally commit by lease/operation ID. Recovery handles stale leases.
+7. Test the exact four-method Store contract against MinIO and a deterministic failure-injection fake: Put size mismatch, Get missing object, Head metadata mismatch, Delete retry/missing object, timeout, and process interruption at every DB/object boundary.
+
+No #18 migrations, handlers, storage calls or code have been added by this documentation update. The implementation remains gated on #17 merging and a fresh audit of its exact auth/session/device APIs.
