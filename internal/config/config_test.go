@@ -166,7 +166,7 @@ func TestProcessingLoadsLeastPrivilegeTenantScopedOIDCConfiguration(t *testing.T
 		t.Fatalf("processing runtime settings were not loaded: %+v", cfg)
 	}
 	if cfg.VoxPipeTenantID != "8d20a4e1-4d6b-4c4a-9c2a-8b2f3e6d5a10" ||
-		cfg.VoxPipeScope != "ingestion:read ingestion:write" || cfg.VoxPipeClientID != "ghif-worker-test" {
+		cfg.VoxPipeScope != "ingestion:read ingestion:write transcript:result:read" || cfg.VoxPipeClientID != "ghif-worker-test" {
 		t.Fatalf("tenant-scoped VoxPipe settings were not loaded: %+v", cfg)
 	}
 }
@@ -174,7 +174,7 @@ func TestProcessingLoadsLeastPrivilegeTenantScopedOIDCConfiguration(t *testing.T
 func TestProcessingRejectsUnsafeTenantScopeAndLease(t *testing.T) {
 	for name, mutate := range map[string]func(map[string]string){
 		"extra transcript permission": func(values map[string]string) {
-			values["GHIF_VOXPIPE_OIDC_SCOPE"] = "ingestion:read ingestion:write transcript:read"
+			values["GHIF_VOXPIPE_OIDC_SCOPE"] = "ingestion:read ingestion:write transcript:result:read transcript:read"
 		},
 		"lease shorter than provider timeout": func(values map[string]string) {
 			values["GHIF_PROCESSING_LEASE_DURATION"] = "5m"
@@ -210,6 +210,6 @@ func validProcessingEnvironment() map[string]string {
 		"GHIF_VOXPIPE_OIDC_ISSUER":        "https://identity.example.invalid/",
 		"GHIF_VOXPIPE_OIDC_AUDIENCE":      "voxpipe-api",
 		"GHIF_VOXPIPE_OIDC_TENANT_ID":     "8d20a4e1-4d6b-4c4a-9c2a-8b2f3e6d5a10",
-		"GHIF_VOXPIPE_OIDC_SCOPE":         "ingestion:read ingestion:write",
+		"GHIF_VOXPIPE_OIDC_SCOPE":         "ingestion:read ingestion:write transcript:result:read",
 	}
 }
