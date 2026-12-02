@@ -1,0 +1,45 @@
+services:
+  postgres:
+    image: postgres:17.2
+    environment:
+      POSTGRES_DB: ghif
+      POSTGRES_USER: ghif
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ghif-local-only}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ghif -d ghif"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [ghif-local]
+    ports:
+      - "127.0.0.1:5432:5432"
+    restart: unless-stopped
+
+  minio:
+    image: ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-ghif-local}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-ghif-local-only-change-me}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/live || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - minio-data:/data
+    networks: [ghif-local]
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  minio-data:
+
+networks:
+  ghif-local:
+    driver: bridge

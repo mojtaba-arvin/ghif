@@ -43,6 +43,20 @@ jobs:
   go-test:
     name: Go tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.2
+        env:
+          POSTGRES_DB: ghif
+          POSTGRES_USER: ghif
+          POSTGRES_PASSWORD: ghif-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ghif -d ghif"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     steps:
       - name: Check out exact PR head
         uses: actions/checkout@v4
@@ -54,9 +68,32 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Verify Go module graph
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+      - name: Start disposable MinIO
+        run: |
+          docker run -d --name ghif-minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=ghif-test \
+            -e MINIO_ROOT_PASSWORD=ghif-test-secret \
+            ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9 \
+            server /data --console-address ":9001"
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://localhost:9000/minio/health/live >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          docker logs ghif-minio
+          exit 1
       - name: Verify formatting
         run: make fmt-check
-      - name: Run unit and race tests
+      - name: Run unit, race and local integration tests
+        env:
+          GHIF_TEST_DATABASE_URL: postgres://ghif:ghif-test-only@localhost:5432/ghif?sslmode=disable
+          GHIF_TEST_S3_ENDPOINT: localhost:9000
+          GHIF_TEST_S3_ACCESS_KEY: ghif-test
+          GHIF_TEST_S3_SECRET_KEY: ghif-test-secret
+          GHIF_TEST_S3_BUCKET: ghif-test-audio
         run: go test -race ./...
       - name: Run static analysis
         run: go vet ./...

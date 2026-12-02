@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,7 +11,6 @@ import (
 func TestHealthAndReadinessEndpoints(t *testing.T) {
 	readiness := NewReadiness()
 	handler := NewHandler(readiness)
-
 	tests := []struct {
 		name       string
 		path       string
@@ -30,11 +31,19 @@ func TestHealthAndReadinessEndpoints(t *testing.T) {
 			}
 		})
 	}
-
 	readiness.SetReady(true)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if response.Code != http.StatusOK {
 		t.Fatalf("ready status = %d, want %d", response.Code, http.StatusOK)
+	}
+}
+
+func TestReadinessChecksConfiguredDependencies(t *testing.T) {
+	readiness := NewReadiness()
+	readiness.SetReady(true)
+	readiness.AddCheck(func(context.Context) error { return errors.New("dependency unavailable") })
+	if readiness.IsReady(context.Background()) {
+		t.Fatal("readiness must fail when a configured dependency fails")
 	}
 }
