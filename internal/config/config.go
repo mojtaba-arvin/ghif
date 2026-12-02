@@ -40,7 +40,7 @@ func Load(getenv func(string) string) (Config, error) {
 		LogLevel:        slog.LevelInfo,
 		S3Bucket:        "ghif-audio",
 		S3Region:        "us-east-1",
-		OTPProvider:      "disabled",
+		OTPProvider:     "disabled",
 	}
 	if raw := getenv("GHIF_HTTP_ADDR"); raw != "" {
 		cfg.HTTPAddr = strings.TrimSpace(raw)
