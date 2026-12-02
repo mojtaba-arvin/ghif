@@ -1,73 +1,99 @@
 # Ghif
 
-**Status:** initial Go HTTP foundation implemented; database-backed product capabilities are not yet implemented.
+**Status (2026-12-02):** PostgreSQL/migrations/MinIO (#15) and identity/device foundations (#17) are merged. Recording ingestion is under CI in [PR #32](https://github.com/mojtaba-arvin/ghif/pull/32); do not treat it as available from `main` until that PR merges. Processing orchestration (#19) is design-only and remains gated on #18.
 
-Ghif is the product backend/control plane for identity, devices, recording lifecycle, remote ingestion/storage, processing orchestration and dashboard APIs.
+Ghif is a self-hostable Go modular-monolith backend/control plane. It owns identity, devices, recording metadata and lifecycle, object ingestion, retention/deletion and (planned) durable processing orchestration. It is independent of Android/iOS implementation details. VoxPipe remains an independently deployable processing engine.
 
-## Product boundary
+## Product boundaries
 
-- Android and iOS remain independent open-source apps/SDKs with local-first behavior.
-- Mobile clients integrate through a provider-neutral, independently versioned **Remote Vault Contract**; they must not depend on Ghif internal routes, Go packages or database models.
-- Ghif implements the server side of that contract.
-- VoxPipe remains an independent audio-intelligence engine called through a provider-neutral adapter; it has no Ghif dependency.
+- Mobile apps/SDKs remain local-first and independently useful. They do not import Ghif Go packages, database models or internal routes.
+- Remote Vault #2 remains provisional; this repository does not publish a stable v1 client contract or require mobile integration.
+- Ghif owns product identity, device authorization, recording lifecycle and processing-job semantics.
+- VoxPipe owns speech processing behind its versioned public Consumer API. No VoxPipe internals or Ghif business logic belong in VoxPipe.
+- MIT is the current license. Do not change it without explicit owner approval.
 
-## Current implementation
+## Implemented foundations
 
-The first Go foundation increment provides:
-- A standard-library Go HTTP API entry point.
-- Environment-backed configuration and JSON structured logging.
-- `GET /healthz` liveness and `GET /readyz` readiness endpoints.
-- Bounded HTTP header/idle timeouts and graceful SIGINT/SIGTERM shutdown.
-- Unit and HTTP lifecycle tests, plus Go formatting, race-test and vet checks in pull-request CI.
+Merged into `main`:
+- Go 1.24 modular-monolith HTTP service, health/readiness endpoints and graceful shutdown.
+- PostgreSQL connection pool and ordered, transactional SQL migrations.
+- MinIO/S3-compatible object-store adapter behind `Put/Get/Head/Delete`.
+- Identity/OTP challenge, access/refresh sessions, device registration/revocation and active-session checks.
 
-It does **not** yet include PostgreSQL, migrations, MinIO, identity/OTP, devices, recordings, ingestion, processing jobs or Remote Vault v1 compatibility.
+In PR #32 (not yet merged):
+- Device-bound authenticated recording sessions and bounded resumable parts.
+- Recording migrations 000012–000021, integrity verification, idempotency, lifecycle audit and retryable object cleanup.
+- Upload completion is distinct from processing completion.
 
-## Run locally
+## Self-hosted quickstart
 
-Requires Go 1.24 or newer.
+Requires Go 1.24+, Docker Compose and a local Docker-compatible runtime.
 
 ```sh
-go run ./cmd/ghif
+git clone https://github.com/mojtaba-arvin/ghif.git
+cd ghif
+cp .env.example .env
+docker compose up -d
+set -a
+. ./.env
+set +a
+make migrate-up
+make run
 ```
 
-The service listens on `:8080` by default. Verify it:
+The API listens on `:8080` by default:
 
 ```sh
 curl -i http://localhost:8080/healthz
 curl -i http://localhost:8080/readyz
 ```
 
-Configuration:
-- `GHIF_HTTP_ADDR` (default `:8080`)
-- `GHIF_SHUTDOWN_TIMEOUT` (default `10s`)
-- `GHIF_LOG_LEVEL` (`debug`, `info`, `warn`, `error`; default `info`)
+PostgreSQL stores metadata; MinIO stores object bytes. Named Compose volumes persist across `docker compose down`. **`docker compose down -v` permanently deletes local database and object-store data.**
 
-Development checks:
+See [Local development and configuration](docs/LOCAL_DEVELOPMENT.md) for dependency setup, environment variables, migrations, tests and troubleshooting.
 
-```sh
-make check
-```
+## Authentication and recording availability
 
-## Proposed MVP stack
+Authentication is deliberately disabled in `.env.example` (`GHIF_AUTH_ENABLED=false`). In this mode, the HTTP service, database migrations, object storage and health endpoints run, but identity/device and recording routes are not mounted.
 
-- Go modular monolith (not premature microservices).
-- PostgreSQL for identity, devices, recording metadata, jobs, audit and retention.
-- MinIO/S3-compatible object storage behind an adapter.
-- Docker Compose for local development.
-- OTP provider interface (Kavenegar is a candidate, not a fixed dependency), short-lived access JWT and rotating/revocable refresh sessions.
-- Durable ingestion and processing jobs, with SHA-256 integrity, idempotency, resumable upload and deletion propagation.
+Enabling identity currently requires:
+- PostgreSQL.
+- Independent base64 OTP pepper, refresh-token pepper and Ed25519 private-key seed.
+- Access-token key ID, issuer and audience.
+- `GHIF_OTP_PROVIDER=kavenegar`, an owner-provided Kavenegar API key and verification template.
+
+There is no runtime local/development OTP provider. The deterministic fake provider is test-only. Do not enable auth with guessed credentials or expect a local OTP to be printed. No paid SMS credentials are included in this repository.
+
+Recording routes are mounted only when auth, PostgreSQL and S3-compatible storage are all configured. A successful upload means the final object was durably stored, integrity-verified and committed with PostgreSQL metadata. It does **not** mean speech processing succeeded.
+
+## Current recording limits and contract notes
+
+Defaults: 512 MiB per recording, 8 MiB per part, 64 parts, at most 3 open sessions per device, at most 2 concurrent part writes per session, 24-hour session lifetime, 90-day retention and a 4-hour declared-duration cap. All limits are server-configured.
+
+`duration_ms` is a client-declared hint capped by configuration. Ghif does not independently parse media to verify duration. Audio/container declarations are allowlisted and the initial header bytes are checked; part and full-recording SHA-256 values are verified against durable object metadata.
+
+## Known unimplemented capabilities
+
+- Durable processing jobs, outbox, worker leases/retries and VoxPipe HTTP adapter (#19).
+- Runtime local fake OTP provider; current auth enablement requires owner-configured Kavenegar.
+- Playback/download or media streaming API.
+- Audio duration parsing/independent media validation.
+- Account deletion and user-configurable retention overrides.
+- Stable Remote Vault v1 contract, mobile integration requirement or public compatibility promise.
+- Object-store List/multipart support; cleanup inventory is PostgreSQL-backed.
+- Dashboard, Kubernetes, microservices, mandatory cloud services or paid model execution.
 
 ## Roadmap and architecture
 
 - [Delivery roadmap](docs/ROADMAP.md)
-- [Proposed architecture](docs/ARCHITECTURE.md)
-- [Provisional Remote Vault Contract draft](docs/contracts/REMOTE_VAULT_V1_DRAFT.md)
-- [Issue #1 — project foundation](https://github.com/mojtaba-arvin/ghif/issues/1)
-- [Issue #2 — independent contract repository](https://github.com/mojtaba-arvin/ghif/issues/2)
-- [Issue #3 — license decision](https://github.com/mojtaba-arvin/ghif/issues/3)
-- [Issue #13 — Go HTTP foundation](https://github.com/mojtaba-arvin/ghif/issues/13)
+- [Local development](docs/LOCAL_DEVELOPMENT.md)
+- [Recording ingestion design](docs/design/RECORDING_INGESTION_DESIGN.md)
+- [Processing adapter design](docs/design/PROCESSING_ADAPTER_DESIGN.md)
+- [Provisional Remote Vault draft](docs/contracts/REMOTE_VAULT_V1_DRAFT.md)
+- [Issue #18 — recording ingestion](https://github.com/mojtaba-arvin/ghif/issues/18)
+- [Issue #19 — durable processing and VoxPipe adapter](https://github.com/mojtaba-arvin/ghif/issues/19)
 
-## Contributing and repository policy
+## Contributing
 
 - [Contributor guide](CONTRIBUTING.md)
 - [Branch naming policy](docs/governance/branch-naming.md)
@@ -75,8 +101,4 @@ make check
 
 ## License
 
-The repository currently contains an MIT LICENSE. A prior planning direction considered Apache-2.0; this is intentionally unresolved and tracked in Issue #3. Do not assume a license change has been approved.
-
-## Non-goals for MVP
-
-Kubernetes, microservices, mandatory cloud services, paid model/API execution, Speech-to-Action and full enterprise multi-tenancy. Keep tenant authorization and data isolation boundaries in the design from the beginning.
+MIT. No license change is authorized or implied.
