@@ -1,0 +1,17 @@
+{
+  "upload_id": "upload_opaque_01",
+  "recording_id": "recording_opaque_01",
+  "state": "open",
+  "part_size_bytes": 524288,
+  "part_count": 2,
+  "expires_at": "2026-12-04T00:00:00Z",
+  "received_parts": [
+    {
+      "part_number": 1,
+      "size_bytes": 524288,
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "received_at": "2026-12-03T00:01:00Z"
+    }
+  ],
+  "error_code": null
+}
