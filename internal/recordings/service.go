@@ -120,7 +120,7 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 	if err != nil {
 		return Recording{}, err
 	}
-	if work.AlreadyCompleted {
+	if work.AlreadyCompleted || work.InProgress {
 		return work.Recording, nil
 	}
 	head, headErr := s.store.Head(ctx, work.FinalObjectKey)
