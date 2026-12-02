@@ -296,3 +296,46 @@ func TestProcessingRepositoryFencesStaleLeaseAndBoundsRetries(t *testing.T) {
 		t.Fatalf("retry budget did not terminate job: %s", state)
 	}
 }
+
+
+func TestListRecordingStatusesIsOwnerAndDeviceScoped(t *testing.T) {
+	ctx, pool := processingTestDB(t)
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recording := insertProcessingRecording(t, ctx, pool, "accepted")
+	other := insertProcessingRecording(t, ctx, pool, "accepted")
+
+	statuses, err := repository.ListRecordingStatuses(ctx, recording.ID, recording.UserID, recording.DeviceID)
+	if err != nil || len(statuses) != 0 {
+		t.Fatalf("new recording status=%+v err=%v, want empty status", statuses, err)
+	}
+	if _, err = repository.ListRecordingStatuses(ctx, recording.ID, other.UserID, other.DeviceID); !errors.Is(err, ErrRecordingNotFound) {
+		t.Fatalf("cross-user status lookup=%v, want hidden not-found", err)
+	}
+
+	job, err := recording.enqueue(repository, ctx, "speech-v1", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statuses, err = repository.ListRecordingStatuses(ctx, recording.ID, recording.UserID, recording.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(statuses) != 1 || statuses[0].WorkflowVersion != "speech-v1" ||
+		statuses[0].Provider != "voxpipe" || statuses[0].State != "queued" ||
+		statuses[0].Attempts != 0 || statuses[0].MaxAttempts != 4 ||
+		statuses[0].LastErrorCode != "" || statuses[0].CreatedAt.IsZero() {
+		t.Fatalf("unexpected owner-safe status projection: %+v", statuses)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE processing_jobs SET last_error_code='provider_timeout' WHERE id=$1", job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE devices SET revoked_at=now() WHERE id=$1", recording.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repository.ListRecordingStatuses(ctx, recording.ID, recording.UserID, recording.DeviceID); !errors.Is(err, ErrRecordingNotFound) {
+		t.Fatalf("revoked-device status lookup=%v, want hidden not-found", err)
+	}
+}
