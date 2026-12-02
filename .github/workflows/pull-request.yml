@@ -99,6 +99,15 @@ jobs:
           GHIF_TEST_S3_SECRET_KEY: ghif-test-secret
           GHIF_TEST_S3_BUCKET: ghif-test-audio
         run: go test -race ./...
+      - name: Run disposable PostgreSQL and object-store restore drill
+        env:
+          GHIF_TEST_DATABASE_URL: postgres://ghif:ghif-test-only@localhost:5432/ghif?sslmode=disable
+          GHIF_TEST_S3_ENDPOINT: localhost:9000
+          GHIF_TEST_S3_ACCESS_KEY: ghif-test
+          GHIF_TEST_S3_SECRET_KEY: ghif-test-secret
+          GHIF_TEST_S3_BUCKET: ghif-test-audio
+          GHIF_BACKUP_DOCKER_NETWORK: host
+        run: go run ./cmd/ghif-backup-restore-drill
       - name: Run static analysis
         run: go vet ./...
 
