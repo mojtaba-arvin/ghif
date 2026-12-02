@@ -1,6 +1,6 @@
 # Ghif roadmap (2026-12)
 
-**Live status (2026-12-03):** #18 recording ingestion, #35 media validation, #34 authorized media delivery, #47 backup/restore runbook, #49 disposable paired PostgreSQL/object-store restore drill and the owner-scoped processing status API (PR #70) are merged to main. PR #44 delivered the durable processing/outbox scaffold; PR #62 added storage-backed verified media and atomic enqueue during recording finalization. PR #66 carries tenant-scoped VoxPipe service auth, the managed worker and an opt-in development Compose profile; exact-head CI is pending. Processing is not yet end-to-end: complete result retrieval depends on #67 / VoxPipe #303. Account deletion depends on provider erasure guarantees #68 / VoxPipe #304. Production container images and full Compose deployment are tracked in #71. MIT remains unchanged. Remote Vault #2 remains provisional and is not required for local self-hosting.
+**Live status (2026-12-03):** #18 recording ingestion, #35 media validation, #34 authorized media delivery, #47 backup/restore runbook, #49 disposable paired PostgreSQL/object-store restore drill, owner-scoped processing status API (#70), managed worker/OIDC runtime (PR #73) and non-root API/worker images with default local Compose stack (PR #75) are merged to main. PR #44 delivered the durable processing/outbox scaffold; PR #62 added storage-backed verified media and atomic enqueue during recording finalization. Complete transcript result retrieval remains open: VoxPipe PR #305 adds the tenant-scoped result API and Ghif #45 integration is next. Ghif PR #78 implements local account revocation/cleanup; provider-side erasure remains dependent on #68 / VoxPipe #304. Remote Vault #2 has a draft package under review only; standalone repository name/license remain owner decisions. MIT remains unchanged.
 
 ## Product goal
 
@@ -26,7 +26,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - [x] Keyed OTP verifiers, expiry, attempt limits, resend cooldown and rate limits.
 - [x] EdDSA access-token validation, opaque refresh-token rotation/reuse detection and session/device registry.
 - [x] Device registration, ownership and revocation.
-- [ ] Explicit account deletion and complete privacy/data-retention controls (#46); provider-side erasure/retention contract tracked by #68 / VoxPipe #304.
+- [ ] Merge Ghif PR #78 after exact-head integration, race and policy checks; it adds receipt-based account deletion, immediate session/device revocation, local cleanup scheduling and a provider-pending state. Provider-side erasure/retention remains tracked by #68 / VoxPipe #304.
 
 ## G2 — Recording ingestion, validation and media delivery
 
@@ -47,9 +47,10 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - [x] Provider-neutral interface and HTTP adapter using only VoxPipe's versioned public Consumer API; sends actual audio bytes, never storage keys or URLs.
 - [x] Storage-backed VerifiedMediaSource resolves only by recording/user/device IDs and verifies object size, SHA-256 and accepted WAV validation (PR #62).
 - [x] Recording finalization inserts the processing job and outbox atomically with the uploaded-state transition; replay remains idempotent (PR #62).
-- [ ] Merge PR #63 only after its exact-head formatting, unit/race/integration, static-analysis and policy checks pass.
-- [ ] Merge PR #66 after exact-head Go/race/integration, static-analysis, branch, commit and aggregate policy checks pass; it adds an explicitly managed worker process/command with bounded concurrency, graceful shutdown, health/readiness and an opt-in development Compose profile. Keep processing disabled by default.
-- [ ] Persist normalized provider results and expose authenticated user/device-owned processing status and result APIs.
+- [x] Add an explicitly managed worker process with bounded concurrency, graceful shutdown, health/readiness and opt-in processing Compose profile (PR #73). Processing remains disabled by default.
+- [x] Add authenticated owner/device-scoped local processing status API (PR #70).
+- [ ] Merge VoxPipe PR #305 after exact-head Go/PostgreSQL and full policy checks; it adds tenant-scoped transcript result retrieval with a dedicated least-privilege scope.
+- [ ] Integrate result paging/revision pinning and durable normalized result persistence in Ghif; expose authenticated user/device-owned result API and mark jobs succeeded only after persistence (#45 / #67).
 - [ ] Complete end-to-end Compose acceptance covering real MinIO bytes, fake provider dispatch, restart/lease recovery, retries, cancellation and cross-user denial.
 - [ ] Configure real VoxPipe credentials/tenant mapping only in an operator environment; never commit or fabricate credentials.
 
@@ -84,7 +85,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 ## Issue map
 
 - #1 — project foundation and modular-monolith delivery.
-- #2 — standalone Remote Vault contract; provisional.
+- #2 — standalone Remote Vault contract; draft package under PR #77. Standalone repository name/license require owner approval.
 - #3 — MIT license; unchanged.
 - #11 — required CI policy gate on protected main; live ruleset configured, enforcement evidence still tracked.
 - #14 — HTTP foundation; merged.
@@ -92,12 +93,12 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - #17 — identity, OTP, sessions and device registry; merged.
 - #18 — recording ingestion; merged.
 - #19 — durable processing and VoxPipe adapter; scaffold PR #44 merged, end-to-end completion tracked by #45.
-- #45 — verified media enqueue merged in PR #62; worker runtime, result API and provider operation remain open.
-- #46 — account deletion and privacy lifecycle; open.
+- #45 — verified media enqueue merged in PR #62; managed worker runtime merged in PR #73; transcript result retrieval/persistence and end-to-end acceptance remain open.
+- #46 — local account revocation and cleanup lifecycle under PR #78; provider-side erasure remains open under #68 / VoxPipe #304.
 - #47 — operator backup/restore runbook; merged (PRs #56/#61).
 - #49 — disposable paired restore drill; merged; CI-only evidence, no production RPO/RTO claim.
-- #67 — deterministic tenant-safe transcript result retrieval; cross-repository VoxPipe #303.
+- #67 — deterministic tenant-safe transcript result retrieval; cross-repository VoxPipe PR #305 adds the Consumer API endpoint; Ghif result persistence/client integration remains open.
 - #68 — provider-side erasure and retention guarantees; cross-repository VoxPipe #304.
-- #71 — production non-root API/worker images and complete self-hosted Compose deployment.
+- #71 — non-root API/worker images and default self-hosted Compose stack merged in PR #75; registry publication and release attestations remain open.
 - #34 — authorized media delivery; merged.
 - #35 — independent media validation and verified metadata; merged.
