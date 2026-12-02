@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
 from scripts.check_branch_name import is_valid_branch_name
 
@@ -60,6 +63,23 @@ class BranchNameTests(unittest.TestCase):
                      "feat/issue-1-add-feature\n"):
             with self.subTest(name=repr(name)):
                 self.assertFalse(is_valid_branch_name(name))
+
+    def test_cli_exit_codes_and_diagnostics(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        script = root / "scripts" / "check_branch_name.py"
+        valid = subprocess.run(
+            [sys.executable, str(script), "main"],
+            cwd=root, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(valid.returncode, 0)
+        self.assertIn("Valid branch name", valid.stdout)
+
+        invalid = subprocess.run(
+            [sys.executable, str(script), "agent/issue-1-work"],
+            cwd=root, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(invalid.returncode, 1)
+        self.assertIn("Invalid branch name", invalid.stderr)
 
 
 if __name__ == "__main__":
