@@ -128,3 +128,88 @@ func TestRecordingLimitsDefaultsAndValidation(t *testing.T) {
 		t.Fatal("inconsistent max bytes / part size / part count must be rejected")
 	}
 }
+
+func TestProcessingIsDisabledWithoutProviderCredentialsByDefault(t *testing.T) {
+	cfg, err := Load(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ProcessingEnabled || cfg.ProcessingConcurrency != 1 || cfg.WorkerHTTPAddr != ":8081" {
+		t.Fatalf("unexpected processing defaults: %+v", cfg)
+	}
+	if cfg.VoxPipeClientSecret != "" || cfg.VoxPipeTenantID != "" {
+		t.Fatal("disabled processing must not require or invent provider credentials")
+	}
+}
+
+func TestProcessingRequiresExplicitTenantScopedOIDCConfiguration(t *testing.T) {
+	values := map[string]string{"GHIF_PROCESSING_ENABLED": "true"}
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("processing must require PostgreSQL and object storage")
+	}
+	values["GHIF_DATABASE_URL"] = "postgres://test:test@localhost:5432/ghif?sslmode=disable"
+	values["GHIF_S3_ENDPOINT"] = "localhost:9000"
+	values["GHIF_S3_ACCESS_KEY"] = "local"
+	values["GHIF_S3_SECRET_KEY"] = "secret"
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("processing must require an explicit VoxPipe OIDC tenant mapping")
+	}
+}
+
+func TestProcessingLoadsLeastPrivilegeTenantScopedOIDCConfiguration(t *testing.T) {
+	values := validProcessingEnvironment()
+	cfg, err := Load(func(key string) string { return values[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.ProcessingEnabled || cfg.ProcessingConcurrency != 1 || cfg.ProcessingLeaseDuration != 15*time.Minute {
+		t.Fatalf("processing runtime settings were not loaded: %+v", cfg)
+	}
+	if cfg.VoxPipeTenantID != "8d20a4e1-4d6b-4c4a-9c2a-8b2f3e6d5a10" ||
+		cfg.VoxPipeScope != "ingestion:read ingestion:write" || cfg.VoxPipeClientID != "ghif-worker-test" {
+		t.Fatalf("tenant-scoped VoxPipe settings were not loaded: %+v", cfg)
+	}
+}
+
+func TestProcessingRejectsUnsafeTenantScopeAndLease(t *testing.T) {
+	for name, mutate := range map[string]func(map[string]string){
+		"extra transcript permission": func(values map[string]string) {
+			values["GHIF_VOXPIPE_OIDC_SCOPE"] = "ingestion:read ingestion:write transcript:read"
+		},
+		"lease shorter than provider timeout": func(values map[string]string) {
+			values["GHIF_PROCESSING_LEASE_DURATION"] = "5m"
+		},
+		"concurrency above bound": func(values map[string]string) {
+			values["GHIF_PROCESSING_CONCURRENCY"] = "9"
+		},
+		"invalid tenant id": func(values map[string]string) {
+			values["GHIF_VOXPIPE_OIDC_TENANT_ID"] = "not-a-uuid"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			values := validProcessingEnvironment()
+			mutate(values)
+			if _, err := Load(func(key string) string { return values[key] }); err == nil {
+				t.Fatal("expected unsafe processing configuration to fail")
+			}
+		})
+	}
+}
+
+func validProcessingEnvironment() map[string]string {
+	return map[string]string{
+		"GHIF_PROCESSING_ENABLED":         "true",
+		"GHIF_DATABASE_URL":               "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_S3_ENDPOINT":                "localhost:9000",
+		"GHIF_S3_ACCESS_KEY":              "local",
+		"GHIF_S3_SECRET_KEY":              "secret",
+		"GHIF_VOXPIPE_BASE_URL":           "https://voxpipe.example.invalid",
+		"GHIF_VOXPIPE_OIDC_TOKEN_URL":     "https://identity.example.invalid/oauth/token",
+		"GHIF_VOXPIPE_OIDC_CLIENT_ID":     "ghif-worker-test",
+		"GHIF_VOXPIPE_OIDC_CLIENT_SECRET": "test-client-secret",
+		"GHIF_VOXPIPE_OIDC_ISSUER":        "https://identity.example.invalid/",
+		"GHIF_VOXPIPE_OIDC_AUDIENCE":      "voxpipe-api",
+		"GHIF_VOXPIPE_OIDC_TENANT_ID":     "8d20a4e1-4d6b-4c4a-9c2a-8b2f3e6d5a10",
+		"GHIF_VOXPIPE_OIDC_SCOPE":         "ingestion:read ingestion:write",
+	}
+}
