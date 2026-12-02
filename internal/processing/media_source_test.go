@@ -109,7 +109,6 @@ func TestStorageVerifiedMediaSourceChecksOwnershipAndStreamIntegrity(t *testing.
 	}
 }
 
-
 func TestStorageVerifiedMediaSourceHoldsReadLockUntilStreamClose(t *testing.T) {
 	ctx, pool := processingTestDB(t)
 	recording := insertProcessingRecording(t, ctx, pool, "accepted")
