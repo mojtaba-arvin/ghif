@@ -6,16 +6,16 @@ import (
 )
 
 type ObjectInfo struct {
-	Key string
-	Size int64
+	Key         string
+	Size        int64
 	ContentType string
-	ETag string
-	Metadata map[string]string
+	ETag        string
+	Metadata    map[string]string
 }
 
 type Store interface {
-	Put(context.Context,string,io.Reader,int64,string,map[string]string)(ObjectInfo,error)
-	Get(context.Context,string)(io.ReadCloser,error)
-	Head(context.Context,string)(ObjectInfo,error)
-	Delete(context.Context,string)error
+	Put(context.Context, string, io.Reader, int64, string, map[string]string) (ObjectInfo, error)
+	Get(context.Context, string) (io.ReadCloser, error)
+	Head(context.Context, string) (ObjectInfo, error)
+	Delete(context.Context, string) error
 }
