@@ -800,3 +800,39 @@ func (s *Service) RetryCleanup(ctx context.Context, jobID string, code string) e
 		lease_until=NULL,last_error_code=$2,updated_at=now() WHERE id=$1`, jobID, code)
 	return err
 }
+
+
+func insertRecordingEvent(ctx context.Context, tx pgx.Tx, recordingID, userID, deviceID, eventType, fromStatus, toStatus, actorType string) error {
+	eventID, err := newUUID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO recording_events(id,recording_id,user_id,device_id,event_type,from_status,to_status,actor_type)
+		VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8)`, eventID, recordingID, userID, deviceID, eventType, fromStatus, toStatus, actorType)
+	return err
+}
+
+func (s *Service) ListEvents(ctx context.Context, recordingID, userID, deviceID string) ([]RecordingEvent, error) {
+	if !validUUID(recordingID) {
+		return nil, ErrNotFound
+	}
+	if _, err := s.GetRecording(ctx, recordingID, userID, deviceID); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT event_type,COALESCE(from_status,''),to_status,actor_type,created_at
+		FROM recording_events WHERE recording_id=$1 AND user_id=$2 AND device_id=$3 ORDER BY created_at,id`,
+		recordingID, userID, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	events := make([]RecordingEvent, 0)
+	for rows.Next() {
+		var event RecordingEvent
+		if err = rows.Scan(&event.EventType, &event.FromStatus, &event.ToStatus, &event.ActorType, &event.CreatedAt); err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	return events, rows.Err()
+}
