@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ type fakeProvider struct {
 	createKeys     []string
 	uploadFailures int
 	resultCalls int
+	resultPages map[int]TranscriptResult
 }
 
 func (p *fakeProvider) Create(_ context.Context, request CreateRequest, idempotencyKey string) (Session, error) {
@@ -56,10 +58,13 @@ func (p *fakeProvider) Cancel(context.Context, string) error {
 
 func (p *fakeProvider) GetResult(_ context.Context, sessionID, transcriptID string, revision, limit, offset int) (IngestionResult, error) {
 	p.resultCalls++
-	sum := sha256.Sum256(p.uploaded)
 	if transcriptID != "" && (transcriptID != "cccccccc-cccc-4ccc-8ccc-cccccccccccc" || revision != 1) {
 		return IngestionResult{}, ErrInvalidProviderResponse
 	}
+	if page, ok := p.resultPages[offset]; ok {
+		return IngestionResult{SessionID: sessionID, State: "completed", Result: &page}, nil
+	}
+	sum := sha256.Sum256(p.uploaded)
 	return IngestionResult{
 		SessionID: sessionID,
 		State: "completed",
@@ -67,7 +72,7 @@ func (p *fakeProvider) GetResult(_ context.Context, sessionID, transcriptID stri
 			SchemaVersion: "1.0.0", TranscriptID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
 			Revision: 1, AssetID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
 			Language: "fa-IR", Text: "", Provider: "fixture-provider", Model: "fixture-model",
-			AudioSHA256: hex.EncodeToString(sum[:]), GeneratedAt: time.Now().UTC(),
+			AudioSHA256: hex.EncodeToString(sum[:]), GeneratedAt: time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC),
 			Speakers: []TranscriptSpeaker{}, Segments: []TranscriptSegment{},
 			TotalSegments: 0, Offset: offset, Limit: limit,
 		},
@@ -147,6 +152,24 @@ func TestWorkerDispatchesOnlyVerifiedBytesAndPollsProviderCompletion(t *testing.
 	}
 	if state != "succeeded" {
 		t.Fatalf("provider completion mapped to %s", state)
+	}
+	result, err := repository.GetRecordingResult(ctx, recording.ID, recording.UserID, recording.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State != "completed" || result.SHA256 == "" || !bytes.Contains(result.Result, []byte(`"transcript_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc"`)) {
+		t.Fatalf("completed transcript result was not persisted: %+v", result)
+	}
+	other := insertProcessingRecording(t, ctx, pool, "accepted")
+	if _, err = repository.GetRecordingResult(ctx, recording.ID, other.UserID, other.DeviceID); !errors.Is(err, ErrRecordingNotFound) {
+		t.Fatalf("cross-user result access=%v, want not found", err)
+	}
+	var accessEvents int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM processing_result_access_events WHERE recording_id=$1", recording.ID).Scan(&accessEvents); err != nil {
+		t.Fatal(err)
+	}
+	if accessEvents != 1 {
+		t.Fatalf("result access audit rows=%d, want 1", accessEvents)
 	}
 }
 
