@@ -156,6 +156,25 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	principal, err := auth.Authenticate(ctx, ownerToken)
+	if err != nil {
+		t.Fatalf("fixture access token is not valid: %v", err)
+	}
+	if principal.UserID == "" || principal.DeviceID != ownerDevice {
+		t.Fatalf("unexpected fixture principal: user=%s device=%s expected_device=%s", principal.UserID, principal.DeviceID, ownerDevice)
+	}
+	var eligibleRows int
+	if err = pool.QueryRow(ctx, `SELECT count(*) FROM recordings r
+		JOIN devices d ON d.id=r.device_id
+		JOIN recording_media_validations v ON v.recording_id=r.id
+		WHERE r.id=$1 AND r.user_id=$2 AND r.device_id=$3 AND d.revoked_at IS NULL
+			AND r.status='uploaded' AND r.deleted_at IS NULL AND v.state='accepted'`,
+		recordingID, principal.UserID, principal.DeviceID).Scan(&eligibleRows); err != nil {
+		t.Fatal(err)
+	}
+	if eligibleRows != 1 {
+		t.Fatalf("fixture recording not eligible: rows=%d recording=%s user=%s device=%s", eligibleRows, recordingID, principal.UserID, principal.DeviceID)
+	}
 	mediaHandler, err := NewHTTPHandler(pool, store, auth, 512<<20)
 	if err != nil {
 		t.Fatal(err)
