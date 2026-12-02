@@ -185,7 +185,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("checksum database backup: %w", err)
 	}
-	manifest := fmt.Sprintf("%s  postgres.dump\\n%s  media.wav\\n", dumpHash, expectedHash)
+	manifest := fmt.Sprintf("%s  postgres.dump\n%s  media.wav\n", dumpHash, expectedHash)
 	if err = os.WriteFile(backupDir+"/SHA256SUMS", []byte(manifest), 0600); err != nil {
 		return fmt.Errorf("write backup checksum manifest: %w", err)
 	}
