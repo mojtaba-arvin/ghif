@@ -35,7 +35,7 @@ Important contract boundary: VoxPipe's API receives media bytes through the cont
 
 The Consumer API derives tenant identity from the bearer principal. Ghif and VoxPipe are independently deployed; this design does not assume their JWT issuers, signing keys, or tenant IDs are shared.
 
-Before implementation, deployment configuration must define how Ghif obtains a VoxPipe credential whose verified principal maps to exactly one Ghif tenant and has only `ingestion:write` / `ingestion:read` scopes. Do not forward a Ghif end-user access token unless the deployments explicitly establish compatible issuer, audience, tenant and scope semantics. Do not put credentials in the database, logs, fake fixtures, or user-facing APIs.
+Before implementation, deployment configuration must define how Ghif obtains a VoxPipe credential whose verified principal maps to exactly one Ghif tenant and has only `ingestion:write` / `ingestion:read` / `transcript:result:read` scopes. Do not forward a Ghif end-user access token unless the deployments explicitly establish compatible issuer, audience, tenant and scope semantics. Do not put credentials in the database, logs, fake fixtures, or user-facing APIs.
 
 ## Ghif-owned durable job lifecycle
 
