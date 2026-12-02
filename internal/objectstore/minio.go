@@ -34,7 +34,10 @@ func NewMinIO(ctx context.Context, cfg MinIOConfig) (*MinIO, error) {
 	}
 	if !exists {
 		if err = client.MakeBucket(ctx, cfg.Bucket, minio.MakeBucketOptions{Region: cfg.Region}); err != nil {
-			return nil, fmt.Errorf("create object bucket: %w", err)
+			existsAfterRace, checkErr := client.BucketExists(ctx, cfg.Bucket)
+			if checkErr != nil || !existsAfterRace {
+				return nil, fmt.Errorf("create object bucket: %w", err)
+			}
 		}
 	}
 	return &MinIO{client: client, bucket: cfg.Bucket}, nil
@@ -74,11 +77,11 @@ func (s *MinIO) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 	}
 	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("get object: %w", err)
+		return nil, mapObjectError(err)
 	}
 	if _, err = obj.Stat(); err != nil {
 		_ = obj.Close()
-		return nil, fmt.Errorf("stat object before read: %w", err)
+		return nil, mapObjectError(err)
 	}
 	return obj, nil
 }
@@ -89,7 +92,7 @@ func (s *MinIO) Head(ctx context.Context, key string) (ObjectInfo, error) {
 	}
 	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
-		return ObjectInfo{}, fmt.Errorf("head object: %w", err)
+		return ObjectInfo{}, mapObjectError(err)
 	}
 	return ObjectInfo{Key: key, Size: info.Size, ContentType: info.ContentType, ETag: info.ETag, Metadata: info.UserMetadata}, nil
 }
@@ -99,7 +102,7 @@ func (s *MinIO) Delete(ctx context.Context, key string) error {
 		return err
 	}
 	if err := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{}); err != nil {
-		return fmt.Errorf("delete object: %w", err)
+		return mapObjectError(err)
 	}
 	return nil
 }
@@ -109,4 +112,12 @@ func validateKey(key string) error {
 		return fmt.Errorf("invalid object key")
 	}
 	return nil
+}
+
+func mapObjectError(err error) error {
+	response := minio.ToErrorResponse(err)
+	if response.Code == "NoSuchKey" || response.Code == "NoSuchObject" {
+		return ErrObjectNotFound
+	}
+	return fmt.Errorf("object storage operation failed: %w", err)
 }

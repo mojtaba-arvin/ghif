@@ -1,0 +1,1 @@
+DROP INDEX recording_events_user_created_idx;

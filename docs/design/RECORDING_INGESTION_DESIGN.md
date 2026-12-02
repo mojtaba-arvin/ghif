@@ -1,6 +1,6 @@
 # Recording ingestion state machine and contract-test plan (Issue #18)
 
-**Status:** design only. #18 requires the merged #15 persistence/storage foundation and #17 identity/device authorization. This document does not add migrations, HTTP handlers, storage calls or code against unmerged interfaces.
+**Status:** implementation in progress on `feat/issue-18-recording-ingestion-final`. Dependencies are merged: #15 in PR #24 (fcc39b93edd1cb4ee6f1d58f44c46b705a8ae9b9), #17 in PR #25 (2a896af33bfcd7f82e41276bbde554fd2495f4cb), and the exact #15 storage audit in PR #26 (9d100a1692aa01d053e0b956669223af1b8a4d49). This branch adds migrations 000012–000021, bounded upload APIs and recovery/cleanup code; it is not yet merged or CI-verified.
 
 ## Ownership and persistence boundary
 
@@ -14,7 +14,7 @@
 
 ### Recording
 
-`created → uploading → finalizing → uploaded → deletion_pending → deleted`
+`uploading → finalizing → uploaded → deletion_pending → deleted`
 
 Additional terminal/recovery states:
 - `failed`: unrecoverable validation or integrity failure; no uploaded object is exposed.
@@ -60,7 +60,7 @@ A candidate compatible design is:
 5. Finalization claims the session under a row lock/lease, verifies contiguous part numbering and expected total size, then streams parts in order into a final object using bounded buffers (e.g. `io.Pipe`); do not assemble the entire recording in memory.
 6. Compute SHA-256 over the exact concatenated stream. Verify the resulting object using Head/metadata and compare observed size/hash before marking the recording uploaded.
 7. Commit the final recording state and object metadata transactionally in PostgreSQL. Temporary parts are deleted only after durable finalization; cleanup failures remain retryable.
-8. If the process crashes after object write but before metadata commit, a reconciliation task identifies unreferenced staging/final objects and safely resumes or removes them after a grace period.
+8. If the process crashes after object write but before metadata commit, the PostgreSQL-persisted final object key and finalization lease let a retry/worker Head-verify and commit the same object. Staging cleanup is driven from PostgreSQL part rows; the current Store has no List operation.
 
 An alternative S3 multipart implementation is acceptable only if the final provider-neutral contract supports the required create/upload/list/complete/abort semantics and MinIO integration tests prove it. Do not leak MinIO-specific types into recording domain code.
 
@@ -173,3 +173,61 @@ These database operations are not atomic with object-store operations. #18 there
 7. Test the exact four-method Store contract against MinIO and a deterministic failure-injection fake: Put size mismatch, Get missing object, Head metadata mismatch, Delete retry/missing object, timeout, and process interruption at every DB/object boundary.
 
 No #18 migrations, handlers, storage calls or code have been added by this documentation update. The implementation remains gated on #17 merging and a fresh audit of its exact auth/session/device APIs.
+
+
+## Implemented branch contract (not yet merged)
+
+The current branch is based on the merged #15/#17 main and adds the following implementation. Treat these as internal Ghif APIs until a separate public client-contract review is completed.
+
+### Identity/device binding
+
+- #17's `identity.Service.Authenticate` now returns the active session's `DeviceID` in `identity.Principal`; `RequireAuth` and `PrincipalFromContext` expose the authenticated context to other Ghif modules without importing identity database models.
+- Recording routes require a non-empty device-bound principal. Every repository operation scopes by both `user_id` and `device_id`; the device row is checked active and locked when creating a session.
+- A session without a registered/bound device may still use identity APIs but cannot create or access recordings.
+
+### Routes
+
+- `POST /v1/recordings/uploads`: authenticated session creation; requires `Idempotency-Key` and JSON fields `content_type`, `expected_size`, `expected_sha256`, `duration_ms`.
+- `PUT /v1/recordings/uploads/{sessionID}/parts/{partNumber}`: requires exact Content-Length and `X-Part-SHA256`; rejects chunked/unknown-length bodies.
+- `GET /v1/recordings/uploads/{sessionID}`: state and accepted part receipts.
+- `POST /v1/recordings/uploads/{sessionID}/finalize`: idempotent finalization.
+- `DELETE /v1/recordings/uploads/{sessionID}`: cancel an open session.
+- `GET /v1/recordings` and `GET /v1/recordings/{recordingID}`: current-device metadata only.
+- `DELETE /v1/recordings/{recordingID}`: asynchronous retryable deletion (202).\n- `GET /v1/recording-events/{recordingID}`: owner-scoped lifecycle audit history.
+
+No endpoint accepts a user ID, device ID, bucket name or object key from the caller. Responses never expose object keys or storage credentials.
+
+### Server-enforced limits
+
+Defaults are configurable through `GHIF_RECORDING_*` environment variables and are validated at startup:
+
+- Maximum recording size: 512 MiB.
+- Part size: 8 MiB; maximum 64 parts.
+- At most 3 open/finalizing sessions per device and 2 in-flight part writes per session.
+- Session lifetime: 24 hours.
+- Retention: 90 days after upload.
+- Declared duration: maximum 4 hours.
+
+Allowed declared content types are audio/aac, audio/amr, audio/flac, audio/mp4, audio/mpeg, audio/ogg, audio/wav and audio/webm. The first 16 bytes are checked against the declared container signature. `duration_ms` is a client-declared value capped by server configuration; this implementation does not parse media to independently verify duration. Do not treat it as a verified measurement.
+
+### Persistence and state
+
+Migrations 000012–000019 add:
+- `recordings`: user/device ownership, upload/finalization/uploaded/deletion/terminal state, expected and observed size/hash, opaque final object key, duration hint and timestamps.
+- `upload_sessions`: request fingerprint, unique user/device idempotency key, expected metadata, part plan, expiry and finalization lease/operation ID/key.
+- `upload_parts`: unique part receipts, opaque staging key, expected/observed size/hash, state and lease.
+- `recording_cleanup_jobs`: unique object key, optional recording/part reference, fenced worker lease token, retry count/backoff and generic error code.\n- `recording_events`: sequenced, owner-scoped lifecycle events for creation, finalization, upload, cancellation, expiry, deletion request and completed deletion.
+
+Part intents and final object keys are persisted before object writes. Parts are streamed into known-size Store.Put calls; finalization streams parts in order through a bounded reader, computes SHA-256 over the concatenated bytes, then Head-verifies size and stored SHA metadata before one PostgreSQL transaction marks the recording uploaded and inserts `storage_objects` metadata. Upload completion remains distinct from processing completion.
+
+The current Store contract remains Put/Get/Head/Delete only. No List, multipart, conditional write or server-side compose is assumed. Staging cleanup and reconciliation enumerate PostgreSQL rows, not bucket contents. A stale part lease gets a new opaque key and queues the old key for cleanup; a stale finalization lease reuses its persisted final key and Head-verifies before re-streaming. Cleanup uses fenced leases, idempotent Delete + Head absence verification and bounded exponential retry. Lifecycle transitions and deletion are persisted as ordered audit events. Retention and expiry enqueue the same cleanup jobs.
+
+### Deliberate boundaries / remaining gaps
+
+- No audio playback/download endpoint, media transcoding, transcription, processing job, VoxPipe adapter, mobile-specific behavior or Remote Vault dependency.
+- No account deletion or user-configurable retention override.
+- Declared duration is capped but not independently verified from audio bytes.
+- Cleanup/finalization workers run inside the Go process; no separate worker service.
+- No object-store List/multipart support; database rows are the only cleanup inventory.
+- Integration tests use ephemeral PostgreSQL and MinIO plus deterministic synthetic WAV bytes; no paid services or cloud credentials.
+- #19 remains gated until #18 state and finalization interfaces are stable and merged.
