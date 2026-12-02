@@ -148,22 +148,6 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 		}
 	}
 
-	if _, err = tx.Exec(ctx, `UPDATE processing_jobs j SET state='cancelled',lease_token=NULL,lease_until=NULL,
-		completed_at=COALESCE(completed_at,now()),updated_at=now()
-		FROM recordings rec
-		WHERE rec.id=j.recording_id AND rec.user_id=$1
-			AND j.state IN ('queued','dispatching','processing','retryable_failure')`, userID); err != nil {
-		return fmt.Errorf("cancel local processing jobs: %w", err)
-	}
-	if _, err = tx.Exec(ctx, `UPDATE processing_outbox o SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now()
-		FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
-		WHERE o.job_id=j.id AND rec.user_id=$1 AND j.state='cancelled'`, userID); err != nil {
-		return fmt.Errorf("close processing outbox entries: %w", err)
-	}
-	if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE user_id=$1", userID); err != nil {
-		return fmt.Errorf("purge local transcript results: %w", err)
-	}
-
 	rows, err := tx.Query(ctx, `SELECT id::text,device_id::text,COALESCE(object_key,''),status
 		FROM recordings WHERE user_id=$1 AND status<>'deleted' ORDER BY created_at FOR UPDATE`, userID)
 	if err != nil {
@@ -184,6 +168,23 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 		return err
 	}
 	rows.Close()
+
+	if _, err = tx.Exec(ctx, `UPDATE processing_jobs j SET state='cancelled',lease_token=NULL,lease_until=NULL,
+		completed_at=COALESCE(completed_at,now()),updated_at=now()
+		FROM recordings rec
+		WHERE rec.id=j.recording_id AND rec.user_id=$1
+			AND j.state IN ('queued','dispatching','processing','retryable_failure')`, userID); err != nil {
+		return fmt.Errorf("cancel local processing jobs: %w", err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE processing_outbox o SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now()
+		FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
+		WHERE o.job_id=j.id AND rec.user_id=$1 AND j.state='cancelled'`, userID); err != nil {
+		return fmt.Errorf("close processing outbox entries: %w", err)
+	}
+	if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE user_id=$1", userID); err != nil {
+		return fmt.Errorf("purge local transcript results: %w", err)
+	}
+
 
 	for _, rec := range recordings {
 		if rec.state != "deletion_pending" {
