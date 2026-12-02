@@ -66,6 +66,15 @@ func TestStorageUnavailableAndPartialWritesNeverFinalize(t *testing.T) {
 	if recording.Status != "uploaded" {
 		t.Fatalf("recording status=%s after recovery, want uploaded", recording.Status)
 	}
+	for i := 0; i < 10; i++ {
+		_ = service.ProcessCleanup(ctx)
+	}
+	fake.mu.Lock()
+	objectCount := len(fake.objects)
+	fake.mu.Unlock()
+	if objectCount != 1 {
+		t.Fatalf("partial/staging objects were not cleaned; fake object count=%d, want final object only", objectCount)
+	}
 }
 
 func TestTruncatedPartCannotBeFinalized(t *testing.T) {
