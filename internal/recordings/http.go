@@ -13,8 +13,8 @@ import (
 const maxCreateBody = 16 * 1024
 
 type sessionResponse struct {
-	Session Session `json:"session"`
-	Parts []PartReceipt `json:"parts"`
+	Session Session       `json:"session"`
+	Parts   []PartReceipt `json:"parts"`
 }
 
 func NewHTTPHandler(service *Service, authentication *identity.Service) http.Handler {
