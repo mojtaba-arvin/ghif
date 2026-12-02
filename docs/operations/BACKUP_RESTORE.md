@@ -55,7 +55,7 @@ For production, obtain database and object-store credentials from the deployment
 
    ~~~sh
    mc alias set ghif-local http://localhost:9000 "$GHIF_S3_ACCESS_KEY" "$GHIF_S3_SECRET_KEY"
-   mc mirror --overwrite "ghif-local/$GHIF_S3_BUCKET" "$BACKUP_DIR/objects"
+   mc mirror --overwrite --preserve "ghif-local/$GHIF_S3_BUCKET" "$BACKUP_DIR/objects"
    ~~~
 
 6. Record checksums and a non-secret manifest:
@@ -70,6 +70,8 @@ For production, obtain database and object-store credentials from the deployment
 7. Verify the checksum file, encrypt the complete directory/archive with an owner-controlled key, and copy it to a separate protected failure domain. Keep the encryption key separate from the backup. Do not resume writes until both database and object-store copies have completed successfully.
 
 A failed database dump or object mirror invalidates the whole backup set. Do not label a partial set as recoverable.
+
+The preserve flag is required: Ghif verifies the stored SHA-256 user metadata on object HEAD before streaming media. A byte-for-byte copy that drops object user metadata is not a valid Ghif restore.
 
 ## Restore into an isolated environment
 
@@ -98,7 +100,7 @@ A failed database dump or object mirror invalidates the whole backup set. Do not
    mc alias set ghif-restore http://localhost:9000 "$GHIF_S3_ACCESS_KEY" "$GHIF_S3_SECRET_KEY"
    mc rb --force "ghif-restore/$GHIF_S3_BUCKET"
    mc mb "ghif-restore/$GHIF_S3_BUCKET"
-   mc mirror --overwrite "$BACKUP_DIR/objects" "ghif-restore/$GHIF_S3_BUCKET"
+   mc mirror --overwrite --preserve "$BACKUP_DIR/objects" "ghif-restore/$GHIF_S3_BUCKET"
    ~~~
 
 6. Apply only migrations required by the restored release, then validate the restored data before starting the API:
