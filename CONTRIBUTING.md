@@ -23,3 +23,19 @@ Follow the [commit message policy](docs/governance/commit-messages.md) for every
 ## Changes
 
 Keep pull requests focused, explain the user-visible or operational impact, link the tracking Issue, and include exact test/verification results. Do not claim unrun tests or bypass required checks.
+
+## Go backend development
+
+Requires Go 1.24 or newer. Run the API with:
+
+```sh
+go run ./cmd/ghif
+```
+
+Run the complete Go checks before opening a PR:
+
+```sh
+make check
+```
+
+The pull-request workflow also runs `go test -race ./...` and `go vet ./...`. Do not add credentials or secret values to repository files, test output, or logs.
