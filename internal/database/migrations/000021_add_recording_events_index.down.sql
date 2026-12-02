@@ -1,1 +1,1 @@
-DROP INDEX recording_events_owner_idx;
+DROP INDEX recording_events_user_created_idx;
