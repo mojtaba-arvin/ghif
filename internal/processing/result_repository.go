@@ -77,17 +77,25 @@ func (r *Repository) SaveResultAndSucceed(
 	}
 	defer tx.Rollback(ctx)
 
-	var recordingID, userID, deviceID, currentProviderSession, recordingState string
-	err = tx.QueryRow(ctx, `SELECT j.recording_id::text,r.user_id::text,r.device_id::text,
-		COALESCE(j.provider_session_id::text,''),r.status
-		FROM processing_jobs j JOIN recordings r ON r.id=j.recording_id
+	var recordingID, userID, deviceID, recordingState string
+	err = tx.QueryRow(ctx, `SELECT r.id::text,r.user_id::text,r.device_id::text,r.status
+		FROM recordings r
 		JOIN users u ON u.id=r.user_id AND u.deletion_state='active'
 		JOIN devices d ON d.id=r.device_id AND d.revoked_at IS NULL
 		JOIN recording_media_validations v ON v.recording_id=r.id AND v.state='accepted'
-		WHERE j.id=$1 AND j.lease_token=$2 AND j.state IN ('dispatching','processing')
-		FOR UPDATE OF j,r`, jobID, leaseToken).Scan(
-		&recordingID, &userID, &deviceID, &currentProviderSession, &recordingState,
-	)
+		WHERE r.id=(SELECT recording_id FROM processing_jobs WHERE id=$1) AND r.status='uploaded'
+		FOR UPDATE OF r`, jobID).Scan(&recordingID, &userID, &deviceID, &recordingState)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrLeaseLost
+	}
+	if err != nil {
+		return err
+	}
+	var currentProviderSession string
+	err = tx.QueryRow(ctx, `SELECT COALESCE(provider_session_id::text,'')
+		FROM processing_jobs
+		WHERE id=$1 AND recording_id=$2 AND lease_token=$3 AND state IN ('dispatching','processing')
+		FOR UPDATE`, jobID, recordingID, leaseToken).Scan(&currentProviderSession)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrLeaseLost
 	}
