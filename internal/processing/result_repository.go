@@ -7,11 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
-const maxPersistedResultBytes = 16 << 20
+const maxPersistedResultBytes = 15 << 20
 
 var ErrResultNotPersisted = errors.New("processing job succeeded without a persisted result")
 
@@ -26,7 +27,7 @@ type StoredTranscriptResult struct {
 	Model         string              `json:"model"`
 	ModelVersion  string              `json:"model_version,omitempty"`
 	AudioSHA256   string              `json:"audio_sha256"`
-	GeneratedAt   any                 `json:"generated_at"`
+	GeneratedAt   time.Time           `json:"generated_at"`
 	Speakers      []TranscriptSpeaker `json:"speakers"`
 	Segments      []TranscriptSegment `json:"segments"`
 	TotalSegments int                 `json:"total_segments"`
