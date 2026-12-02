@@ -1,0 +1,1 @@
+DROP INDEX otp_challenges_phone_created_idx;
