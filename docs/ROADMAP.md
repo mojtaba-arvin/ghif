@@ -1,98 +1,96 @@
 # Ghif roadmap (2026-12)
 
-**Status:** #14 HTTP foundation, #15 PostgreSQL/MinIO, #17 identity/devices and #18 recording ingestion are merged. #18 was validated on exact head by run `46821348501`; merge commit: `1ff689b26872bec1aec35057511c87aa46a993c8`. PR #30's processing/adapter design is merged as `5dae2e3520d5b1a590ca67a852a5fd1d3ba5a97b`. Issue #35 media validation, #34 media delivery and #19 processing implementation are active, separate workstreams. MIT remains unchanged; Remote Vault #2 remains provisional.
+**Live status:** #18 recording ingestion, #35 independent media validation and #34 authorized media delivery are merged to main. #19 has an optional durable processing/outbox and VoxPipe Consumer adapter scaffold in PR #44; it is not connected to recording finalization, not started by cmd/ghif and not production-operational. MIT remains unchanged. Remote Vault #2 remains provisional and is not required for local self-hosting or mobile clients.
 
 ## Product goal
 
-Ghif is the self-hosted product backend/control plane. It owns identity, devices, recording metadata and lifecycle, media storage and delivery, and optional processing orchestration.
+Ghif is a self-hostable Go modular-monolith backend/control plane. It owns identity, devices, recording metadata and lifecycle, validated media storage and delivery, and optional processing orchestration.
 
-Mobile clients must not depend on Ghif's internal routes, Go packages, database schema or deployment details. They integrate through the independently versioned Remote Vault Contract. VoxPipe remains an independent speech-intelligence engine called through a provider-neutral adapter.
+Android and iOS remain independent clients. Ghif does not require mobile implementation details or Remote Vault adoption. VoxPipe remains an independent speech-processing engine called only through its versioned public Consumer API. Ghif owns account, device, recording and orchestration behavior.
 
 ## G0 — Repository and architecture foundation
 
-- Confirm the project license before substantive public contributions. Current LICENSE is MIT; a previous plan considered Apache-2.0. No license change is made by this roadmap.
-- [x] Establish Go toolchain/version, module layout, formatting, static analysis, unit-test and CI policy. The initial Go module, HTTP entry point, configuration, JSON logging, health/readiness endpoints, graceful shutdown, tests and PR CI job were merged in #13 / PR #14. The API is a runnable foundation, not yet a database-backed product.
-- Define a modular-monolith architecture and ADRs; avoid premature microservices.
-- [x] Add reproducible Docker Compose for local PostgreSQL and MinIO; no paid cloud dependency. Merged in #15 / PR #24.
-- [x] Define configuration, local-only secret examples, structured logs, health/readiness and versioned migrations. Merged in #15 / PR #24.
-- Define data classification, consent, retention, deletion, audit and tenant isolation.
-- Publish OpenAPI only after the Remote Vault contract boundary is agreed.
+- [x] Go HTTP foundation, structured logging, health/readiness endpoints and graceful shutdown (#14).
+- [x] PostgreSQL, ordered SQL migrations, local Compose and MinIO/S3-compatible storage (#15).
+- [x] Identity, OTP challenge/verification, refresh-token rotation and device registry (#17).
+- [x] Local-only environment examples, no paid cloud dependency and no real SMS in CI.
+- [ ] Verify actual required-check enforcement in the live main ruleset and retain an empty bypass list (#11).
+- Keep MIT license unchanged (#3); Remote Vault #2 remains provisional.
 
-**Exit:** a clean checkout starts the local stack and runs deterministic tests without paid services or secrets.
+**Exit:** a clean checkout starts PostgreSQL/MinIO locally and runs deterministic tests without paid services or production secrets.
 
 ## G1 — Identity and devices (merged)
 
-- [x] Implement E.164 phone identity and OTP challenge/verify lifecycle (merged in PR #25; migrations 000003–000011).
-- [x] Add provider-neutral OTP delivery, test-only fake and opt-in owner-configured Kavenegar adapter.
-- [x] Store only keyed OTP verifiers; enforce expiry, attempt limits, resend cooldown and phone/IP/device rate limits.
-- [x] Add EdDSA access-token validation, opaque refresh-token rotation/reuse detection and session/device registry.
-- [x] Add device registration, ownership and revocation. Audit-event persistence remains deferred.
-- Explicit account deletion and privacy/data-retention policy.
+- [x] E.164 phone identity and OTP challenge/verify lifecycle.
+- [x] Provider-neutral OTP delivery, test-only fake and opt-in owner-configured Kavenegar adapter.
+- [x] Keyed OTP verifiers, expiry, attempt limits, resend cooldown and rate limits.
+- [x] EdDSA access-token validation, opaque refresh-token rotation/reuse detection and session/device registry.
+- [x] Device registration, ownership and revocation.
+- [ ] Explicit account deletion and complete privacy/data-retention controls.
 
-**Exit:** authenticated users can register/revoke devices with tests for replay, brute force, expiry and authorization boundaries.
+## G2 — Recording ingestion, validation and media delivery
 
-## G2 — Recording metadata, ingestion and media delivery
+- [x] Streaming upload sessions, resumable chunks, bounded sizes/timeouts and PostgreSQL lifecycle/cleanup ledger (#18; merge commit 1ff689b26872bec1aec35057511c87aa46a993c8).
+- [x] Finalization means durable object storage, integrity verification and committed metadata; it never means processing succeeded.
+- [x] Independent media parsing and verified metadata/state (#35; PR #37 merge commit 5fc599a369134382e6285ec3289c230036f96de4).
+- [x] Initial supported media scope is RIFF/WAVE PCM only. Client MIME/duration remain untrusted declarations; verified duration is parsed independently.
+- [x] Authenticated user/device-scoped media streaming and download (#34; PR #39 merge commit aa0acc7f46fb70956b81958a2b210c94a7fa4808).
+- [x] Missing/corrupt/deleted assets fail closed. Delivery pre-verifies object size/SHA, streams with bounded memory and holds a shared DB lock until response completion/cancellation.
+- [ ] Additional containers/codecs, range requests, transcoding and derived media variants.
 
-- Recording lifecycle state machine and metadata contract.
-- [x] Streaming upload session with resumable chunks, bounded sizes and timeouts (#18 merged).
-- [ ] Independent media parsing and verified metadata (#35; initial scope is RIFF/WAVE PCM only; legacy duration remains an untrusted hint).
-- [x] Reuse the merged MinIO/S3-compatible Store adapter; local Compose MinIO is the integration-test target.
-- [x] Persist upload/session/part/cleanup state in PostgreSQL; mark uploaded only after durable object Head and SHA/size verification (#18 merged).
-- [x] Retention, deletion, retry and DB-ledger-driven cleanup (#18 merged).
-
-- [ ] Authorized bounded media streaming (#34), independent of processing availability.
-
-**Exit:** a recording can be uploaded/resumed, independently validated, retrieved under authorization and deleted with auditable lifecycle transitions.
+**Exit:** recordings can be uploaded, independently validated, retrieved under authorization and deleted without requiring processing or VoxPipe.
 
 ## G3 — Durable processing and VoxPipe adapter
 
-- Durable job/outbox pattern with bounded retries, lease/recovery and dead-letter state.
-- Provider-neutral VoxPipe adapter with versioned request/response and provenance.
-- Snapshot model/provider/config versions per job.
-- Store transcript/structured outputs as derived artifacts linked to source recording and processing revision.
-- Do not require paid model/provider execution in ordinary CI.
+- [x] Durable processing job and transactional outbox schema (migration 000023) in PR #44.
+- [x] Owner/device-scoped explicit enqueue requires uploaded, non-deleted recordings with #35 validation state accepted.
+- [x] Lease-fenced claims, stale lease recovery, provider-session persistence, status polling and bounded retry/backoff scaffold.
+- [x] Provider-neutral interface and HTTP adapter using only VoxPipe's versioned public Consumer API; sends actual audio bytes, never storage keys or URLs.
+- [ ] Complete exact-head CI and merge PR #44.
+- [ ] Implement and wire a Ghif storage-backed VerifiedMediaSource after #35's accepted contract is stable.
+- [ ] Configure owner-authorized VoxPipe service credentials and verified tenant mapping; do not guess tenant IDs or reuse user JWTs.
+- [ ] Add an explicitly managed worker process/command and operational controls; keep it disabled by default.
+- [ ] Add processing status/result retrieval, transcript/derived-artifact persistence and end-to-end restart/retry tests.
+- [ ] Only after validation and provider contracts are stable, decide whether to enqueue automatically after finalization. Do not merge this into upload finalization prematurely.
 
-**Exit:** a recording can be submitted to a configured local/self-hosted VoxPipe endpoint, retried safely and reconciled without duplicate processing.
+**Exit:** a configured self-hosted Ghif deployment can dispatch accepted recordings to a configured VoxPipe endpoint, retry/reconcile safely and expose results without duplicate processing. The current scaffold does not yet meet this exit.
 
 ## G4 — Product APIs and operational completeness (later)
 
-- User-owned devices and recording list/detail.
+- User-owned device and recording list/detail APIs.
 - Upload and processing status, transcript/insights availability.
 - Search, pagination and filters with tenant authorization.
 - Retention, deletion, export and account controls.
 - Auditable user-visible errors and operational diagnostics.
 
-**Exit:** the product can manage the full recording lifecycle through documented APIs with integration tests.
-
 ## G5 — Security, reliability and release
 
-- Threat model review, authorization/tenant isolation tests, abuse/rate-limit tests.
-- Backup/restore drill and documented RPO/RTO only when measured.
+- Threat model, authorization/tenant isolation, abuse and rate-limit tests.
+- Backup/restore drill and measured RPO/RTO only when verified.
 - Object-store lifecycle and deletion verification.
 - Observability, alerting, cost controls and incident/runbook.
-- Self-hosted release with versioned migrations, configuration docs and upgrade/rollback guide.
-- Multi-tenant operational hardening only when there is a concrete deployment need; keep tenant boundaries in data model from G0.
-
-## Cross-project integration sequence
-
-1. Ghif's local/self-hosted backend proceeds independently; Remote Vault #2 is an optional separate contract and is not a prerequisite.
-2. Android and iOS remain independent clients; they may later adopt a separately reviewed public contract without importing Ghif internals.
-3. If/when #2 is owner-approved and licensed, add fixtures/OpenAPI/mock conformance tests for those clients.
-4. Ghif calls VoxPipe through its provider-neutral processing adapter; VoxPipe does not acquire Ghif dependencies.
+- Versioned self-hosted release with migration upgrade/rollback guide.
+- Multi-tenant operational hardening only when a concrete deployment requires it.
 
 ## Explicit non-goals for MVP
 
 - Microservices, Kubernetes and distributed deployment complexity.
 - Paid AI execution or paid SMS as a required CI dependency.
 - Speech-to-Action, agent automation and workflow execution.
-- Full enterprise multi-tenancy and organization billing.
-- Mandatory cloud provider lock-in.
-- Native SIM-call capture implementation in Ghif.
+- Full enterprise billing and organization management.
+- Mandatory cloud provider lock-in or mobile-client coupling.
+- Stable Remote Vault v1 before explicit owner approval.
 
 ## Issue map
 
-- #1 — G0 project foundation and modular-monolith delivery.
-- #2 — standalone Remote Vault Contract repository/specification.
-- #3 — license decision (MIT vs Apache-2.0).
-- #13 — initial Go HTTP foundation (merged).
-- #11 — require the actual CI policy gate on protected main (verify the live ruleset before closure).\n- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (merged in PR #24).\n- #17 — identity, OTP, sessions and device registry (merged in PR #25; commit 2a896af33bfcd7f82e41276bbde554fd2495f4cb).\n- #18 — recording ingestion (implementation in progress on feat/issue-18-recording-ingestion-final; not merged).\n- #19 — durable processing and VoxPipe adapter (design merged in PR #30; implementation must consume only #35 accepted validation state).\n- #34 — authorized streaming playback/download.\n- #35 — bounded independent media validation and verified metadata.
+- #1 — project foundation and modular-monolith delivery.
+- #2 — standalone Remote Vault contract; provisional.
+- #3 — MIT license; unchanged.
+- #11 — required CI policy gate on protected main; live ruleset configured, enforcement evidence still tracked.
+- #14 — HTTP foundation; merged.
+- #15 — PostgreSQL, migrations, Compose and MinIO/S3 infrastructure; merged.
+- #17 — identity, OTP, sessions and device registry; merged.
+- #18 — recording ingestion; merged.
+- #19 — durable processing and VoxPipe adapter; scaffold in PR #44, exact-head CI pending.
+- #34 — authorized media delivery; merged.
+- #35 — independent media validation and verified metadata; merged.
