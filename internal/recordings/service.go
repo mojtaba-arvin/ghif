@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mojtaba-arvin/ghif/internal/media"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 )
 
@@ -125,6 +126,12 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 	}
 	head, headErr := s.store.Head(ctx, work.FinalObjectKey)
 	if headErr == nil && head.Size == work.Session.ExpectedSize && storageInfoHasHash(head, work.Session.ExpectedSHA256) {
+		if validationErr := s.validateFinalObject(ctx, work); validationErr != nil {
+			if errors.Is(validationErr, ErrInvalidMedia) {
+				_ = s.FailFinalize(ctx, work, "media_validation_rejected")
+			}
+			return Recording{}, validationErr
+		}
 		return s.CompleteFinalize(ctx, work, head)
 	}
 	if headErr != nil && !errors.Is(headErr, objectstore.ErrObjectNotFound) {
@@ -178,6 +185,12 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 		return Recording{}, ErrChecksumMismatch
 	}
 	info = head
+	if validationErr := s.validateFinalObject(ctx, work); validationErr != nil {
+		if errors.Is(validationErr, ErrInvalidMedia) {
+			_ = s.FailFinalize(ctx, work, "media_validation_rejected")
+		}
+		return Recording{}, validationErr
+	}
 	return s.CompleteFinalize(ctx, work, info)
 }
 
