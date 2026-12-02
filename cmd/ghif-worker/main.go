@@ -185,4 +185,3 @@ func runWorkerLoop(ctx context.Context, worker *processing.Worker, pollInterval 
 		}
 	}
 }
-
