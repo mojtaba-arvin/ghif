@@ -1,7 +1,12 @@
 package identity
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -136,5 +141,90 @@ func TestDeliveryFailureInvalidatesChallenge(t *testing.T) {
 	fake.SetError(ErrDeliveryUnavailable)
 	if _, _, err := service.RequestOTP(ctx, "+1 202 555 0188", "", "192.0.2.40"); !errors.Is(err, ErrDeliveryUnavailable) {
 		t.Fatalf("delivery failure = %v", err)
+	}
+}
+
+
+func TestOTPVerifierAndRateLimitKeysArePseudonymous(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	phone := "+1 202 555 0199"
+	ip := "192.0.2.99"
+	challengeID, _, err := service.RequestOTP(ctx, phone, "", ip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, ok := fake.Last()
+	if !ok {
+		t.Fatal("fake provider did not capture otp")
+	}
+	var verifier []byte
+	if err = service.repository.pool.QueryRow(ctx, "SELECT verifier_hash FROM otp_challenges WHERE id=$1", challengeID).Scan(&verifier); err != nil {
+		t.Fatal(err)
+	}
+	if len(verifier) != 32 || bytes.Equal(verifier, []byte(message.Code)) {
+		t.Fatal("otp verifier must be a keyed digest, not plaintext")
+	}
+	for _, key := range [][]byte{
+		keyedDigest(service.otpPepper, "phone:"+message.Destination),
+		keyedDigest(service.otpPepper, "ip:"+ip),
+	} {
+		var count int
+		if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM auth_rate_limits WHERE bucket_key=$1", key).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("pseudonymous rate-limit key has %d rows, want 1", count)
+		}
+	}
+}
+
+func TestHTTPAuthResponsesDoNotExposePhoneOrOTP(t *testing.T) {
+	service, fake, _ := newIntegrationIdentity(t)
+	handler := NewHTTPHandler(service)
+	phone := "+12025550177"
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges", strings.NewReader(`{"phone":"+12025550177"}`))
+	request.RemoteAddr = "192.0.2.77:12345"
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("challenge status = %d, body=%s", response.Code, response.Body.String())
+	}
+	if strings.Contains(response.Body.String(), phone) {
+		t.Fatal("phone number leaked in challenge response")
+	}
+	var challenge struct {
+		ID string `json:"challenge_id"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &challenge); err != nil {
+		t.Fatal(err)
+	}
+	message, ok := fake.Last()
+	if !ok {
+		t.Fatal("fake provider did not capture otp")
+	}
+	if strings.Contains(response.Body.String(), message.Code) {
+		t.Fatal("otp code leaked in challenge response")
+	}
+	verifyBody, _ := json.Marshal(otpVerifyRequest{ChallengeID: challenge.ID, Code: message.Code})
+	verifyRequest := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/verify", bytes.NewReader(verifyBody))
+	verifyRequest.RemoteAddr = request.RemoteAddr
+	verifyResponse := httptest.NewRecorder()
+	handler.ServeHTTP(verifyResponse, verifyRequest)
+	if verifyResponse.Code != http.StatusOK {
+		t.Fatalf("verify status = %d, body=%s", verifyResponse.Code, verifyResponse.Body.String())
+	}
+	if strings.Contains(verifyResponse.Body.String(), phone) || strings.Contains(verifyResponse.Body.String(), message.Code) {
+		t.Fatal("phone or otp leaked in token response")
+	}
+	var tokens IssuedTokens
+	if err := json.Unmarshal(verifyResponse.Body.Bytes(), &tokens); err != nil {
+		t.Fatal(err)
+	}
+	devicesRequest := httptest.NewRequest(http.MethodGet, "/v1/devices", nil)
+	devicesRequest.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+	devicesResponse := httptest.NewRecorder()
+	handler.ServeHTTP(devicesResponse, devicesRequest)
+	if devicesResponse.Code != http.StatusOK {
+		t.Fatalf("device list status = %d, body=%s", devicesResponse.Code, devicesResponse.Body.String())
 	}
 }
