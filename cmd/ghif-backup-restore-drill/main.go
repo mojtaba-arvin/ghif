@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mojtaba-arvin/ghif/internal/database"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
@@ -53,6 +55,14 @@ func run(ctx context.Context) error {
 		return err
 	}
 
+	migrationPool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return fmt.Errorf("create source migration pool: %w", err)
+	}
+	defer migrationPool.Close()
+	if err = database.MigrateUp(ctx, migrationPool); err != nil {
+		return fmt.Errorf("migrate disposable source database: %w", err)
+	}
 	sourceConn, err := pgx.Connect(ctx, databaseURL)
 	if err != nil {
 		return fmt.Errorf("connect source database: %w", err)
