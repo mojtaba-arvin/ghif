@@ -79,6 +79,9 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 
 	info, err := h.store.Head(r.Context(), item.objectKey)
 	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
 		writeStorageError(w, err)
 		return
 	}
@@ -88,6 +91,9 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	verified, err := h.store.Get(r.Context(), item.objectKey)
 	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
 		writeStorageError(w, err)
 		return
 	}
@@ -106,6 +112,9 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	// the complete object before any media bytes are sent to the client.
 	body, err := h.store.Get(r.Context(), item.objectKey)
 	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
 		writeStorageError(w, err)
 		return
 	}
@@ -129,7 +138,6 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = tx.Commit(r.Context())
 }
-
 
 func validUUID(value string) bool {
 	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
