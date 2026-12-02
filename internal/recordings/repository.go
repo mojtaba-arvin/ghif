@@ -825,7 +825,8 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 				}
 			}
 		}
-	}return tx.Commit(ctx)
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Service) RetryCleanup(ctx context.Context, jobID string, code string) error {
