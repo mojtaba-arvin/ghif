@@ -239,6 +239,30 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	if recording.Status != "uploaded" || recording.Size != int64(len(audio)) || recording.SHA256 != fullHash {
 		t.Fatalf("unexpected finalized recording: %+v", recording)
 	}
+	var jobCount, outboxCount int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM processing_jobs WHERE recording_id=$1", recording.ID).Scan(&jobCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM processing_outbox o JOIN processing_jobs j ON j.id=o.job_id WHERE j.recording_id=$1", recording.ID).Scan(&outboxCount); err != nil {
+		t.Fatal(err)
+	}
+	if jobCount != 1 || outboxCount != 1 {
+		t.Fatalf("finalization created jobs=%d outbox=%d, want exactly one each", jobCount, outboxCount)
+	}
+	replayedFinalize := performRecordingRequest(handler, http.MethodPost,
+		"/v1/recordings/uploads/"+session.ID+"/finalize", owner.token, nil, nil)
+	if replayedFinalize.Code != http.StatusOK {
+		t.Fatalf("idempotent finalize status=%d body=%s", replayedFinalize.Code, replayedFinalize.Body.String())
+	}
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM processing_jobs WHERE recording_id=$1", recording.ID).Scan(&jobCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM processing_outbox o JOIN processing_jobs j ON j.id=o.job_id WHERE j.recording_id=$1", recording.ID).Scan(&outboxCount); err != nil {
+		t.Fatal(err)
+	}
+	if jobCount != 1 || outboxCount != 1 {
+		t.Fatalf("replayed finalization duplicated processing records: jobs=%d outbox=%d", jobCount, outboxCount)
+	}
 	validation, err := service.GetMediaValidation(ctx, recording.ID, owner.userID, owner.deviceID)
 	if err != nil {
 		t.Fatal(err)
