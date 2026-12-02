@@ -3,8 +3,8 @@ package identity
 import (
 	"crypto/hmac"
 	"crypto/rand"
-	"encoding/hex"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 )
