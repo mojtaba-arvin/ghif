@@ -119,13 +119,22 @@ func main() {
 	}
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	var workerDone chan struct{}
 	if recordingService != nil {
-		go recordingService.RunWorkers(signalCtx, logger)
+		workerDone = make(chan struct{})
+		go func() {
+			defer close(workerDone)
+			recordingService.RunWorkers(signalCtx, logger)
+		}()
 	}
 	logger.Info("ghif api starting", "address", listener.Addr().String())
 	err = httpserver.Serve(signalCtx, listener, httpapi.NewHandler(readiness, applicationRoutes), cfg.ShutdownTimeout, func() {
 		readiness.SetReady(false)
 	}, logger)
+	stop()
+	if workerDone != nil {
+		<-workerDone
+	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		logger.Error("ghif api stopped with error", "error", err)
 		os.Exit(1)
