@@ -136,6 +136,25 @@ func run(ctx context.Context) error {
 		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
 		return fmt.Errorf("write source media fixture: %w", err)
 	}
+	sourceObject, err := client.GetObject(ctx, sourceBucket, objectKey, minio.GetObjectOptions{})
+	if err != nil {
+		return fmt.Errorf("read source media fixture: %w", err)
+	}
+	backupFile, err := os.OpenFile(backupDir+"/media.wav", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		_ = sourceObject.Close()
+		return err
+	}
+	_, copyErr := io.Copy(backupFile, sourceObject)
+	closeObjectErr := sourceObject.Close()
+	closeFileErr := backupFile.Close()
+	if copyErr != nil || closeObjectErr != nil || closeFileErr != nil {
+		return errors.New("copy source media into protected backup directory failed")
+	}
+	backedUpBytes, err := os.ReadFile(backupDir + "/media.wav")
+	if err != nil || !validFixture(backedUpBytes, int64(len(objectBytes)), expectedHash) {
+		return errors.New("media backup fixture checksum validation failed")
+	}
 
 	dumpPath := backupDir + "/postgres.dump"
 	dumpFile, err := os.OpenFile(dumpPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
@@ -161,6 +180,14 @@ func run(ctx context.Context) error {
 	}
 	if info, statErr := os.Stat(dumpPath); statErr != nil || info.Size() == 0 {
 		return errors.New("database backup dump is empty")
+	}
+	dumpHash, err := fileSHA256(dumpPath)
+	if err != nil {
+		return fmt.Errorf("checksum database backup: %w", err)
+	}
+	manifest := fmt.Sprintf("%s  postgres.dump\\n%s  media.wav\\n", dumpHash, expectedHash)
+	if err = os.WriteFile(backupDir+"/SHA256SUMS", []byte(manifest), 0600); err != nil {
+		return fmt.Errorf("write backup checksum manifest: %w", err)
 	}
 
 	parsedURL, err := url.Parse(databaseURL)
@@ -193,6 +220,7 @@ func run(ctx context.Context) error {
 
 	targetURL := *parsedURL
 	targetURL.Path = "/" + targetDB
+	restoreStarted := time.Now()
 	restore := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", dockerNetwork,
 		"-v", backupMount+":/backup", "postgres:17.2", "pg_restore",
 		"--clean", "--if-exists", "--no-owner", "--exit-on-error", "--dbname", targetURL.String(), "/backup/postgres.dump")
@@ -230,25 +258,6 @@ func run(ctx context.Context) error {
 		_ = client.RemoveObject(cleanupCtx, targetBucket, objectKey, minio.RemoveObjectOptions{})
 		_ = client.RemoveBucket(cleanupCtx, targetBucket)
 	}()
-	sourceObject, err := client.GetObject(ctx, sourceBucket, objectKey, minio.GetObjectOptions{})
-	if err != nil {
-		return fmt.Errorf("read source media fixture: %w", err)
-	}
-	backupFile, err := os.OpenFile(backupDir+"/media.wav", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
-	if err != nil {
-		_ = sourceObject.Close()
-		return err
-	}
-	_, copyErr := io.Copy(backupFile, sourceObject)
-	closeObjectErr := sourceObject.Close()
-	closeFileErr := backupFile.Close()
-	if copyErr != nil || closeObjectErr != nil || closeFileErr != nil {
-		return errors.New("copy source media into protected backup directory failed")
-	}
-	backedUpBytes, err := os.ReadFile(backupDir + "/media.wav")
-	if err != nil || !validFixture(backedUpBytes, int64(len(objectBytes)), expectedHash) {
-		return errors.New("media backup fixture checksum validation failed")
-	}
 	restoredFile, err := os.Open(backupDir + "/media.wav")
 	if err != nil {
 		return err
@@ -302,9 +311,31 @@ func run(ctx context.Context) error {
 		return errors.New("corrupt object fixture unexpectedly passed validation")
 	}
 
-	fmt.Printf("backup/restore drill passed: database fixture restored; object size=%d sha256=%s; elapsed=%s\n",
-		len(restoredBytes), expectedHash, time.Since(started).Round(time.Millisecond))
+	restoreDuration := time.Since(restoreStarted).Round(time.Millisecond)
+	commit := os.Getenv("GITHUB_SHA")
+	if commit == "" {
+		commit = "local"
+	}
+	runID := os.Getenv("GITHUB_RUN_ID")
+	if runID == "" {
+		runID = "local"
+	}
+	fmt.Printf("backup/restore drill passed: commit=%s run=%s users=1 devices=1 recordings=1 object_size=%d sha256=%s restore_duration=%s total_duration=%s\n",
+		commit, runID, len(restoredBytes), expectedHash, restoreDuration, time.Since(started).Round(time.Millisecond))
 	return nil
+}
+
+func fileSHA256(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	digest := sha256.New()
+	if _, err = io.Copy(digest, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 func validFixture(data []byte, expectedSize int64, expectedSHA string) bool {
