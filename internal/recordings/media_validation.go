@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/mojtaba-arvin/ghif/internal/media"
 )
 
@@ -20,6 +22,9 @@ func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork
 	defer cancel()
 	object, err := s.store.Get(validationCtx, work.FinalObjectKey)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return ErrStorageUnavailable
 	}
 	metadata, parseErr := media.ValidateWAV(validationCtx, object, work.Session.ExpectedSize, media.Limits{
@@ -27,6 +32,9 @@ func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork
 	})
 	closeErr := object.Close()
 	if parseErr != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		code := mediaValidationErrorCode(parseErr)
 		if err = s.persistRejectedMediaValidation(ctx, work, declaredDuration, code); err != nil {
 			return err
@@ -104,11 +112,11 @@ func (s *Service) GetMediaValidation(ctx context.Context, recordingID, userID, d
 		&result.SampleRate,&result.Channels,&result.BitsPerSample,&result.VerifiedDurationMS,
 		&result.DataBytes,&result.MetadataBytes,&result.ContentTypeMismatch,&result.DurationMismatch,
 		&result.ErrorCode,&result.ValidatedAt)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return MediaValidation{}, err
-		}
+	if errors.Is(err, pgx.ErrNoRows) {
 		return MediaValidation{}, ErrNotFound
+	}
+	if err != nil {
+		return MediaValidation{}, err
 	}
 	return result, nil
 }
