@@ -50,9 +50,4 @@ jobs:
         env:
           BRANCH_RESULT: ${{ needs.branch-name.result }}
           COMMIT_RESULT: ${{ needs.commit-message.result }}
-        run: |
-          if [ "$BRANCH_RESULT" != "success" ] || [ "$COMMIT_RESULT" != "success" ]; then
-            echo "Policy validation did not succeed (branch=$BRANCH_RESULT, commits=$COMMIT_RESULT)" >&2
-            exit 1
-          fi
-          echo "All configured pull-request policy checks passed."
+        run: python3 scripts/check_policy_gate.py "$BRANCH_RESULT" "$COMMIT_RESULT"
