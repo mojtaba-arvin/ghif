@@ -128,7 +128,9 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 	if headErr == nil && head.Size == work.Session.ExpectedSize && storageInfoHasHash(head, work.Session.ExpectedSHA256) {
 		if validationErr := s.validateFinalObject(ctx, work); validationErr != nil {
 			if errors.Is(validationErr, ErrInvalidMedia) {
-				_ = s.FailFinalize(ctx, work, "media_validation_rejected")
+				if failErr := s.FailFinalize(ctx, work, "media_validation_rejected"); failErr != nil {
+					return Recording{}, fmt.Errorf("persist rejected media finalization: %w", failErr)
+				}
 			}
 			return Recording{}, validationErr
 		}
@@ -187,7 +189,9 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 	info = head
 	if validationErr := s.validateFinalObject(ctx, work); validationErr != nil {
 		if errors.Is(validationErr, ErrInvalidMedia) {
-			_ = s.FailFinalize(ctx, work, "media_validation_rejected")
+			if failErr := s.FailFinalize(ctx, work, "media_validation_rejected"); failErr != nil {
+				return Recording{}, fmt.Errorf("persist rejected media finalization: %w", failErr)
+			}
 		}
 		return Recording{}, validationErr
 	}
