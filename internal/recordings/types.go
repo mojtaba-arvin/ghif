@@ -79,7 +79,7 @@ type Service struct {
 func NewService(pool *pgxpool.Pool, store objectstore.Store, limits Limits) (*Service, error) {
 	if pool == nil || store == nil || limits.MaxBytes <= 0 || limits.PartBytes <= 0 ||
 		limits.PartBytes > limits.MaxBytes || limits.MaxParts <= 0 ||
-		(limits.MaxBytes+limits.PartBytes-1)/limits.PartBytes > int64(limits.MaxParts) ||
+		(limits.MaxBytes-1)/limits.PartBytes+1 > int64(limits.MaxParts) ||
 		limits.SessionTTL <= 0 || limits.Retention <= 0 || limits.MaxDuration <= 0 {
 		return nil, errors.New("invalid recording service dependencies or limits")
 	}
