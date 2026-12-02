@@ -1,0 +1,14 @@
+# Production override: deploy immutable GHCR digests without building from source.
+# Usage:
+#   docker compose -f compose.yaml -f compose.production.yaml pull
+#   docker compose -f compose.yaml -f compose.production.yaml up -d --no-build
+services:
+  api:
+    image: ${GHIF_API_IMAGE:?set GHIF_API_IMAGE to an immutable GHCR digest}
+    pull_policy: always
+    build: null
+
+  worker:
+    image: ${GHIF_WORKER_IMAGE:?set GHIF_WORKER_IMAGE to an immutable GHCR digest}
+    pull_policy: always
+    build: null
