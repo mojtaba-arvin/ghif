@@ -56,6 +56,7 @@ func Load(getenv func(string) string) (Config, error) {
 		RecordingRetention:   90 * 24 * time.Hour,
 		RecordingMaxDuration: 4 * time.Hour,
 	}
+	var err error
 	if raw := getenv("GHIF_HTTP_ADDR"); raw != "" {
 		cfg.HTTPAddr = strings.TrimSpace(raw)
 	}
