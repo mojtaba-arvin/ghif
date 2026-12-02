@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mojtaba-arvin/ghif/internal/config"
 	"github.com/mojtaba-arvin/ghif/internal/database"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
@@ -187,6 +186,3 @@ func runWorkerLoop(ctx context.Context, worker *processing.Worker, pollInterval 
 	}
 }
 
-// Keep the compile-time reference explicit: the worker owns its own pool and
-// does not share the API process's connection lifecycle.
-var _ *pgxpool.Pool
