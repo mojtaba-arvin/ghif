@@ -239,3 +239,15 @@ func TestVoxPipeDoesNotFollowRedirects(t *testing.T) {
 		t.Fatal("redirect target was contacted")
 	}
 }
+
+func TestVoxPipeClientRejectsUnboundedResponseConfiguration(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	_, err := NewVoxPipeClient(VoxPipeConfig{
+		BaseURL: server.URL, BearerToken: "test-token",
+		RequestTimeout: time.Second, MaxResponseBytes: (1 << 20) + 1,
+	})
+	if err == nil {
+		t.Fatal("expected response limit above 1 MiB to be rejected")
+	}
+}
