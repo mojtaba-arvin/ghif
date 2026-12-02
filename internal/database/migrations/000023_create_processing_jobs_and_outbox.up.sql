@@ -17,6 +17,7 @@ CREATE TABLE processing_jobs (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     started_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
+    CHECK (attempts <= max_attempts),
     CHECK ((lease_token IS NULL) = (lease_until IS NULL)),
     UNIQUE(recording_id, workflow_version)
 );
