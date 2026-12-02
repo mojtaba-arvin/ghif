@@ -26,13 +26,15 @@ Merged on `main` (December 2026):
 - Storage-backed VerifiedMediaSource and atomic enqueue in the same transaction as recording finalization (#45, PR #62).
 - Disposable paired PostgreSQL/object-store backup-and-restore drill (#49) and the self-hosted backup/restore runbook (#47, PRs #56/#61).
 
-Under implementation:
-- Explicitly managed processing worker process, health/readiness and operator controls (#45).
+Merged on `main`:
 - Authenticated owner/device-scoped local processing status API (PR #70).
-- Owner-configured, least-privilege VoxPipe service authentication, managed worker and opt-in development Compose profile (PR #66 is in exact-head CI; no real provider credentials are included).
-- Complete transcript/result retrieval and persistence depends on the tenant-safe VoxPipe contract tracked by #67 / VoxPipe #303; worker restart/retry and live provider acceptance remain outstanding (#45).
-- Account deletion and provider-side erasure guarantees remain outstanding (#46, #68 / VoxPipe #304).
-- Production API/worker images and full Docker Compose deployment remain outstanding (#71).
+- Tenant-scoped VoxPipe OIDC service authentication, separately managed worker process, bounded concurrency, provider readiness gate, graceful shutdown and opt-in processing Compose profile (PR #73).
+- Non-root, static API/worker images and default local Compose API + PostgreSQL + MinIO stack; exact-head image builds and Compose smoke are part of the protected PR policy gate (PR #75).
+
+Under implementation:
+- Complete transcript/result retrieval and persistence. VoxPipe PR #305 adds the tenant-safe result endpoint and dedicated `transcript:result:read` scope; Ghif integration and end-to-end acceptance remain open (#45 / #67).
+- Local account revocation and cleanup lifecycle (PR #78); provider-side erasure remains dependent on Ghif #68 / VoxPipe #304.
+- Versioned image publication, SBOM/provenance, multi-architecture digest promotion and tested upgrade/rollback remain release work; merged image builds are not a published production release.
 
 Not implemented yet:
 - Account deletion and complete cross-resource privacy lifecycle (#46).
@@ -45,34 +47,21 @@ The legacy `recordings.duration_ms` remains a client-declared hint. Only `record
 
 Requirements: Go 1.24+, Docker Engine and Docker Compose.
 
-1. Copy the local-only example configuration and start PostgreSQL + MinIO:
+1. Copy the local-only example configuration and start the API, PostgreSQL and MinIO from the production-style non-root images:
 
    ```sh
    cp .env.example .env
-   docker compose up -d
+   docker compose up -d --build
    ```
 
-2. Load local settings and apply migrations:
+2. Verify process health and configured dependency readiness:
 
    ```sh
-   set -a
-   . ./.env
-   set +a
-   make migrate-up
+   curl --fail http://localhost:8080/healthz
+   curl --fail http://localhost:8080/readyz
    ```
 
-3. Start the API:
-
-   ```sh
-   make run
-   ```
-
-4. Verify process health and configured dependency readiness:
-
-   ```sh
-   curl -i http://localhost:8080/healthz
-   curl -i http://localhost:8080/readyz
-   ```
+3. For explicit migration diagnostics, contributors with Go installed may still load `.env` and run `make migrate-up`. The API applies pending migrations at startup; Go is not required for normal local startup.
 
 The API applies pending migrations at startup when PostgreSQL is configured; `make migrate-up` is provided for explicit setup/deploy workflows. Compose persists database and object bytes in named volumes. `docker compose down` preserves them; `docker compose down -v` permanently deletes them.
 
