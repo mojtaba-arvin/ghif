@@ -15,7 +15,7 @@ ALLOWED_TYPES = (
 HEADER_PATTERN = re.compile(
     r"^(?P<type>" + "|".join(ALLOWED_TYPES) + r")"
     r"(?:\((?P<scope>[a-z0-9]+(?:-[a-z0-9]+)*)\))?"
-    r"(?P<breaking>!)?: (?P<summary>[^ ].*)$"
+    r"(?P<breaking>!)?: (?P<summary>\S.*)$"
 )
 VAGUE_SUMMARIES = {"updates", "work", "misc", "fix stuff", "wip"}
 
