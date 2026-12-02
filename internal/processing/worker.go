@@ -2,7 +2,10 @@ package processing
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -11,11 +14,13 @@ type WorkerConfig struct {
 	LeaseDuration time.Duration
 	PollInterval  time.Duration
 	Retry         RetryPolicy
+	ResultMaxBytes int64
 }
 
 type Worker struct {
 	repository *Repository
 	provider   Provider
+	resultProvider ResultProvider
 	source     VerifiedMediaSource
 	config     WorkerConfig
 }
@@ -26,7 +31,17 @@ func NewWorker(repository *Repository, provider Provider, source VerifiedMediaSo
 		config.Retry.BaseDelay <= 0 || config.Retry.MaxDelay < config.Retry.BaseDelay {
 		return nil, errors.New("invalid processing worker configuration")
 	}
-	return &Worker{repository: repository, provider: provider, source: source, config: config}, nil
+	resultProvider, ok := provider.(ResultProvider)
+	if !ok {
+		return nil, errors.New("processing provider must support immutable transcript result retrieval")
+	}
+	if config.ResultMaxBytes == 0 {
+		config.ResultMaxBytes = maxPersistedResultBytes
+	}
+	if config.ResultMaxBytes < 1024 || config.ResultMaxBytes > maxPersistedResultBytes {
+		return nil, errors.New("processing result size limit is outside the allowed bounds")
+	}
+	return &Worker{repository: repository, provider: provider, resultProvider: resultProvider, source: source, config: config}, nil
 }
 
 // RunOnce performs one bounded dispatch or status-poll operation. It is not
@@ -57,7 +72,7 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 		}
 		switch status.State {
 		case "completed":
-			return w.repository.MarkSucceeded(ctx, job.ID, job.LeaseToken)
+			return w.completeWithResult(ctx, job, job.ProviderSessionID)
 		case "failed":
 			return w.markProviderFailure(ctx, job, status)
 		case "cancelled":
@@ -106,7 +121,11 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 	}
 	switch session.State {
 	case "completed":
-		return w.repository.MarkSucceeded(ctx, job.ID, job.LeaseToken)
+		if err = w.repository.SaveProviderSession(ctx, job.ID, job.LeaseToken, session.ID); err != nil {
+			return err
+		}
+		job.ProviderSessionID = session.ID
+		return w.completeWithResult(ctx, job, session.ID)
 	case "queued", "processing", "failed":
 		status, statusErr := w.provider.Status(ctx, session.ID)
 		if statusErr != nil {
@@ -116,7 +135,7 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 			return w.markProviderFailure(ctx, job, status)
 		}
 		if status.State == "completed" {
-			return w.repository.MarkSucceeded(ctx, job.ID, job.LeaseToken)
+			return w.completeWithResult(ctx, job, session.ID)
 		}
 		return w.markProviderProcessing(ctx, job, status)
 	case "cancelled":
@@ -135,6 +154,7 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 	if err = w.repository.SaveProviderSession(ctx, job.ID, job.LeaseToken, session.ID); err != nil {
 		return err
 	}
+	job.ProviderSessionID = session.ID
 	if err = w.provider.Upload(ctx, session, media.Body, media.Size); err != nil {
 		if errors.Is(err, ErrVerifiedMediaMismatch) {
 			_ = w.provider.Cancel(ctx, session.ID)
@@ -152,7 +172,7 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 	}
 	switch accepted.State {
 	case "completed":
-		return w.repository.MarkSucceeded(ctx, job.ID, job.LeaseToken)
+		return w.completeWithResult(ctx, job, accepted.SessionID)
 	case "dead":
 		_, err = w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, "provider_job_dead", false, 0)
 		return err
@@ -176,7 +196,7 @@ func (w *Worker) poll(ctx context.Context, job Job) error {
 	}
 	switch status.State {
 	case "completed":
-		return w.repository.MarkSucceeded(ctx, job.ID, job.LeaseToken)
+		return w.completeWithResult(ctx, job, job.ProviderSessionID)
 	case "failed":
 		return w.markProviderFailure(ctx, job, status)
 	case "cancelled":
@@ -190,7 +210,7 @@ func (w *Worker) poll(ctx context.Context, job Job) error {
 		}
 		switch status.Job.State {
 		case "completed":
-			return w.repository.MarkSucceeded(ctx, job.ID, job.LeaseToken)
+			return w.completeWithResult(ctx, job, status.SessionID)
 		case "dead":
 			_, err = w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, "provider_job_dead", false, 0)
 			return err
@@ -207,13 +227,123 @@ func (w *Worker) poll(ctx context.Context, job Job) error {
 	}
 }
 
+
+func (w *Worker) completeWithResult(ctx context.Context, job Job, sessionID string) error {
+	if !validUUID(sessionID) {
+		return w.fail(ctx, job, ErrInvalidProviderResponse)
+	}
+	first, err := w.resultProvider.GetResult(ctx, sessionID, "", 0, 100, 0)
+	if err != nil {
+		return w.fail(ctx, job, err)
+	}
+	switch first.State {
+	case "not_ready", "pending":
+		return w.repository.SchedulePoll(ctx, job.ID, job.LeaseToken, w.config.PollInterval)
+	case "failed":
+		code := first.ErrorCode
+		if code == "" {
+			code = "provider_result_failed"
+		}
+		_, err = w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, code, false, 0)
+		return err
+	case "completed":
+		if first.Result == nil {
+			return w.fail(ctx, job, ErrInvalidProviderResponse)
+		}
+	default:
+		return w.fail(ctx, job, ErrInvalidProviderResponse)
+	}
+
+	result := *first.Result
+	if result.Offset != 0 || result.Limit != 100 || result.TotalSegments > 10000 {
+		return w.fail(ctx, job, ErrInvalidProviderResponse)
+	}
+	for pages := 0; result.NextOffset != nil; pages++ {
+		if pages >= 100 {
+			_, err = w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, "provider_result_too_large", false, 0)
+			return err
+		}
+		nextOffset := *result.NextOffset
+		page, pageErr := w.resultProvider.GetResult(ctx, sessionID, result.TranscriptID, result.Revision, 100, nextOffset)
+		if pageErr != nil {
+			return w.fail(ctx, job, pageErr)
+		}
+		if page.State == "not_ready" || page.State == "pending" {
+			return w.repository.SchedulePoll(ctx, job.ID, job.LeaseToken, w.config.PollInterval)
+		}
+		if page.State == "failed" {
+			code := page.ErrorCode
+			if code == "" {
+				code = "provider_result_failed"
+			}
+			_, err = w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, code, false, 0)
+			return err
+		}
+		if page.State != "completed" || page.Result == nil ||
+			!sameTranscriptMetadata(result, *page.Result) || page.Result.Offset != nextOffset {
+			return w.fail(ctx, job, ErrInvalidProviderResponse)
+		}
+		result.Segments = append(result.Segments, page.Result.Segments...)
+		result.NextOffset = page.Result.NextOffset
+	}
+	if len(result.Segments) != result.TotalSegments {
+		return w.fail(ctx, job, ErrInvalidProviderResponse)
+	}
+	result.Offset = 0
+	result.Limit = 100
+	result.NextOffset = nil
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		return w.fail(ctx, job, ErrInvalidProviderResponse)
+	}
+	if int64(len(encoded)) > w.config.ResultMaxBytes {
+		_, err = w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, "provider_result_too_large", false, 0)
+		return err
+	}
+
+	media, err := w.source.OpenVerified(ctx, job.RecordingID, job.UserID, job.DeviceID)
+	if err != nil {
+		return w.fail(ctx, job, err)
+	}
+	if media.Body == nil || media.Size < 1 || !strings.EqualFold(media.SHA256, result.AudioSHA256) {
+		if media.Body != nil {
+			_ = media.Body.Close()
+		}
+		_, markErr := w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, "provider_result_source_mismatch", false, 0)
+		return markErr
+	}
+	verifier, ok := media.Body.(interface{ Verified() bool })
+	if !ok {
+		_ = media.Body.Close()
+		_, markErr := w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, "verified_media_contract_invalid", false, 0)
+		return markErr
+	}
+	_, readErr := io.Copy(io.Discard, media.Body)
+	verified := verifier.Verified()
+	closeErr := media.Body.Close()
+	if readErr != nil || closeErr != nil || !verified {
+		_, markErr := w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, "provider_result_source_mismatch", false, 0)
+		return markErr
+	}
+	return w.repository.SaveResultAndSucceed(ctx, job.ID, job.LeaseToken, sessionID, result)
+}
+
+func sameTranscriptMetadata(a, b TranscriptResult) bool {
+	return a.SchemaVersion == b.SchemaVersion && a.TranscriptID == b.TranscriptID &&
+		a.Revision == b.Revision && a.AssetID == b.AssetID && a.Language == b.Language &&
+		a.Text == b.Text && a.Provider == b.Provider && a.Model == b.Model &&
+		a.ModelVersion == b.ModelVersion && a.AudioSHA256 == b.AudioSHA256 &&
+		a.GeneratedAt.Equal(b.GeneratedAt) && a.TotalSegments == b.TotalSegments &&
+		reflect.DeepEqual(a.Speakers, b.Speakers)
+}
+
 func (w *Worker) markProviderProcessing(ctx context.Context, job Job, status Status) error {
 	if status.Job == nil {
 		return w.fail(ctx, job, ErrInvalidProviderResponse)
 	}
 	switch status.Job.State {
 	case "completed":
-		return w.repository.MarkSucceeded(ctx, job.ID, job.LeaseToken)
+		return w.completeWithResult(ctx, job, status.SessionID)
 	case "dead":
 		_, err := w.repository.MarkFailure(ctx, job.ID, job.LeaseToken, "provider_job_dead", false, 0)
 		return err
