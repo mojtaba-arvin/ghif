@@ -270,14 +270,14 @@ func (r *Repository) RefreshSession(ctx context.Context, oldHash []byte, next Se
 		}
 		return AuthIdentity{}, ErrUnauthorized
 	}
-	_, err = tx.Exec(ctx, "UPDATE sessions SET revoked_at=$2,replaced_by_session_id=$3 WHERE id=$1", identity.SessionID, now, next.ID)
-	if err != nil {
-		return AuthIdentity{}, fmt.Errorf("consume old refresh token: %w", err)
-	}
 	_, err = tx.Exec(ctx, `INSERT INTO sessions(id,user_id,device_id,family_id,refresh_token_hash,expires_at)
 		VALUES($1,$2,NULLIF($3,'')::uuid,$4,$5,$6)`, next.ID, identity.UserID, identity.DeviceID, identity.FamilyID, next.RefreshHash, next.ExpiresAt)
 	if err != nil {
 		return AuthIdentity{}, fmt.Errorf("create rotated refresh session: %w", err)
+	}
+	_, err = tx.Exec(ctx, "UPDATE sessions SET revoked_at=$2,replaced_by_session_id=$3 WHERE id=$1", identity.SessionID, now, next.ID)
+	if err != nil {
+		return AuthIdentity{}, fmt.Errorf("consume old refresh token: %w", err)
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return AuthIdentity{}, fmt.Errorf("commit refresh rotation: %w", err)
