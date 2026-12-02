@@ -803,35 +803,29 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 		return err
 	}
 	if recordingID != "" {
+		var finalObjectKey, recordingStatus, userID, deviceID string
+		if err = tx.QueryRow(ctx, "SELECT COALESCE(object_key,''),status,user_id::text,device_id::text FROM recordings WHERE id=$1 FOR UPDATE", recordingID).
+			Scan(&finalObjectKey, &recordingStatus, &userID, &deviceID); err != nil {
+			return err
+		}
 		var pending int
 		if err = tx.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded'", recordingID).Scan(&pending); err != nil {
 			return err
 		}
-		if pending == 0 {
-			var finalObjectKey, recordingStatus string
-			if err = tx.QueryRow(ctx, "SELECT COALESCE(object_key,''),status FROM recordings WHERE id=$1", recordingID).Scan(&finalObjectKey, &recordingStatus); err != nil {
+		if pending == 0 && recordingStatus == "deletion_pending" {
+			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID); err != nil {
 				return err
 			}
-			if recordingStatus == "deletion_pending" {
-				if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID); err != nil {
-					return err
-				}
-				var userID, deviceID string
-				if err = tx.QueryRow(ctx, "SELECT user_id::text,device_id::text FROM recordings WHERE id=$1", recordingID).Scan(&userID, &deviceID); err != nil {
-					return err
-				}
-				if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "deleted", "deletion_pending", "deleted", "system"); err != nil {
-					return err
-				}
+			if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "deleted", "deletion_pending", "deleted", "system"); err != nil {
+				return err
 			}
-			if recordingStatus == "deletion_pending" && finalObjectKey != "" {
+			if finalObjectKey != "" {
 				if _, err = tx.Exec(ctx, "DELETE FROM storage_objects WHERE object_key=$1", finalObjectKey); err != nil {
 					return err
 				}
 			}
 		}
-	}
-	return tx.Commit(ctx)
+	}return tx.Commit(ctx)
 }
 
 func (s *Service) RetryCleanup(ctx context.Context, jobID string, code string) error {
