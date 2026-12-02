@@ -117,7 +117,11 @@ func (s *Service) handleFinalize(w http.ResponseWriter, r *http.Request) {
 		writeRecordingError(w, err)
 		return
 	}
-	writeRecordingJSON(w, http.StatusOK, recording)
+	status := http.StatusOK
+	if recording.Status == "finalizing" {
+		status = http.StatusAccepted
+	}
+	writeRecordingJSON(w, status, recording)
 }
 
 func (s *Service) handleCancelSession(w http.ResponseWriter, r *http.Request) {
