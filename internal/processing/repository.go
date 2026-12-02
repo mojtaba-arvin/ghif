@@ -79,6 +79,7 @@ func (r *Repository) EnqueueTx(ctx context.Context, tx pgx.Tx, recordingID, user
 		JOIN recording_media_validations v ON v.recording_id=rec.id
 		WHERE rec.id=$1 AND rec.user_id=$2 AND rec.device_id=$3 AND d.revoked_at IS NULL
 			AND rec.status='uploaded' AND rec.deleted_at IS NULL AND v.state='accepted'
+			AND v.verified_content_type='audio/wav'
 		FOR SHARE OF rec,d`, recordingID, userID, deviceID).Scan(&eligible)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotEligible
