@@ -674,8 +674,20 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 	if currentStatus != "uploaded" && currentStatus != "deletion_pending" {
 		return ErrNotFound
 	}
+	if _, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL,
+		completed_at=COALESCE(completed_at,now()),updated_at=now()
+		WHERE recording_id=$1 AND state IN ('queued','dispatching','processing','retryable_failure')`, recordingID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE processing_outbox o SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now()
+		FROM processing_jobs j WHERE o.job_id=j.id AND j.recording_id=$1 AND j.state='cancelled'`, recordingID); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE recording_id=$1", recordingID); err != nil {
 		return err
+	}
+	if currentStatus == "deletion_pending" {
+		return tx.Commit(ctx)
 	}
 	if objectKey == "" {
 		return ErrConflict
@@ -727,6 +739,15 @@ func (s *Service) ScheduleRetention(ctx context.Context) error {
 	}
 	rows.Close()
 	for _, item := range expired {
+		if _, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL,
+			completed_at=COALESCE(completed_at,now()),updated_at=now()
+			WHERE recording_id=$1 AND state IN ('queued','dispatching','processing','retryable_failure')`, item.id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE processing_outbox o SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now()
+			FROM processing_jobs j WHERE o.job_id=j.id AND j.recording_id=$1 AND j.state='cancelled'`, item.id); err != nil {
+			return err
+		}
 		if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE recording_id=$1", item.id); err != nil {
 			return err
 		}
