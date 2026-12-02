@@ -23,7 +23,7 @@ The reviewed public contract exposes:
 | Cancel | `DELETE /v1/ingestions/{session_id}` | 202 accepted |
 | Asset metadata | `GET /v1/assets/{asset_id}` | Tenant-scoped metadata; no private storage references |
 
-Authentication is bearer JWT. Required scopes are `ingestion:write` for create/upload/finalize/cancel and `ingestion:read` for status/assets. Tenant identity is derived from the verified bearer principal; the request body does not accept a tenant identifier.
+Authentication is bearer JWT. Required scopes are `ingestion:write` for create/upload/finalize/cancel, `ingestion:read` for status/assets and the dedicated `transcript:result:read` for complete ingestion result retrieval. The result scope does not grant lexical transcript search or indexing. Tenant identity is derived from the verified bearer principal; the request body does not accept a tenant identifier.
 
 Create request requires `expected_size_bytes`, lowercase 64-character `expected_sha256`, and `source.kind`. Optional fields include `content_type_hint` and source metadata. Supported source kinds are `file_upload`, `device_capture`, `telephony`, `live_stream`, and `import`.
 
@@ -35,7 +35,7 @@ Important contract boundary: VoxPipe's API receives media bytes through the cont
 
 The Consumer API derives tenant identity from the bearer principal. Ghif and VoxPipe are independently deployed; this design does not assume their JWT issuers, signing keys, or tenant IDs are shared.
 
-Before implementation, deployment configuration must define how Ghif obtains a VoxPipe credential whose verified principal maps to exactly one Ghif tenant and has only `ingestion:write` / `ingestion:read` scopes. Do not forward a Ghif end-user access token unless the deployments explicitly establish compatible issuer, audience, tenant and scope semantics. Do not put credentials in the database, logs, fake fixtures, or user-facing APIs.
+Before implementation, deployment configuration must define how Ghif obtains a VoxPipe credential whose verified principal maps to exactly one Ghif tenant and has only `ingestion:write` / `ingestion:read` / `transcript:result:read` scopes. Do not forward a Ghif end-user access token unless the deployments explicitly establish compatible issuer, audience, tenant and scope semantics. Do not put credentials in the database, logs, fake fixtures, or user-facing APIs.
 
 ## Ghif-owned durable job lifecycle
 
