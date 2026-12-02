@@ -2,8 +2,11 @@ package objectstore
 
 import (
 	"context"
+	"errors"
 	"io"
 )
+
+var ErrObjectNotFound = errors.New("object not found")
 
 type ObjectInfo struct {
 	Key         string
