@@ -76,7 +76,6 @@ func TestMinIORejectsUnsafeObjectKeys(t *testing.T) {
 	}
 }
 
-
 func TestMinIOMetadataMatchesPostgresRecord(t *testing.T) {
 	endpoint := os.Getenv("GHIF_TEST_S3_ENDPOINT")
 	databaseURL := os.Getenv("GHIF_TEST_DATABASE_URL")
@@ -94,11 +93,11 @@ func TestMinIOMetadataMatchesPostgresRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	store, err := NewMinIO(ctx, MinIOConfig{
-		Endpoint: endpoint,
+		Endpoint:  endpoint,
 		AccessKey: os.Getenv("GHIF_TEST_S3_ACCESS_KEY"),
 		SecretKey: os.Getenv("GHIF_TEST_S3_SECRET_KEY"),
-		Bucket: os.Getenv("GHIF_TEST_S3_BUCKET"),
-		Region: "us-east-1",
+		Bucket:    os.Getenv("GHIF_TEST_S3_BUCKET"),
+		Region:    "us-east-1",
 	})
 	if err != nil {
 		t.Fatal(err)
