@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"errors"
 	"time"
@@ -27,6 +28,10 @@ type TokenManager struct {
 func NewTokenManager(privateKey ed25519.PrivateKey, keyID, issuer, audience string) (*TokenManager, error) {
 	if len(privateKey) != ed25519.PrivateKeySize || keyID == "" || issuer == "" || audience == "" {
 		return nil, errors.New("invalid access token configuration")
+	}
+	derived := ed25519.NewKeyFromSeed(privateKey[:ed25519.SeedSize])
+	if !bytes.Equal(derived, privateKey) {
+		return nil, errors.New("access token private key is inconsistent")
 	}
 	publicKey := privateKey.Public().(ed25519.PublicKey)
 	return &TokenManager{privateKey: privateKey, publicKey: publicKey, keyID: keyID, issuer: issuer, audience: audience, ttl: 15 * time.Minute}, nil
