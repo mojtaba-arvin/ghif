@@ -14,18 +14,18 @@ import (
 )
 
 type fakeStoredObject struct {
-	data []byte
+	data        []byte
 	contentType string
-	etag string
-	metadata map[string]string
+	etag        string
+	metadata    map[string]string
 }
 
 type fakeStore struct {
-	mu sync.Mutex
-	objects map[string]fakeStoredObject
-	failPut bool
+	mu         sync.Mutex
+	objects    map[string]fakeStoredObject
+	failPut    bool
 	partialPut bool
-	failGet bool
+	failGet    bool
 	failDelete bool
 }
 
