@@ -158,6 +158,11 @@ func (r *Repository) ClaimNext(ctx context.Context, lease time.Duration) (Job, e
 		&job.State, &job.Attempts, &job.MaxAttempts, &job.IdempotencyKey,
 		&job.ProviderSessionID, &job.ProviderJobID, &job.LastErrorCode)
 	if errors.Is(err, pgx.ErrNoRows) {
+		// Commit stale-lease exhaustion updates even when no claimable job remains.
+		// Returning before Commit would roll back the terminal transition below.
+		if commitErr := tx.Commit(ctx); commitErr != nil {
+			return Job{}, commitErr
+		}
 		return Job{}, ErrNoJob
 	}
 	if err != nil {
