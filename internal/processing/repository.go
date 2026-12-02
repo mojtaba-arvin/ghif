@@ -14,8 +14,9 @@ import (
 )
 
 var (
-	ErrNotEligible = errors.New("recording is not eligible for processing")
-	ErrLeaseLost   = errors.New("processing lease lost")
+	ErrNotEligible       = errors.New("recording is not eligible for processing")
+	ErrLeaseLost         = errors.New("processing lease lost")
+	ErrRecordingNotFound = errors.New("recording not found")
 )
 
 type Job struct {
@@ -440,4 +441,62 @@ func validUUID(value string) bool {
 	}
 	decoded, err := hex.DecodeString(strings.ReplaceAll(value, "-", ""))
 	return err == nil && len(decoded) == 16
+}
+
+// ProcessingJobStatus is the user-safe projection of one local processing job.
+// Provider session IDs, idempotency keys and storage references are never exposed.
+type ProcessingJobStatus struct {
+	WorkflowVersion string     `json:"workflow_version"`
+	Provider        string     `json:"provider"`
+	State           string     `json:"state"`
+	Attempts        int        `json:"attempts"`
+	MaxAttempts     int        `json:"max_attempts"`
+	LastErrorCode   string     `json:"last_error_code,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	StartedAt       *time.Time `json:"started_at,omitempty"`
+	CompletedAt     *time.Time `json:"completed_at,omitempty"`
+}
+
+// ListRecordingStatuses returns processing history only when the authenticated
+// user and active device own the recording. A missing job is an empty result.
+func (r *Repository) ListRecordingStatuses(ctx context.Context, recordingID, userID, deviceID string) ([]ProcessingJobStatus, error) {
+	if !validUUID(recordingID) || !validUUID(userID) || !validUUID(deviceID) {
+		return nil, ErrRecordingNotFound
+	}
+	var owned bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM recordings rec
+		JOIN devices d ON d.id=rec.device_id
+		WHERE rec.id=$1 AND rec.user_id=$2 AND rec.device_id=$3
+			AND rec.deleted_at IS NULL AND d.revoked_at IS NULL
+	)`, recordingID, userID, deviceID).Scan(&owned)
+	if err != nil {
+		return nil, fmt.Errorf("check processing recording ownership: %w", err)
+	}
+	if !owned {
+		return nil, ErrRecordingNotFound
+	}
+	rows, err := r.pool.Query(ctx, `SELECT workflow_version,provider,state,attempts,max_attempts,
+		COALESCE(last_error_code,''),created_at,updated_at,started_at,completed_at
+		FROM processing_jobs WHERE recording_id=$1 ORDER BY created_at DESC,id DESC`, recordingID)
+	if err != nil {
+		return nil, fmt.Errorf("list recording processing status: %w", err)
+	}
+	defer rows.Close()
+	statuses := make([]ProcessingJobStatus, 0)
+	for rows.Next() {
+		var status ProcessingJobStatus
+		if err = rows.Scan(&status.WorkflowVersion, &status.Provider, &status.State,
+			&status.Attempts, &status.MaxAttempts, &status.LastErrorCode,
+			&status.CreatedAt, &status.UpdatedAt, &status.StartedAt, &status.CompletedAt); err != nil {
+			return nil, fmt.Errorf("scan recording processing status: %w", err)
+		}
+		status.LastErrorCode = sanitizeCode(status.LastErrorCode)
+		statuses = append(statuses, status)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate recording processing status: %w", err)
+	}
+	return statuses, nil
 }
