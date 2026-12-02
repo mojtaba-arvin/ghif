@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -45,7 +44,7 @@ func NewVoxPipeClient(cfg VoxPipeConfig) (*VoxPipeClient, error) {
 		Timeout: cfg.RequestTimeout,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &VoxPipeClient{base:base,token:cfg.BearerToken,client:client,maxResponseBytes:cfg.MaxResponseBytes},nil
+	return &VoxPipeClient{base:base,token:strings.TrimSpace(cfg.BearerToken),client:client,maxResponseBytes:cfg.MaxResponseBytes},nil
 }
 
 func (c *VoxPipeClient) Create(ctx context.Context, request CreateRequest, idempotencyKey string) (Session,error) {
@@ -64,6 +63,7 @@ func (c *VoxPipeClient) Create(ctx context.Context, request CreateRequest, idemp
 	response,err:=c.do(ctx,http.MethodPost,"/v1/ingestions",body,idempotencyKey,"application/json")
 	if err!=nil{return Session{},err}
 	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated { return Session{}, ErrInvalidProviderResponse }
 	var result struct{
 		SessionID string `json:"session_id"`
 		State string `json:"state"`
@@ -76,14 +76,14 @@ func (c *VoxPipeClient) Create(ctx context.Context, request CreateRequest, idemp
 		!strings.EqualFold(result.ExpectedSHA256,request.ExpectedSHA256) {
 		return Session{},ErrInvalidProviderResponse
 	}
-	uploadURL,err:=c.resolveUploadURL(result.UploadURL);if err!=nil{return Session{},err}
+	uploadURL,err:=c.resolveUploadURL(result.UploadURL,result.SessionID);if err!=nil{return Session{},err}
 	return Session{ID:result.SessionID,State:result.State,UploadURL:uploadURL,
 		ExpectedSizeBytes:result.ExpectedSizeBytes,ExpectedSHA256:result.ExpectedSHA256},nil
 }
 
 func (c *VoxPipeClient) Upload(ctx context.Context, session Session, body io.Reader, size int64) error {
 	if body==nil||size<1||session.ID==""||session.UploadURL==""||size!=session.ExpectedSizeBytes{return ErrInvalidProviderResponse}
-	uploadURL,err:=c.resolveUploadURL(session.UploadURL);if err!=nil{return err}
+	uploadURL,err:=c.resolveUploadURL(session.UploadURL,session.ID);if err!=nil{return err}
 	request,err:=http.NewRequestWithContext(ctx,http.MethodPut,uploadURL,body);if err!=nil{return err}
 	request.Header.Set("Authorization","Bearer "+c.token)
 	request.Header.Set("Content-Type","application/octet-stream")
@@ -102,6 +102,7 @@ func (c *VoxPipeClient) Finalize(ctx context.Context, session Session) (Accepted
 	response,err:=c.do(ctx,http.MethodPost,"/v1/ingestions/"+session.ID+"/finalize",nil,"","")
 	if err!=nil{return AcceptedJob{},err}
 	defer response.Body.Close()
+	if response.StatusCode != http.StatusAccepted { return AcceptedJob{}, ErrInvalidProviderResponse }
 	var result struct{
 		SessionID string `json:"session_id"`
 		JobID string `json:"job_id"`
@@ -117,6 +118,7 @@ func (c *VoxPipeClient) Status(ctx context.Context, sessionID string) (Status,er
 	response,err:=c.do(ctx,http.MethodGet,"/v1/ingestions/"+sessionID,nil,"","")
 	if err!=nil{return Status{},err}
 	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK { return Status{}, ErrInvalidProviderResponse }
 	var result struct{
 		SessionID string `json:"session_id"`
 		State string `json:"state"`
@@ -231,4 +233,3 @@ func parseRetryAfter(value string)time.Duration{
 }
 
 var _ Provider = (*VoxPipeClient)(nil)
-var _ = fmt.Sprintf
