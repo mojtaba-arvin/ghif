@@ -161,8 +161,8 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /v1/recordings/{recordingID}/media", mediaHandler)
-	mux.Handle("GET /v1/recordings/{recordingID}/download", mediaHandler)
+	mux.Handle("GET /v1/recording-media/{recordingID}", mediaHandler)
+	mux.Handle("GET /v1/recording-downloads/{recordingID}", mediaHandler)
 	t.Cleanup(func() {
 		_ = store.Delete(context.Background(), objectKey)
 	})
@@ -207,7 +207,7 @@ func TestAuthorizedMediaDeliveryVerifiesAndStreamsOnlyOwnedAssets(t *testing.T) 
 	if rangeResponse.Code != http.StatusOK || !bytes.Equal(rangeResponse.Body.Bytes(), f.audio) {
 		t.Fatalf("unsupported range must return complete representation: status=%d", rangeResponse.Code)
 	}
-	download := requestMedia(f.handler, "/v1/recordings/"+f.recordingID+"/download", f.ownerToken)
+	download := requestMedia(f.handler, "/v1/recording-downloads/"+f.recordingID, f.ownerToken)
 	if download.Code != http.StatusOK || !strings.Contains(download.Header().Get("Content-Disposition"), "attachment") {
 		t.Fatalf("download response status=%d headers=%v", download.Code, download.Header())
 	}
@@ -283,9 +283,9 @@ func TestMediaDeliveryCancellationClosesReaderAndReleasesDeletionLock(t *testing
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /v1/recordings/{recordingID}/media", handler)
+	mux.Handle("GET /v1/recording-media/{recordingID}", handler)
 	ctx, cancel := context.WithCancel(context.Background())
-	req := httptest.NewRequest(http.MethodGet, "/v1/recordings/"+f.recordingID+"/media", nil).WithContext(ctx)
+	req := httptest.NewRequest(http.MethodGet, "/v1/recording-media/"+f.recordingID, nil).WithContext(ctx)
 	req.Header.Set("Authorization", "Bearer "+f.ownerToken)
 	response := httptest.NewRecorder()
 	done := make(chan struct{})
