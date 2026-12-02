@@ -184,9 +184,7 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deletion_pending',updated_at=now() WHERE id=$1", rec.id); err != nil {
 				return err
 			}
-			if _, err = tx.Exec(ctx, `INSERT INTO recording_events(id,recording_id,user_id,device_id,sequence_no,event_type,from_status,to_status,actor_type)
-				SELECT $1,$2,$3,$4,COALESCE(max(sequence_no),0)+1,'deletion_requested',$5,'deletion_pending','system'
-				FROM recording_events WHERE recording_id=$2`, mustNewID(), rec.id, userID, rec.deviceID, rec.state); err != nil {
+			if err = insertAccountDeletionEvent(ctx, tx, rec.id, userID, rec.deviceID, "deletion_requested", rec.state, "deletion_pending"); err != nil {
 				return fmt.Errorf("record account recording deletion event: %w", err)
 			}
 		}
@@ -265,9 +263,7 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1", rec.id); err != nil {
 				return err
 			}
-			if _, err = tx.Exec(ctx, `INSERT INTO recording_events(id,recording_id,user_id,device_id,sequence_no,event_type,from_status,to_status,actor_type)
-				SELECT $1,$2,$3,$4,COALESCE(max(sequence_no),0)+1,'deleted','deletion_pending','deleted','system'
-				FROM recording_events WHERE recording_id=$2`, mustNewID(), rec.id, userID, rec.deviceID); err != nil {
+			if err = insertAccountDeletionEvent(ctx, tx, rec.id, userID, rec.deviceID, "deleted", "deletion_pending", "deleted"); err != nil {
 				return err
 			}
 		}
@@ -279,12 +275,15 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 	return tx.Commit(ctx)
 }
 
-func mustNewID() string {
+func insertAccountDeletionEvent(ctx context.Context, tx pgx.Tx, recordingID, userID, deviceID, eventType, fromStatus, toStatus string) error {
 	id, err := newID()
 	if err != nil {
-		panic(err)
+		return err
 	}
-	return id
+	_, err = tx.Exec(ctx, `INSERT INTO recording_events(id,recording_id,user_id,device_id,sequence_no,event_type,from_status,to_status,actor_type)
+		SELECT $1,$2,$3,$4,COALESCE(max(sequence_no),0)+1,$5,$6,$7,'system'
+		FROM recording_events WHERE recording_id=$2`, id, recordingID, userID, deviceID, eventType, fromStatus, toStatus)
+	return err
 }
 
 func refreshAccountDeletionState(ctx context.Context, tx pgx.Tx, userID, requestID string) error {
@@ -305,10 +304,6 @@ func refreshAccountDeletionState(ctx context.Context, tx pgx.Tx, userID, request
 			state = "provider_pending"
 		}
 	}
-	var completedAt any
-	if state == "completed" {
-		completedAt = time.Now().UTC()
-	}
 	if _, err := tx.Exec(ctx, `UPDATE account_deletion_requests SET state=$2,
 		local_completed_at=CASE WHEN $3=0 THEN COALESCE(local_completed_at,now()) ELSE local_completed_at END,
 		completed_at=CASE WHEN $2='completed' THEN COALESCE(completed_at,now()) ELSE NULL END
@@ -319,7 +314,6 @@ func refreshAccountDeletionState(ctx context.Context, tx pgx.Tx, userID, request
 		phone_e164=CASE WHEN $3=0 THEN NULL ELSE phone_e164 END,
 		deletion_completed_at=CASE WHEN $2='completed' THEN COALESCE(deletion_completed_at,now()) ELSE NULL END,
 		updated_at=now() WHERE id=$1`, userID, state, localPending)
-	_ = completedAt
 	return err
 }
 
