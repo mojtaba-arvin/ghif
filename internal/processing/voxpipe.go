@@ -338,14 +338,6 @@ func validDigest(value string) bool {
 	return err == nil && len(decoded) == 32
 }
 
-func validUUID(value string) bool {
-	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
-		return false
-	}
-	decoded, err := hex.DecodeString(strings.ReplaceAll(value, "-", ""))
-	return err == nil && len(decoded) == 16
-}
-
 func validSessionState(value string) bool {
 	switch value {
 	case "created", "receiving", "finalizing", "queued", "processing", "completed", "failed", "cancelled", "expired":
