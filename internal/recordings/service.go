@@ -92,7 +92,6 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 	return PartReceipt{PartNumber: partNumber, Size: work.ExpectedSize, SHA256: work.ExpectedHash, Status: "stored"}, nil
 }
 
-
 func matchesSupportedMediaHeader(header []byte) bool {
 	return len(header) >= 12 && string(header[:4]) == "RIFF" && string(header[8:12]) == "WAVE"
 }
