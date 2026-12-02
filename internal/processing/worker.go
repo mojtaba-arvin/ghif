@@ -3,7 +3,6 @@ package processing
 import (
 	"context"
 	"errors"
-	"io"
 	"strings"
 	"time"
 )
@@ -168,4 +167,3 @@ func(w *Worker)retryDelay(attempt int,providerDelay time.Duration)time.Duration{
 	return delay
 }
 
-var _ io.Closer
