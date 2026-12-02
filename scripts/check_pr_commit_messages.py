@@ -9,6 +9,7 @@ import re
 import sys
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from check_commit_message import validate_commit_message
@@ -41,9 +42,13 @@ def _next_link(link_header: str) -> str | None:
         if 'rel="next"' not in part:
             continue
         match = re.search(r"<([^>]+)>", part)
-        if match:
-            return match.group(1)
-        raise RuntimeError("Malformed GitHub pagination Link header")
+        if not match:
+            raise RuntimeError("Malformed GitHub pagination Link header")
+        next_url = match.group(1)
+        parsed = urlparse(next_url)
+        if parsed.scheme != "https" or parsed.hostname != "api.github.com":
+            raise RuntimeError("Refusing an untrusted GitHub pagination URL")
+        return next_url
     return None
 
 
@@ -78,6 +83,8 @@ def fetch_pull_request_commits(
             commit = item.get("commit")
             if not isinstance(commit, dict) or not isinstance(commit.get("message"), str):
                 raise RuntimeError("GitHub commit record is missing its full message")
+            if not isinstance(item.get("sha"), str) or not item["sha"]:
+                raise RuntimeError("GitHub commit record is missing its SHA")
             commits.append(item)
         url = _next_link(link_header)
 
@@ -96,16 +103,18 @@ def validate_pull_request(repo: str, number: int, token: str, opener=None) -> li
     if title_error:
         errors.append(f"PR title: {title_error}")
     if title.split(":", 1)[0].endswith("!") and not re.search(
-        r"(?m)^BREAKING CHANGE:\s*\S", body
+        r"(?m)^BREAKING CHANGE:[ \\t]*\\S", body
     ):
-        errors.append("PR title marks a breaking change but PR body has no non-empty BREAKING CHANGE section")
+        errors.append(
+            "PR title marks a breaking change but PR body has no non-empty BREAKING CHANGE section"
+        )
 
     commits = fetch_pull_request_commits(repo, number, token, opener)
     for index, item in enumerate(commits, start=1):
         message = item["commit"]["message"]
         diagnostic = validate_commit_message(message)
         if diagnostic:
-            sha = item.get("sha", "unknown SHA")
+            sha = item["sha"]
             subject = message.splitlines()[0] if message else "<empty>"
             errors.append(f"PR commit {index} ({sha}) {subject!r}: {diagnostic}")
     return errors
@@ -116,7 +125,10 @@ def main() -> int:
     token = os.environ.get("GITHUB_TOKEN", "")
     number_text = os.environ.get("PR_NUMBER", "")
     if not repo or not token or not number_text.isdigit():
-        print("GITHUB_REPOSITORY, GITHUB_TOKEN, and numeric PR_NUMBER are required", file=sys.stderr)
+        print(
+            "GITHUB_REPOSITORY, GITHUB_TOKEN, and numeric PR_NUMBER are required",
+            file=sys.stderr,
+        )
         return 2
 
     try:
