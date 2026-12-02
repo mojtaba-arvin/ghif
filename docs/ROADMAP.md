@@ -1,6 +1,6 @@
 # Ghif roadmap (2026-12)
 
-**Status:** Go HTTP foundation (#14), PostgreSQL/migrations/MinIO infrastructure (#15) and identity/OTP/device registry (#17) are merged. #17 merge commit: `2a896af33bfcd7f82e41276bbde554fd2495f4cb`. Recording ingestion is being implemented on `feat/issue-18-recording-ingestion-final` (migrations 000012–000021, authenticated upload/finalization/cleanup APIs and sequenced lifecycle audit events); it is not yet merged or CI-verified. Processing (#19) remains gated on #18 stabilization. MIT remains unchanged; #3 is still an owner decision.
+**Status:** #14 HTTP foundation, #15 PostgreSQL/MinIO, #17 identity/devices and #18 recording ingestion are merged. #18 was validated on exact head by run `46821348501`; merge commit: `1ff689b26872bec1aec35057511c87aa46a993c8`. PR #30's processing/adapter design is merged as `5dae2e3520d5b1a590ca67a852a5fd1d3ba5a97b`. Issue #35 media validation, #34 media delivery and #19 processing implementation are active, separate workstreams. MIT remains unchanged; Remote Vault #2 remains provisional.
 
 ## Product goal
 
@@ -31,16 +31,18 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 
 **Exit:** authenticated users can register/revoke devices with tests for replay, brute force, expiry and authorization boundaries.
 
-## G2 — Recording metadata and ingestion (implementation in progress)
+## G2 — Recording metadata, ingestion and media delivery
 
 - Recording lifecycle state machine and metadata contract.
-- [ ] Streaming upload session with resumable chunks, bounded sizes and timeouts (current #18 branch).
-- [ ] MIME/container signature validation, declared-duration cap, SHA-256 integrity and idempotency (duration is a client-declared hint, not yet parsed from media).
+- [x] Streaming upload session with resumable chunks, bounded sizes and timeouts (#18 merged).
+- [ ] Independent media parsing and verified metadata (#35; initial scope is RIFF/WAVE PCM only; legacy duration remains an untrusted hint).
 - [x] Reuse the merged MinIO/S3-compatible Store adapter; local Compose MinIO is the integration-test target.
-- [ ] Persist upload/session/part/cleanup state in PostgreSQL; mark uploaded only after object Head and SHA/size verification plus metadata commit.
-- [ ] Retention, deletion, retry and DB-ledger-driven cleanup (the Store has no List/multipart API).
+- [x] Persist upload/session/part/cleanup state in PostgreSQL; mark uploaded only after durable object Head and SHA/size verification (#18 merged).
+- [x] Retention, deletion, retry and DB-ledger-driven cleanup (#18 merged).
 
-**Exit:** a recording can be uploaded/resumed, verified, retrieved under authorization and deleted with auditable lifecycle transitions.
+- [ ] Authorized bounded media streaming (#34), independent of processing availability.
+
+**Exit:** a recording can be uploaded/resumed, independently validated, retrieved under authorization and deleted with auditable lifecycle transitions.
 
 ## G3 — Durable processing and VoxPipe adapter
 
@@ -93,4 +95,4 @@ Mobile clients must not depend on Ghif's internal routes, Go packages, database 
 - #2 — standalone Remote Vault Contract repository/specification.
 - #3 — license decision (MIT vs Apache-2.0).
 - #13 — initial Go HTTP foundation (merged).
-- #11 — require the actual CI policy gate on protected main (still open; current ruleset protects deletion/non-fast-forward only and does not require status checks).\n- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (merged in PR #24).\n- #17 — identity, OTP, sessions and device registry (merged in PR #25; commit 2a896af33bfcd7f82e41276bbde554fd2495f4cb).\n- #18 — recording ingestion (implementation in progress on feat/issue-18-recording-ingestion-final; not merged).\n- #19 — durable processing and VoxPipe adapter (gated on #18 merge and stable finalization semantics).
+- #11 — require the actual CI policy gate on protected main (still open; current ruleset protects deletion/non-fast-forward only and does not require status checks).\n- #15 — PostgreSQL, migrations, Docker Compose and MinIO/S3 local infrastructure (merged in PR #24).\n- #17 — identity, OTP, sessions and device registry (merged in PR #25; commit 2a896af33bfcd7f82e41276bbde554fd2495f4cb).\n- #18 — recording ingestion (implementation in progress on feat/issue-18-recording-ingestion-final; not merged).\n- #19 — durable processing and VoxPipe adapter (design merged in PR #30; implementation must consume only #35 accepted validation state).\n- #34 — authorized streaming playback/download.\n- #35 — bounded independent media validation and verified metadata.
