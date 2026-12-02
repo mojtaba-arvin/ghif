@@ -71,7 +71,7 @@ type VerifiedMedia struct {
 }
 
 type VerifiedMediaSource interface {
-	OpenVerified(context.Context, string) (VerifiedMedia, error)
+	OpenVerified(context.Context, string, string, string) (VerifiedMedia, error)
 }
 
 type RetryPolicy struct {
