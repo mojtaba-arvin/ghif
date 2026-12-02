@@ -121,6 +121,9 @@ func scanSession(row pgx.Row) (Session, error) {
 }
 
 func (s *Service) GetSession(ctx context.Context, userID, deviceID, sessionID string) (Session, []PartReceipt, error) {
+	if !validUUID(sessionID) {
+		return Session{}, nil, ErrNotFound
+	}
 	session, err := scanSession(s.pool.QueryRow(ctx, `SELECT id,recording_id,status,content_type,expected_size,expected_sha256,part_size,expected_parts,expires_at,created_at
 		FROM upload_sessions WHERE id=$1 AND user_id=$2 AND device_id=$3`, sessionID, userID, deviceID))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -146,6 +149,9 @@ func (s *Service) GetSession(ctx context.Context, userID, deviceID, sessionID st
 }
 
 func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID string, partNumber int, partHash string) (Session, partWork, error) {
+	if !validUUID(sessionID) {
+		return Session{}, partWork{}, ErrNotFound
+	}
 	partHash = strings.ToLower(partHash)
 	if !validSHA256(partHash) {
 		return Session{}, partWork{}, ErrInvalidInput
@@ -289,6 +295,9 @@ func (s *Service) FailPart(ctx context.Context, work partWork, code string) erro
 }
 
 func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID string) (finalizationWork, error) {
+	if !validUUID(sessionID) {
+		return finalizationWork{}, ErrNotFound
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return finalizationWork{}, err
@@ -459,6 +468,9 @@ func (s *Service) FailFinalize(ctx context.Context, work finalizationWork, code 
 }
 
 func (s *Service) CancelSession(ctx context.Context, userID, deviceID, sessionID string) error {
+	if !validUUID(sessionID) {
+		return ErrNotFound
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -536,6 +548,9 @@ func getRecordingTx(ctx context.Context, tx queryRower, id, userID, deviceID str
 }
 
 func (s *Service) GetRecording(ctx context.Context, id, userID, deviceID string) (Recording, error) {
+	if !validUUID(id) {
+		return Recording{}, ErrNotFound
+	}
 	return getRecordingTx(ctx, s.pool, id, userID, deviceID)
 }
 
@@ -560,6 +575,9 @@ func (s *Service) ListRecordings(ctx context.Context, userID, deviceID string) (
 }
 
 func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordingID string) error {
+	if !validUUID(recordingID) {
+		return ErrNotFound
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
