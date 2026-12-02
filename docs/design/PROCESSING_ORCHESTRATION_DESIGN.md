@@ -1,6 +1,6 @@
 # Durable processing and VoxPipe Consumer adapter design (Issue #19)
 
-**Status:** the design contract is merged in PR #30. Processing scaffolding is implemented separately in PR #43 against the #35 validation branch: durable job/outbox schema, lease-fenced repository operations, a bounded worker seam and a versioned VoxPipe Consumer HTTP adapter. It is not mounted or connected to recording finalization. #35 must merge before the processing branch can be retargeted to main and validated end-to-end.
+**Status:** the design contract is merged in PR #30. Processing scaffolding is implemented separately in PR #44 against the #35 validation branch: durable job/outbox schema, lease-fenced repository operations, a bounded worker seam and a versioned VoxPipe Consumer HTTP adapter. It is not mounted or connected to recording finalization. #35 must merge before the processing branch can be retargeted to main and validated end-to-end.
 
 ## Product and ownership boundary
 
