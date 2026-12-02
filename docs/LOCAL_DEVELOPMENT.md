@@ -64,10 +64,15 @@ Generate independent local-only secrets with `openssl rand -base64 32`; do not r
 The optional Kavenegar adapter is never called in CI. The deterministic in-memory fake delivery provider is used by tests only. If auth is disabled, no identity routes are mounted. If auth is enabled, OTP delivery requires the configured owner-provided provider; no plaintext OTP, refresh token or provider key is written to application logs or PostgreSQL.
 
 
-## Recording ingestion (issue #18 implementation branch)
+## Recording ingestion (Issue #18 merged into main)
 
 The recording API is mounted only when identity is enabled and PostgreSQL plus an S3-compatible store are configured. Start the local Compose services from `.env.example`, then provide owner-managed identity secrets and local MinIO credentials in your untracked `.env`. Kavenegar credentials are optional only if the owner chooses that delivery provider; CI and tests use no SMS provider or production credentials.
 
 Recording limits are server-owned and configurable with `GHIF_RECORDING_MAX_BYTES`, `GHIF_RECORDING_PART_BYTES`, `GHIF_RECORDING_MAX_PARTS`, `GHIF_RECORDING_SESSION_TTL`, `GHIF_RECORDING_RETENTION` and `GHIF_RECORDING_MAX_DURATION`. Defaults are 512 MiB per recording, 8 MiB per part, 64 parts, 24-hour upload sessions, 90-day retention and a 4-hour declared-duration cap. The server requires known Content-Length, verifies each part and the concatenated SHA-256, and never accepts an object key from the client.
 
-For local integration tests, set `GHIF_TEST_DATABASE_URL`, `GHIF_TEST_S3_ENDPOINT`, `GHIF_TEST_S3_ACCESS_KEY`, `GHIF_TEST_S3_SECRET_KEY` and `GHIF_TEST_S3_BUCKET` to the disposable Compose PostgreSQL/MinIO services. Tests create unique temporary MinIO buckets and synthetic WAV bytes; they do not contact cloud services or send SMS. The recording endpoints remain unavailable when identity or object storage is not configured.
+For local integration tests, set `GHIF_TEST_DATABASE_URL`, `GHIF_TEST_S3_ENDPOINT`, `GHIF_TEST_S3_ACCESS_KEY`, `GHIF_TEST_S3_SECRET_KEY` and `GHIF_TEST_S3_BUCKET` to the disposable Compose PostgreSQL/MinIO services. Tests use synthetic WAV bytes, a shared disposable MinIO bucket and random object keys; they do not contact production cloud services or send SMS. The recording endpoints remain unavailable when identity or object storage is not configured.
+
+
+## Processing (Issue #19 scaffold)
+
+Processing is optional and disabled by default. The current worker/provider scaffold does not start from cmd/ghif, recording finalization does not enqueue a processing job, and no Ghif storage-backed VerifiedMediaSource or production VoxPipe tenant credential mapping is configured. Upload validation and authorized media retrieval work independently of VoxPipe. Do not expect transcripts or processing status endpoints. See docs/design/PROCESSING_WORKER_IMPLEMENTATION.md for the current boundary and limitations.
