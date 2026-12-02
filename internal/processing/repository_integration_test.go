@@ -168,10 +168,20 @@ func TestProcessingRepositoryLeasesPollAndCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if poll.ID != job.ID || poll.State != "processing" || poll.LeaseToken == "" {
+	if poll.ID != job.ID || poll.State != "processing" || poll.LeaseToken == "" || poll.Attempts != 1 {
 		t.Fatalf("unexpected poll claim: %+v", poll)
 	}
-	if err = repository.MarkSucceeded(ctx, poll.ID, poll.LeaseToken); err != nil {
+	if _, err = pool.Exec(ctx, "UPDATE processing_jobs SET lease_until=now()-interval '1 second' WHERE id=$1", job.ID); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := repository.ClaimPollable(ctx, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.ID != job.ID || recovered.Attempts != 2 || recovered.LeaseToken == poll.LeaseToken {
+		t.Fatalf("stale poll lease was not fenced and counted: %+v", recovered)
+	}
+	if err = repository.MarkSucceeded(ctx, recovered.ID, recovered.LeaseToken); err != nil {
 		t.Fatal(err)
 	}
 	var state, outboxState string
@@ -211,21 +221,19 @@ func TestProcessingRepositoryFencesStaleLeaseAndBoundsRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.LeaseToken == second.LeaseToken {
-		t.Fatal("stale worker lease token was reused")
+	if first.LeaseToken == second.LeaseToken || second.Attempts != 2 {
+		t.Fatalf("stale worker lease was not fenced and counted: first=%+v second=%+v", first, second)
 	}
 	sessionID, _ := newUUID()
 	if err = repository.SaveProviderSession(ctx, staleJob.ID, first.LeaseToken, sessionID); !errors.Is(err, ErrLeaseLost) {
 		t.Fatalf("stale worker update: %v", err)
 	}
-	if _, err = repository.MarkFailure(ctx, staleJob.ID, second.LeaseToken, "temporary_error", true, 0); err != nil {
+	state, err := repository.MarkFailure(ctx, staleJob.ID, second.LeaseToken, "temporary_error", true, 0)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = pool.Exec(ctx, "UPDATE processing_jobs SET state='terminal_failure' WHERE id=$1", staleJob.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = pool.Exec(ctx, "UPDATE processing_outbox SET state='completed' WHERE job_id=$1", staleJob.ID); err != nil {
-		t.Fatal(err)
+	if state != "terminal_failure" {
+		t.Fatalf("stale recovery exhausted retry budget but state=%s", state)
 	}
 
 	retryRecording := insertProcessingRecording(t, ctx, pool, "accepted")
