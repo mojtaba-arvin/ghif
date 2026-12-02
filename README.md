@@ -33,11 +33,12 @@ Merged on `main`:
 
 Under implementation:
 - Complete transcript/result retrieval and persistence. VoxPipe PR #305 adds the tenant-safe result endpoint and dedicated `transcript:result:read` scope; Ghif integration and end-to-end acceptance remain open (#45 / #67).
-- Local account revocation and cleanup lifecycle (PR #78); provider-side erasure remains dependent on Ghif #68 / VoxPipe #304.
-- Versioned image publication, SBOM/provenance, multi-architecture digest promotion and tested upgrade/rollback remain release work; merged image builds are not a published production release.
+- Complete transcript/result retrieval and persistence is under PR #84, integrating VoxPipe PR #305's tenant-safe result endpoint and dedicated `transcript:result:read` capability. Exact-head acceptance is pending; no live provider transcription is claimed without owner-managed OIDC credentials and tenant mapping.
+- Local account revocation, session/device invalidation and cleanup ledger are merged (PR #78). Provider-side erasure remains pending Ghif #68 / VoxPipe #304; accounts with provider references stay `provider_pending`.
+- Multi-architecture GHCR publication, SBOM/provenance attestations and digest-pinned production deployment are being added under Issue #71. Existing PR #75 already delivered non-root API/worker images and the local Compose stack; a merged build is not itself a published release.
 
 Not implemented yet:
-- Account deletion and complete cross-resource privacy lifecycle (#46).
+- Verifiable provider-side erasure and retention completion (#68 / VoxPipe #304).
 - Additional media containers/codecs, transcoding, speech recognition and forced alignment.
 - Remote Vault v1 compatibility. Its draft remains provisional and is not required for local self-hosting.
 
@@ -91,6 +92,7 @@ PostgreSQL/MinIO integration tests use disposable local services. They do not re
 - [Architecture](docs/ARCHITECTURE.md)
 - [Delivery roadmap](docs/ROADMAP.md)
 - [Local development](docs/LOCAL_DEVELOPMENT.md)
+- [Container deployment, image verification, upgrade and rollback](docs/CONTAINERS.md)
 - [Recording ingestion state machine and contract](docs/design/RECORDING_INGESTION_DESIGN.md)
 - [Media validation contract](docs/design/MEDIA_VALIDATION_CONTRACT.md)
 - [Media delivery contract](docs/design/MEDIA_DELIVERY_CONTRACT.md)
