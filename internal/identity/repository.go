@@ -286,14 +286,19 @@ func (r *Repository) RefreshSession(ctx context.Context, oldHash []byte, next Se
 	return identity, nil
 }
 
-func (r *Repository) SessionActive(ctx context.Context, sessionID, userID string) bool {
+func (r *Repository) SessionPrincipal(ctx context.Context, sessionID, userID string) (string, bool) {
+	var deviceID string
 	var active bool
-	err := r.pool.QueryRow(ctx, `SELECT EXISTS(
-		SELECT 1 FROM sessions s LEFT JOIN devices d ON d.id=s.device_id
-		WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now()
-		AND (s.device_id IS NULL OR d.revoked_at IS NULL)
-	)`, sessionID, userID).Scan(&active)
-	return err == nil && active
+	err := r.pool.QueryRow(ctx, `SELECT COALESCE(s.device_id::text,''), (s.revoked_at IS NULL AND s.expires_at>now()
+		AND (s.device_id IS NULL OR d.revoked_at IS NULL))
+		FROM sessions s LEFT JOIN devices d ON d.id=s.device_id
+		WHERE s.id=$1 AND s.user_id=$2`, sessionID, userID).Scan(&deviceID, &active)
+	return deviceID, err == nil && active
+}
+
+func (r *Repository) SessionActive(ctx context.Context, sessionID, userID string) bool {
+	_, active := r.SessionPrincipal(ctx, sessionID, userID)
+	return active
 }
 
 func (r *Repository) Logout(ctx context.Context, sessionID string) error {
