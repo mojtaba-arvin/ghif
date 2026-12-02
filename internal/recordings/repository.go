@@ -778,7 +778,7 @@ func (s *Service) ClaimCleanup(ctx context.Context) (string, string, string, str
 		return "", "", "", "", ErrNotFound
 	}
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 	leaseToken, err := newUUID()
 	if err != nil {
