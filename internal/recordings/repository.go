@@ -129,7 +129,7 @@ func (s *Service) GetSession(ctx context.Context, userID, deviceID, sessionID st
 	if err != nil {
 		return Session{}, nil, fmt.Errorf("get upload session: %w", err)
 	}
-	rows, err := s.pool.Query(ctx, "SELECT part_number,actual_size,sha256_hex,status FROM upload_parts WHERE session_id=$1 ORDER BY part_number", sessionID)
+	rows, err := s.pool.Query(ctx, "SELECT part_number,COALESCE(actual_size,0),sha256_hex,status FROM upload_parts WHERE session_id=$1 ORDER BY part_number", sessionID)
 	if err != nil {
 		return Session{}, nil, fmt.Errorf("list upload parts: %w", err)
 	}
