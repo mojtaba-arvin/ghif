@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from scripts.check_pr_commit_messages import fetch_pull_request_commits, validate_pull_request
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from check_pr_commit_messages import fetch_pull_request_commits, validate_pull_request
 
 
 class FakeResponse:
@@ -33,7 +36,7 @@ class PullRequestPaginationTests(unittest.TestCase):
                 [{"sha": "b" * 40, "commit": {"message": "fix(api): preserve second endpoint"}}]
             ),
         ]
-        with patch("scripts.check_pr_commit_messages.urlopen", side_effect=pages) as opener:
+        with patch("check_pr_commit_messages.urlopen", side_effect=pages) as opener:
             commits = fetch_pull_request_commits("o/r", 9, "token")
         self.assertEqual(len(commits), 2)
         self.assertEqual(opener.call_count, 2)
@@ -48,7 +51,7 @@ class PullRequestPaginationTests(unittest.TestCase):
             [{"sha": "b" * 40, "commit": {"message": "updates"}}]
         )
         with patch(
-            "scripts.check_pr_commit_messages.urlopen",
+            "check_pr_commit_messages.urlopen",
             side_effect=[pull, first_page, second_page],
         ):
             errors = validate_pull_request("o/r", 9, "token")
@@ -56,7 +59,7 @@ class PullRequestPaginationTests(unittest.TestCase):
 
     def test_api_failure_fails_closed(self) -> None:
         with patch(
-            "scripts.check_pr_commit_messages.urlopen",
+            "check_pr_commit_messages.urlopen",
             side_effect=OSError("network unavailable"),
         ):
             with self.assertRaises(RuntimeError):
