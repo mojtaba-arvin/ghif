@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,8 +21,13 @@ func TestMigrationsAndObjectMetadata(t *testing.T){
 	cfg,err:=pgxpool.ParseConfig(url);if err!=nil{t.Fatal(err)}
 	cfg.ConnConfig.RuntimeParams["search_path"]=schema
 	pool,err:=pgxpool.NewWithConfig(ctx,cfg);if err!=nil{t.Fatal(err)};defer pool.Close()
-	if err=MigrateUp(ctx,pool);err!=nil{t.Fatal(err)}
-	if err=MigrateUp(ctx,pool);err!=nil{t.Fatalf("second migrate-up must be idempotent: %v",err)}
+	if err=MigrateDownOne(ctx,pool);err!=nil{t.Fatalf("down on empty database: %v",err)}
+	var wg sync.WaitGroup
+	errs:=make(chan error,2)
+	for i:=0;i<2;i++{wg.Add(1);go func(){defer wg.Done();errs<-MigrateUp(ctx,pool)}()}
+	wg.Wait();close(errs)
+	for migrateErr:=range errs{if migrateErr!=nil{t.Fatalf("concurrent migrate-up: %v",migrateErr)}}
+	if err=MigrateUp(ctx,pool);err!=nil{t.Fatalf("repeat migrate-up must be idempotent: %v",err)}
 	var count int
 	if err=pool.QueryRow(ctx,"SELECT count(*) FROM schema_migrations").Scan(&count);err!=nil{t.Fatal(err)}
 	if count!=2{t.Fatalf("got %d migrations, want 2",count)}
