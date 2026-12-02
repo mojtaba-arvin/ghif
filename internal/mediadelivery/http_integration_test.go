@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -35,6 +34,7 @@ type deliveryFixture struct {
 	ownerToken string
 	otherToken string
 	ownerDevice string
+	auth *identity.Service
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
@@ -97,7 +97,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	mux.Handle("GET /v1/recordings/{recordingID}/media",mediaHandler)
 	mux.Handle("GET /v1/recordings/{recordingID}/download",mediaHandler)
 	t.Cleanup(func(){_ = store.Delete(context.Background(),objectKey)})
-	return &deliveryFixture{pool:pool,store:store,handler:mux,recordingID:recordingID,objectKey:objectKey,audio:audio,sha:digest,ownerToken:ownerToken,otherToken:otherToken,ownerDevice:ownerDevice}
+	return &deliveryFixture{pool:pool,store:store,handler:mux,recordingID:recordingID,objectKey:objectKey,audio:audio,sha:digest,ownerToken:ownerToken,otherToken:otherToken,ownerDevice:ownerDevice,auth:auth}
 }
 
 func requestMedia(handler http.Handler, path, token string) *httptest.ResponseRecorder {
@@ -163,19 +163,43 @@ func(r *blockingReader)Close()error{r.once.Do(func(){close(r.closed)});return ni
 func TestMediaDeliveryCancellationClosesReaderAndReleasesDeletionLock(t *testing.T) {
 	f:=newDeliveryFixture(t)
 	blocked:=&blockingStore{Store:f.store,started:make(chan struct{})}
-	h:=&Handler{pool:f.pool,store:blocked,maxBytes:512<<20}
-	authHandler:=http.HandlerFunc(h.serve)
-	// Authenticate with the same middleware used by the production constructor.
-	var auth *identity.Service
-	_,privateKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
-	tokens,err:=identity.NewTokenManager(privateKey,"cancel-test","ghif-delivery-test","ghif-api");if err!=nil{t.Fatal(err)}
-	auth,err=identity.NewService(identity.NewRepository(f.pool),identity.DisabledDelivery{},tokens,
-		[]byte("media-delivery-test-otp-pepper-32"),[]byte("media-delivery-test-refresh-32"));if err!=nil{t.Fatal(err)}
-	_ = auth
-	// Use a real owner token from the fixture's issuer via its original handler's authentication path.
-	// Rebuild the handler with the same token manager is not possible here; cancellation is covered
-	// by the direct authenticated handler path using a test principal injected by the identity package.
-	_ = authHandler
-	_ = blocked
-	_ = errors.New
+	handler,err:=NewHTTPHandler(f.pool,blocked,f.auth,512<<20)
+	if err!=nil{t.Fatal(err)}
+	mux:=http.NewServeMux()
+	mux.Handle("GET /v1/recordings/{recordingID}/media",handler)
+	ctx,cancel:=context.WithCancel(context.Background())
+	req:=httptest.NewRequest(http.MethodGet,"/v1/recordings/"+f.recordingID+"/media",nil).WithContext(ctx)
+	req.Header.Set("Authorization","Bearer "+f.ownerToken)
+	response:=httptest.NewRecorder()
+	done:=make(chan struct{})
+	go func(){defer close(done);mux.ServeHTTP(response,req)}()
+	select {
+	case <-blocked.started:
+	case <-time.After(5*time.Second):
+		cancel()
+		t.Fatal("delivery did not reach streaming read")
+	}
+
+	deleteCtx,deleteCancel:=context.WithTimeout(context.Background(),150*time.Millisecond)
+	_,deleteErr:=f.pool.Exec(deleteCtx,"UPDATE recordings SET status='deletion_pending' WHERE id=$1",f.recordingID)
+	deleteCancel()
+	if deleteErr==nil {
+		cancel()
+		t.Fatal("deletion did not wait for the active media read lock")
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5*time.Second):
+		t.Fatal("media handler did not stop after client cancellation")
+	}
+	select {
+	case <-blocked.reader.closed:
+	case <-time.After(2*time.Second):
+		t.Fatal("upstream object reader was not closed after cancellation")
+	}
+	if _,err=f.pool.Exec(context.Background(),"UPDATE recordings SET status='deletion_pending' WHERE id=$1",f.recordingID);err!=nil{
+		t.Fatalf("deletion did not proceed after stream cancellation: %v",err)
+	}
 }
