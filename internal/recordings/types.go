@@ -2,6 +2,7 @@ package recordings
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -135,19 +136,10 @@ func expectedPartSize(session Session, partNumber int) (int64, error) {
 
 func newObjectKey(prefix string) (string, error) {
 	var raw [16]byte
-	if _, err := io.ReadFull(randReader{}, raw[:]); err != nil {
+	if _, err := rand.Read(raw[:]); err != nil {
 		return "", fmt.Errorf("generate object key: %w", err)
 	}
 	return prefix + "/" + hex.EncodeToString(raw[:]), nil
-}
-
-// randReader keeps object keys independent from client-controlled identifiers.
-type randReader struct{}
-
-func (randReader) Read(p []byte) (int, error) { return cryptoRandRead(p) }
-
-var cryptoRandRead = func(p []byte) (int, error) {
-	return io.ReadFull(strings.NewReader(""), p)
 }
 
 func digest(data []byte) string {
