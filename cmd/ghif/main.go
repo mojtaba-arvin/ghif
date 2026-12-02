@@ -111,8 +111,8 @@ func main() {
 				logger.Error("media delivery initialization failed", "error", deliveryErr)
 				os.Exit(2)
 			}
-			v1Routes.Handle("GET /v1/recordings/{recordingID}/media", mediaDelivery)
-			v1Routes.Handle("GET /v1/recordings/{recordingID}/download", mediaDelivery)
+			v1Routes.Handle("GET /v1/recording-media/{recordingID}", mediaDelivery)
+			v1Routes.Handle("GET /v1/recording-downloads/{recordingID}", mediaDelivery)
 			logger.Info("recording ingestion and media delivery APIs enabled")
 		}
 		applicationRoutes = v1Routes
