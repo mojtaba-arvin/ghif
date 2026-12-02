@@ -15,9 +15,16 @@ type Config struct {
 
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		HTTPAddr:        valueOrDefault(getenv("GHIF_HTTP_ADDR"), ":8080"),
+		HTTPAddr:        ":8080",
 		ShutdownTimeout: 10 * time.Second,
 		LogLevel:        slog.LevelInfo,
+	}
+
+	if rawAddr := getenv("GHIF_HTTP_ADDR"); rawAddr != "" {
+		cfg.HTTPAddr = strings.TrimSpace(rawAddr)
+	}
+	if strings.TrimSpace(cfg.HTTPAddr) == "" {
+		return Config{}, fmt.Errorf("GHIF_HTTP_ADDR must not be empty")
 	}
 
 	if raw := strings.TrimSpace(getenv("GHIF_SHUTDOWN_TIMEOUT")); raw != "" {
@@ -43,15 +50,5 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 
-	if strings.TrimSpace(cfg.HTTPAddr) == "" {
-		return Config{}, fmt.Errorf("GHIF_HTTP_ADDR must not be empty")
-	}
 	return cfg, nil
-}
-
-func valueOrDefault(value, fallback string) string {
-	if strings.TrimSpace(value) == "" {
-		return fallback
-	}
-	return strings.TrimSpace(value)
 }
