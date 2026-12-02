@@ -87,7 +87,7 @@ go test -race ./...
 go vet ./...
 ```
 
-Tests use synthetic WAV bytes, disposable PostgreSQL state and unique temporary MinIO buckets. They do not call Kavenegar, paid APIs, cloud storage or VoxPipe.
+Tests use synthetic WAV bytes, disposable PostgreSQL state and a shared disposable MinIO bucket with random opaque object keys so the database-backed cleanup worker can process jobs across test cases. They do not call Kavenegar, paid APIs, cloud storage or VoxPipe.
 
 ## Persistent data and reset warning
 
