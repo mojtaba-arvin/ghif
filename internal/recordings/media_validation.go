@@ -13,6 +13,10 @@ const mediaValidationTimeout = 15 * time.Second
 const maxMediaMetadataBytes = 1 << 20
 
 func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork) error {
+	var declaredDuration int64
+	if err := s.pool.QueryRow(ctx, "SELECT COALESCE(duration_ms,0) FROM recordings WHERE id=$1", work.Session.RecordingID).Scan(&declaredDuration); err != nil {
+		return err
+	}
 	validationCtx, cancel := context.WithTimeout(ctx, mediaValidationTimeout)
 	defer cancel()
 	object, err := s.store.Get(validationCtx, work.FinalObjectKey)
@@ -25,7 +29,7 @@ func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork
 	closeErr := object.Close()
 	if parseErr != nil {
 		code := mediaValidationErrorCode(parseErr)
-		if err = s.persistRejectedMediaValidation(ctx, work, code); err != nil {
+		if err = s.persistRejectedMediaValidation(ctx, work, declaredDuration, code); err != nil {
 			return err
 		}
 		return ErrInvalidMedia
@@ -34,10 +38,6 @@ func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork
 		return ErrStorageUnavailable
 	}
 	declaredType := normalizeContentType(work.Session.ContentType)
-	declaredDuration := work.SessionDurationMS
-	if declaredDuration == 0 {
-		declaredDuration = work.Session.DurationMS
-	}
 	verifiedMS := metadata.Duration.Milliseconds()
 	typeMismatch := declaredType != metadata.MIMEType
 	durationMismatch := absInt64(declaredDuration-verifiedMS) > 250
@@ -58,7 +58,7 @@ func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork
 	return err
 }
 
-func (s *Service) persistRejectedMediaValidation(ctx context.Context, work finalizationWork, code string) error {
+func (s *Service) persistRejectedMediaValidation(ctx context.Context, work finalizationWork, declaredDuration int64, code string) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO recording_media_validations(
 		recording_id,state,declared_content_type,declared_duration_ms,error_code,validated_at)
 		VALUES($1,'rejected',$2,$3,$4,now())
@@ -66,7 +66,7 @@ func (s *Service) persistRejectedMediaValidation(ctx context.Context, work final
 		declared_duration_ms=EXCLUDED.declared_duration_ms,verified_content_type=NULL,container_format=NULL,codec=NULL,
 		sample_rate=NULL,channels=NULL,bits_per_sample=NULL,verified_duration_ms=NULL,data_bytes=NULL,metadata_bytes=NULL,
 		content_type_mismatch=false,duration_mismatch=false,error_code=EXCLUDED.error_code,validated_at=now()`,
-		work.Session.RecordingID, work.Session.ContentType, work.Session.DurationMS, code)
+		work.Session.RecordingID, work.Session.ContentType, declaredDuration, code)
 	return err
 }
 
