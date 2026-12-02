@@ -391,7 +391,7 @@ func validateCompleteTranscriptResult(result TranscriptResult) error {
 func sameTranscriptMetadata(a, b TranscriptResult) bool {
 	return a.SchemaVersion == b.SchemaVersion && a.TranscriptID == b.TranscriptID &&
 		a.Revision == b.Revision && a.AssetID == b.AssetID && a.Language == b.Language &&
-		a.Text == b.Text && a.Provider == b.Provider && a.Model == b.Model &&
+		(b.Offset != 0 || a.Text == b.Text) && a.Provider == b.Provider && a.Model == b.Model &&
 		a.ModelVersion == b.ModelVersion && a.AudioSHA256 == b.AudioSHA256 &&
 		a.GeneratedAt.Equal(b.GeneratedAt) && a.TotalSegments == b.TotalSegments &&
 		reflect.DeepEqual(a.Speakers, b.Speakers)
