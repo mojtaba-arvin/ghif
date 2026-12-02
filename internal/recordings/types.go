@@ -63,6 +63,14 @@ type Recording struct {
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
 
+type RecordingEvent struct {
+	EventType string `json:"event_type"`
+	FromStatus string `json:"from_status,omitempty"`
+	ToStatus string `json:"to_status"`
+	ActorType string `json:"actor_type"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type PartReceipt struct {
 	PartNumber int `json:"part_number"`
 	Size int64 `json:"size"`
