@@ -1,6 +1,6 @@
 # Ghif roadmap (2026-12)
 
-**Live status:** #18 recording ingestion, #35 independent media validation and #34 authorized media delivery are merged to main. #19 has an optional durable processing/outbox and VoxPipe Consumer adapter scaffold in PR #43; it is not connected to recording finalization, not started by cmd/ghif and not production-operational. MIT remains unchanged. Remote Vault #2 remains provisional and is not required for local self-hosting or mobile clients.
+**Live status:** #18 recording ingestion, #35 independent media validation and #34 authorized media delivery are merged to main. #19 has an optional durable processing/outbox and VoxPipe Consumer adapter scaffold in PR #44; it is not connected to recording finalization, not started by cmd/ghif and not production-operational. MIT remains unchanged. Remote Vault #2 remains provisional and is not required for local self-hosting or mobile clients.
 
 ## Product goal
 
@@ -42,11 +42,11 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 
 ## G3 — Durable processing and VoxPipe adapter
 
-- [x] Durable processing job and transactional outbox schema (migration 000023) in PR #43.
+- [x] Durable processing job and transactional outbox schema (migration 000023) in PR #44.
 - [x] Owner/device-scoped explicit enqueue requires uploaded, non-deleted recordings with #35 validation state accepted.
 - [x] Lease-fenced claims, stale lease recovery, provider-session persistence, status polling and bounded retry/backoff scaffold.
 - [x] Provider-neutral interface and HTTP adapter using only VoxPipe's versioned public Consumer API; sends actual audio bytes, never storage keys or URLs.
-- [ ] Complete exact-head CI and merge PR #43.
+- [ ] Complete exact-head CI and merge PR #44.
 - [ ] Implement and wire a Ghif storage-backed VerifiedMediaSource after #35's accepted contract is stable.
 - [ ] Configure owner-authorized VoxPipe service credentials and verified tenant mapping; do not guess tenant IDs or reuse user JWTs.
 - [ ] Add an explicitly managed worker process/command and operational controls; keep it disabled by default.
@@ -91,6 +91,6 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - #15 — PostgreSQL, migrations, Compose and MinIO/S3 infrastructure; merged.
 - #17 — identity, OTP, sessions and device registry; merged.
 - #18 — recording ingestion; merged.
-- #19 — durable processing and VoxPipe adapter; scaffold in PR #43, exact-head CI pending.
+- #19 — durable processing and VoxPipe adapter; scaffold in PR #44, exact-head CI pending.
 - #34 — authorized media delivery; merged.
 - #35 — independent media validation and verified metadata; merged.
