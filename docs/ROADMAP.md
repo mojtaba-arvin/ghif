@@ -1,6 +1,6 @@
 # Ghif roadmap (2026-12)
 
-**Live status:** #18 recording ingestion, #35 independent media validation and #34 authorized media delivery are merged to main. #19 has an optional durable processing/outbox and VoxPipe Consumer adapter scaffold in PR #44; it is not connected to recording finalization, not started by cmd/ghif and not production-operational. MIT remains unchanged. Remote Vault #2 remains provisional and is not required for local self-hosting or mobile clients.
+**Live status (2026-12-03):** #18 recording ingestion, #35 media validation, #34 authorized media delivery, #47 backup/restore runbook and #49 disposable paired PostgreSQL/object-store restore drill are merged to main. PR #44 delivered the durable processing/outbox scaffold; PR #62 added storage-backed verified media and atomic enqueue during recording finalization. Processing is still not operational end-to-end: a managed worker process and user-facing result API remain outstanding. PR #63 adds tenant-scoped VoxPipe service authentication and is under exact-head CI validation. MIT remains unchanged. Remote Vault #2 remains provisional and is not required for local self-hosting.
 
 ## Product goal
 
@@ -26,7 +26,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - [x] Keyed OTP verifiers, expiry, attempt limits, resend cooldown and rate limits.
 - [x] EdDSA access-token validation, opaque refresh-token rotation/reuse detection and session/device registry.
 - [x] Device registration, ownership and revocation.
-- [ ] Explicit account deletion and complete privacy/data-retention controls.
+- [ ] Explicit account deletion and complete privacy/data-retention controls (#46).
 
 ## G2 — Recording ingestion, validation and media delivery
 
@@ -43,17 +43,17 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 ## G3 — Durable processing and VoxPipe adapter
 
 - [x] Durable processing job and transactional outbox schema (migration 000023) in PR #44.
-- [x] Owner/device-scoped explicit enqueue requires uploaded, non-deleted recordings with #35 validation state accepted.
-- [x] Lease-fenced claims, stale lease recovery, provider-session persistence, status polling and bounded retry/backoff scaffold.
+- [x] Lease-fenced claims, stale-lease recovery, provider-session persistence, status polling and bounded retry/backoff scaffold.
 - [x] Provider-neutral interface and HTTP adapter using only VoxPipe's versioned public Consumer API; sends actual audio bytes, never storage keys or URLs.
-- [ ] Complete exact-head CI and merge PR #44.
-- [ ] Implement and wire a Ghif storage-backed VerifiedMediaSource after #35's accepted contract is stable.
-- [ ] Configure owner-authorized VoxPipe service credentials and verified tenant mapping; do not guess tenant IDs or reuse user JWTs.
-- [ ] Add an explicitly managed worker process/command and operational controls; keep it disabled by default.
-- [ ] Add processing status/result retrieval, transcript/derived-artifact persistence and end-to-end restart/retry tests.
-- [ ] Only after validation and provider contracts are stable, decide whether to enqueue automatically after finalization. Do not merge this into upload finalization prematurely.
+- [x] Storage-backed VerifiedMediaSource resolves only by recording/user/device IDs and verifies object size, SHA-256 and accepted WAV validation (PR #62).
+- [x] Recording finalization inserts the processing job and outbox atomically with the uploaded-state transition; replay remains idempotent (PR #62).
+- [ ] Merge PR #63 only after its exact-head formatting, unit/race/integration, static-analysis and policy checks pass.
+- [ ] Add an explicitly managed worker process/command with bounded concurrency, graceful shutdown, health/readiness and operator controls; keep processing disabled by default.
+- [ ] Persist normalized provider results and expose authenticated user/device-owned processing status and result APIs.
+- [ ] Complete end-to-end Compose acceptance covering real MinIO bytes, fake provider dispatch, restart/lease recovery, retries, cancellation and cross-user denial.
+- [ ] Configure real VoxPipe credentials/tenant mapping only in an operator environment; never commit or fabricate credentials.
 
-**Exit:** a configured self-hosted Ghif deployment can dispatch accepted recordings to a configured VoxPipe endpoint, retry/reconcile safely and expose results without duplicate processing. The current scaffold does not yet meet this exit.
+**Exit:** a self-hosted operator can explicitly enable a managed worker, dispatch accepted recordings to a configured VoxPipe endpoint, recover/retry safely and retrieve authorized results. The current implementation does not yet meet this exit.
 
 ## G4 — Product APIs and operational completeness (later)
 
@@ -91,6 +91,10 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - #15 — PostgreSQL, migrations, Compose and MinIO/S3 infrastructure; merged.
 - #17 — identity, OTP, sessions and device registry; merged.
 - #18 — recording ingestion; merged.
-- #19 — durable processing and VoxPipe adapter; scaffold in PR #44, exact-head CI pending.
+- #19 — durable processing and VoxPipe adapter; scaffold PR #44 merged, end-to-end completion tracked by #45.
+- #45 — verified media enqueue merged in PR #62; worker runtime, result API and provider operation remain open.
+- #46 — account deletion and privacy lifecycle; open.
+- #47 — operator backup/restore runbook; merged (PRs #56/#61).
+- #49 — disposable paired restore drill; merged; CI-only evidence, no production RPO/RTO claim.
 - #34 — authorized media delivery; merged.
 - #35 — independent media validation and verified metadata; merged.
