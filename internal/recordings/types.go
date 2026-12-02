@@ -14,73 +14,73 @@ import (
 )
 
 var (
-	ErrInvalidInput = errors.New("invalid recording request")
-	ErrNotFound = errors.New("recording not found")
-	ErrConflict = errors.New("recording state conflict")
-	ErrTooLarge = errors.New("recording upload too large")
-	ErrChecksumMismatch = errors.New("recording checksum mismatch")
+	ErrInvalidInput       = errors.New("invalid recording request")
+	ErrNotFound           = errors.New("recording not found")
+	ErrConflict           = errors.New("recording state conflict")
+	ErrTooLarge           = errors.New("recording upload too large")
+	ErrChecksumMismatch   = errors.New("recording checksum mismatch")
 	ErrStorageUnavailable = errors.New("recording storage unavailable")
 )
 
 type Limits struct {
-	MaxBytes int64
-	PartBytes int64
-	MaxParts int
-	SessionTTL time.Duration
-	Retention time.Duration
+	MaxBytes    int64
+	PartBytes   int64
+	MaxParts    int
+	SessionTTL  time.Duration
+	Retention   time.Duration
 	MaxDuration time.Duration
 }
 
 type CreateRequest struct {
-	ContentType string `json:"content_type"`
-	ExpectedSize int64 `json:"expected_size"`
+	ContentType    string `json:"content_type"`
+	ExpectedSize   int64  `json:"expected_size"`
 	ExpectedSHA256 string `json:"expected_sha256"`
-	DurationMS int64 `json:"duration_ms"`
+	DurationMS     int64  `json:"duration_ms"`
 }
 
 type Session struct {
-	ID string `json:"id"`
-	RecordingID string `json:"recording_id"`
-	Status string `json:"status"`
-	ContentType string `json:"content_type"`
-	ExpectedSize int64 `json:"expected_size"`
-	ExpectedSHA256 string `json:"expected_sha256"`
-	PartSize int64 `json:"part_size"`
-	ExpectedParts int `json:"expected_parts"`
-	ExpiresAt time.Time `json:"expires_at"`
-	CreatedAt time.Time `json:"created_at"`
+	ID             string    `json:"id"`
+	RecordingID    string    `json:"recording_id"`
+	Status         string    `json:"status"`
+	ContentType    string    `json:"content_type"`
+	ExpectedSize   int64     `json:"expected_size"`
+	ExpectedSHA256 string    `json:"expected_sha256"`
+	PartSize       int64     `json:"part_size"`
+	ExpectedParts  int       `json:"expected_parts"`
+	ExpiresAt      time.Time `json:"expires_at"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 type Recording struct {
-	ID string `json:"id"`
-	Status string `json:"status"`
-	ContentType string `json:"content_type"`
-	Size int64 `json:"size"`
-	SHA256 string `json:"sha256,omitempty"`
-	DurationMS int64 `json:"duration_ms,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UploadedAt *time.Time `json:"uploaded_at,omitempty"`
-	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+	ID          string     `json:"id"`
+	Status      string     `json:"status"`
+	ContentType string     `json:"content_type"`
+	Size        int64      `json:"size"`
+	SHA256      string     `json:"sha256,omitempty"`
+	DurationMS  int64      `json:"duration_ms,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UploadedAt  *time.Time `json:"uploaded_at,omitempty"`
+	DeletedAt   *time.Time `json:"deleted_at,omitempty"`
 }
 
 type RecordingEvent struct {
-	EventType string `json:"event_type"`
-	FromStatus string `json:"from_status,omitempty"`
-	ToStatus string `json:"to_status"`
-	ActorType string `json:"actor_type"`
-	CreatedAt time.Time `json:"created_at"`
+	EventType  string    `json:"event_type"`
+	FromStatus string    `json:"from_status,omitempty"`
+	ToStatus   string    `json:"to_status"`
+	ActorType  string    `json:"actor_type"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 type PartReceipt struct {
-	PartNumber int `json:"part_number"`
-	Size int64 `json:"size"`
-	SHA256 string `json:"sha256"`
-	Status string `json:"status"`
+	PartNumber int    `json:"part_number"`
+	Size       int64  `json:"size"`
+	SHA256     string `json:"sha256"`
+	Status     string `json:"status"`
 }
 
 type Service struct {
-	pool *pgxpool.Pool
-	store objectstore.Store
+	pool   *pgxpool.Pool
+	store  objectstore.Store
 	limits Limits
 }
 
