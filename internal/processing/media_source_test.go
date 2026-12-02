@@ -13,7 +13,7 @@ import (
 )
 
 type verifiedSourceStore struct {
-	objects map[string][]byte
+	objects  map[string][]byte
 	metadata map[string]map[string]string
 }
 
@@ -63,7 +63,7 @@ func TestStorageVerifiedMediaSourceChecksOwnershipAndStreamIntegrity(t *testing.
 	}
 	objectKey := "recordings/final/" + recording.ID
 	store := &verifiedSourceStore{
-		objects: map[string][]byte{objectKey: audio},
+		objects:  map[string][]byte{objectKey: audio},
 		metadata: map[string]map[string]string{objectKey: {"sha256": digest}},
 	}
 	source, err := NewVerifiedMediaSource(pool, store, 1024)
