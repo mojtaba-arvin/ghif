@@ -34,6 +34,9 @@ func processingTestDB(t *testing.T) (context.Context, *pgxpool.Pool) {
 	if err = database.MigrateUp(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = pool.Exec(ctx, "TRUNCATE TABLE processing_outbox,processing_jobs"); err != nil {
+		t.Fatalf("isolate processing queue for integration test: %v", err)
+	}
 	return ctx, pool
 }
 
