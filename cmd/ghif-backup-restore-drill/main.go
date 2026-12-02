@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -82,7 +83,7 @@ func run(ctx context.Context) error {
 	}
 	userID, deviceID, recordingID := formatUUID(userRaw), formatUUID(deviceRaw), formatUUID(recordingRaw)
 	objectKey := "backup-drill/" + recordingID + ".wav"
-	objectBytes := []byte("synthetic-ghif-media-backup-restore-fixture-" + id)
+	objectBytes := syntheticWAV()
 	objectHash := sha256.Sum256(objectBytes)
 	expectedHash := hex.EncodeToString(objectHash[:])
 	phone := "+1555" + id[:7]
@@ -101,8 +102,8 @@ func run(ctx context.Context) error {
 	if _, err = sourceConn.Exec(ctx, `INSERT INTO recording_media_validations(
 		recording_id,state,declared_content_type,declared_duration_ms,verified_content_type,container_format,codec,
 		sample_rate,channels,bits_per_sample,verified_duration_ms,data_bytes,metadata_bytes,content_type_mismatch,duration_mismatch
-	) VALUES($1,'accepted','audio/wav',1,'audio/wav','riff-wav','pcm_s16le',16000,1,16,1,$2,0,false,false)`,
-		recordingID, len(objectBytes)); err != nil {
+	) VALUES($1,'accepted','audio/wav',1,'audio/wav','riff-wav','pcm_s16le',16000,1,16,1,$2,$3,false,false)`,
+		recordingID, len(objectBytes)-44, 44); err != nil {
 		return fmt.Errorf("insert accepted media validation: %w", err)
 	}
 	defer func() {
@@ -323,6 +324,25 @@ func run(ctx context.Context) error {
 	fmt.Printf("backup/restore drill passed: commit=%s run=%s users=1 devices=1 recordings=1 object_size=%d sha256=%s restore_duration=%s total_duration=%s\n",
 		commit, runID, len(restoredBytes), expectedHash, restoreDuration, time.Since(started).Round(time.Millisecond))
 	return nil
+}
+
+func syntheticWAV() []byte {
+	const dataBytes = 32 // 16 mono PCM16 samples at 16 kHz = 1 ms.
+	wav := make([]byte, 44+dataBytes)
+	copy(wav[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(wav[4:8], uint32(len(wav)-8))
+	copy(wav[8:12], "WAVE")
+	copy(wav[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(wav[16:20], 16)
+	binary.LittleEndian.PutUint16(wav[20:22], 1)
+	binary.LittleEndian.PutUint16(wav[22:24], 1)
+	binary.LittleEndian.PutUint32(wav[24:28], 16000)
+	binary.LittleEndian.PutUint32(wav[28:32], 32000)
+	binary.LittleEndian.PutUint16(wav[32:34], 2)
+	binary.LittleEndian.PutUint16(wav[34:36], 16)
+	copy(wav[36:40], "data")
+	binary.LittleEndian.PutUint32(wav[40:44], dataBytes)
+	return wav
 }
 
 func fileSHA256(path string) (string, error) {
