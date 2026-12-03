@@ -62,8 +62,8 @@ func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore
 	if err = database.MigrateUp(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	// The integration suite uses a disposable database and runs serially; reset only cleanup/hold queues between cases.
-	if _, err = pool.Exec(ctx, "TRUNCATE TABLE recording_cleanup_jobs,recording_retention_exceptions CASCADE"); err != nil {
+	// The integration suite uses a disposable database and runs serially; clear recordings and their dependent lifecycle queues between cases.
+	if _, err = pool.Exec(ctx, "TRUNCATE TABLE recordings CASCADE"); err != nil {
 		t.Fatal(err)
 	}
 	bucketSuffix, err := newUUID()
@@ -595,8 +595,15 @@ func TestRetentionAndCleanupRespectOperatorLegalHold(t *testing.T) {
 	if err = service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID); err != nil {
 		t.Fatal(err)
 	}
-	if err = service.ProcessCleanup(ctx); err != nil {
-		t.Fatalf("cleanup should remain paused without an error, got %v", err)
+	if err = service.ProcessCleanup(ctx); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cleanup should remain paused while the legal hold is active, got %v", err)
+	}
+	var heldJobs int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state='pending'", recordingID).Scan(&heldJobs); err != nil {
+		t.Fatal(err)
+	}
+	if heldJobs != 1 {
+		t.Fatalf("held cleanup jobs=%d, want 1 pending job", heldJobs)
 	}
 	if _, err = store.Head(ctx, objectKey); err != nil {
 		t.Fatalf("held object was deleted: %v", err)
