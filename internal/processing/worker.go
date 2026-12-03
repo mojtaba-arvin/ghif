@@ -26,6 +26,7 @@ type leaseCheckingReader struct {
 	checked           bool
 	bytesSinceCheck   int64
 	deletionRequested bool
+	retentionException bool
 }
 
 func (r *leaseCheckingReader) Read(buffer []byte) (int, error) {
@@ -33,6 +34,9 @@ func (r *leaseCheckingReader) Read(buffer []byte) (int, error) {
 		err := r.repository.CheckDispatchLease(r.ctx, r.jobID, r.leaseToken)
 		if errors.Is(err, ErrJobDeletionRequested) {
 			r.deletionRequested = true
+		}
+		if errors.Is(err, ErrJobRetentionException) {
+			r.retentionException = true
 		}
 		if err != nil {
 			return 0, err
@@ -148,6 +152,9 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 		return markErr
 	}
 	if err = w.repository.SaveProviderSession(ctx, job.ID, job.LeaseToken, session.ID); err != nil {
+		if errors.Is(err, ErrJobRetentionException) {
+			return nil
+		}
 		if errors.Is(err, ErrJobDeletionRequested) {
 			switch session.State {
 			case "completed", "failed", "cancelled", "expired":
@@ -191,6 +198,9 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 	}
 
 	if err = w.repository.CheckDispatchLease(ctx, job.ID, job.LeaseToken); err != nil {
+		if errors.Is(err, ErrJobRetentionException) {
+			return nil
+		}
 		if errors.Is(err, ErrJobDeletionRequested) {
 			return w.provider.Cancel(ctx, session.ID)
 		}
@@ -200,6 +210,9 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 		ctx: ctx, repository: w.repository, jobID: job.ID, leaseToken: job.LeaseToken, reader: media.Body,
 	}
 	if err = w.provider.Upload(ctx, session, leaseBody, media.Size); err != nil {
+		if leaseBody.retentionException {
+			return nil
+		}
 		if leaseBody.deletionRequested {
 			return w.provider.Cancel(ctx, session.ID)
 		}
@@ -209,6 +222,9 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 		return w.fail(ctx, job, err)
 	}
 	if err = w.repository.CheckDispatchLease(ctx, job.ID, job.LeaseToken); err != nil {
+		if errors.Is(err, ErrJobRetentionException) {
+			return nil
+		}
 		if errors.Is(err, ErrJobDeletionRequested) {
 			return w.provider.Cancel(ctx, session.ID)
 		}
@@ -282,6 +298,9 @@ func (w *Worker) poll(ctx context.Context, job Job) error {
 
 func (w *Worker) completeWithResult(ctx context.Context, job Job, sessionID string) error {
 	if err := w.repository.CheckDispatchLease(ctx, job.ID, job.LeaseToken); err != nil {
+		if errors.Is(err, ErrJobRetentionException) {
+			return nil
+		}
 		if errors.Is(err, ErrJobDeletionRequested) {
 			return nil
 		}
