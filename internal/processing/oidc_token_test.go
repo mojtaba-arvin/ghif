@@ -91,10 +91,12 @@ func TestOIDCTokenSourceUsesClientCredentialsAndCachesScopedToken(t *testing.T) 
 
 func TestOIDCTokenSourceRejectsMismatchedClaims(t *testing.T) {
 	tests := map[string]func(map[string]any){
-		"issuer":           func(c map[string]any) { c["iss"] = "https://other.example.invalid/" },
-		"audience":         func(c map[string]any) { c["aud"] = "other-api" },
-		"tenant":           func(c map[string]any) { c["tenant_id"] = "11111111-1111-4111-8111-111111111111" },
-		"scope escalation": func(c map[string]any) { c["scope"] = "ingestion:read ingestion:write transcript:result:read transcript:read" },
+		"issuer":   func(c map[string]any) { c["iss"] = "https://other.example.invalid/" },
+		"audience": func(c map[string]any) { c["aud"] = "other-api" },
+		"tenant":   func(c map[string]any) { c["tenant_id"] = "11111111-1111-4111-8111-111111111111" },
+		"scope escalation": func(c map[string]any) {
+			c["scope"] = "ingestion:read ingestion:write transcript:result:read transcript:read"
+		},
 		"missing scope":    func(c map[string]any) { c["scope"] = "ingestion:read" },
 		"authorized party": func(c map[string]any) { c["azp"] = "another-client" },
 		"expired":          func(c map[string]any) { c["exp"] = time.Now().Add(-time.Minute).Unix() },
