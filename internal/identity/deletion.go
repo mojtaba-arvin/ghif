@@ -24,6 +24,7 @@ type AccountDeletionStatus struct {
 	LocalRecordingsRemaining int        `json:"local_recordings_remaining"`
 	PendingStorageCleanup    int        `json:"pending_storage_cleanup"`
 	ProviderErasurePending   int        `json:"provider_erasure_pending"`
+	RetentionExceptions     int        `json:"retention_exceptions"`
 	CompletedAt              *time.Time `json:"completed_at,omitempty"`
 }
 
@@ -302,14 +303,26 @@ func insertAccountDeletionEvent(ctx context.Context, tx pgx.Tx, recordingID, use
 }
 
 func refreshAccountDeletionState(ctx context.Context, tx pgx.Tx, userID, requestID string) error {
-	var localPending, providerPending int
+	var localPending, providerPending, retentionExceptions int
 	if err := tx.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM recordings WHERE user_id=$1 AND status<>'deleted')
+		(SELECT count(*) FROM recordings rec WHERE rec.user_id=$1 AND rec.status<>'deleted'
+			AND NOT EXISTS (
+				SELECT 1 FROM recording_retention_exceptions e
+				WHERE e.recording_id=rec.id AND e.released_at IS NULL
+					AND (e.expires_at IS NULL OR e.expires_at>now())
+			))
 		+
-		(SELECT count(*) FROM recording_cleanup_jobs j JOIN recordings r ON r.id=j.recording_id
-		 WHERE r.user_id=$1 AND j.state<>'succeeded'),
-		(SELECT count(*) FROM account_deletion_provider_refs WHERE request_id=$2 AND state='pending')`,
-		userID, requestID).Scan(&localPending, &providerPending); err != nil {
+		(SELECT count(*) FROM recording_cleanup_jobs j JOIN recordings rec ON rec.id=j.recording_id
+			WHERE rec.user_id=$1 AND j.state<>'succeeded'
+			AND NOT EXISTS (
+				SELECT 1 FROM recording_retention_exceptions e
+				WHERE e.recording_id=rec.id AND e.released_at IS NULL
+					AND (e.expires_at IS NULL OR e.expires_at>now())
+			)),
+		(SELECT count(*) FROM account_deletion_provider_refs WHERE request_id=$2 AND state='pending'),
+		(SELECT count(DISTINCT rec.id) FROM recordings rec JOIN recording_retention_exceptions e ON e.recording_id=rec.id
+			WHERE rec.user_id=$1 AND e.released_at IS NULL AND (e.expires_at IS NULL OR e.expires_at>now()))`,
+		userID, requestID).Scan(&localPending, &providerPending, &retentionExceptions); err != nil {
 		return err
 	}
 	state := "local_cleanup_pending"
@@ -317,6 +330,9 @@ func refreshAccountDeletionState(ctx context.Context, tx pgx.Tx, userID, request
 		state = "completed"
 		if providerPending > 0 {
 			state = "provider_pending"
+		}
+		if retentionExceptions > 0 {
+			state = "retention_exception"
 		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE account_deletion_requests SET state=$2,
@@ -339,10 +355,12 @@ func (r *Repository) AccountDeletionStatus(ctx context.Context, receiptHash []by
 		(SELECT count(*) FROM recording_cleanup_jobs j JOIN recordings rec ON rec.id=j.recording_id
 		 WHERE rec.user_id=d.user_id AND j.state<>'succeeded'),
 		(SELECT count(*) FROM account_deletion_provider_refs p WHERE p.request_id=d.id AND p.state='pending'),
+		(SELECT count(DISTINCT rec.id) FROM recordings rec JOIN recording_retention_exceptions e ON e.recording_id=rec.id
+		 WHERE rec.user_id=d.user_id AND e.released_at IS NULL AND (e.expires_at IS NULL OR e.expires_at>now())),
 		d.completed_at
 		FROM account_deletion_requests d WHERE d.receipt_hash=$1`, receiptHash).Scan(
 		&status.State, &status.RequestedAt, &status.LocalRecordingsRemaining,
-		&status.PendingStorageCleanup, &status.ProviderErasurePending, &status.CompletedAt)
+		&status.PendingStorageCleanup, &status.ProviderErasurePending, &status.RetentionExceptions, &status.CompletedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AccountDeletionStatus{}, ErrDeletionReceiptInvalid
 	}
