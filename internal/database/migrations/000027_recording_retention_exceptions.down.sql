@@ -9,6 +9,8 @@ BEGIN
 END;
 $$;
 
+DROP TRIGGER recording_retention_exception_delete_guard ON recording_retention_exceptions;
+DROP FUNCTION prevent_recording_retention_exception_delete();
 DROP TRIGGER recording_retention_exception_release_guard ON recording_retention_exceptions;
 DROP FUNCTION enforce_recording_retention_exception_release();
 DROP TRIGGER recording_retention_exception_guard ON recording_retention_exceptions;
