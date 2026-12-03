@@ -1,3 +1,5 @@
+DROP TRIGGER recording_retention_exception_release_guard ON recording_retention_exceptions;
+DROP FUNCTION enforce_recording_retention_exception_release();
 DROP TRIGGER recording_retention_exception_guard ON recording_retention_exceptions;
 DROP FUNCTION guard_recording_retention_exception();
 DROP TABLE recording_retention_exceptions;
