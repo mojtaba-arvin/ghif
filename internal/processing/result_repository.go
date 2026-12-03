@@ -73,8 +73,6 @@ func (r *Repository) SaveResultAndSucceed(
 	if len(encoded) > maxPersistedResultBytes {
 		return ErrProviderResponseTooLarge
 	}
-	resultHash := strings.Repeat("0", 64)
-
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -109,6 +107,12 @@ func (r *Repository) SaveResultAndSucceed(
 	if currentProviderSession != providerSessionID || recordingState != "uploaded" {
 		return ErrLeaseLost
 	}
+	var canonicalJSON string
+	if err = tx.QueryRow(ctx, "SELECT $1::jsonb::text", string(encoded)).Scan(&canonicalJSON); err != nil {
+		return fmt.Errorf("canonicalize processing result: %w", err)
+	}
+	sum := sha256.Sum256([]byte(canonicalJSON))
+	resultHash := hex.EncodeToString(sum[:])
 	resultID, err := newUUID()
 	if err != nil {
 		return err
@@ -125,15 +129,6 @@ func (r *Repository) SaveResultAndSucceed(
 	)
 	if err != nil {
 		return fmt.Errorf("persist immutable transcript result: %w", err)
-	}
-	var canonicalJSON string
-	if err = tx.QueryRow(ctx, "SELECT result_json::text FROM processing_results WHERE id=$1", resultID).Scan(&canonicalJSON); err != nil {
-		return err
-	}
-	sum := sha256.Sum256([]byte(canonicalJSON))
-	resultHash = hex.EncodeToString(sum[:])
-	if _, err = tx.Exec(ctx, "UPDATE processing_results SET result_sha256=$2 WHERE id=$1", resultID, resultHash); err != nil {
-		return err
 	}
 	jobUpdate, err := tx.Exec(ctx, `UPDATE processing_jobs SET state='succeeded',lease_token=NULL,
 		lease_until=NULL,completed_at=now(),last_error_code=NULL,updated_at=now()
