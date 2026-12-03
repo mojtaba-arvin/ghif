@@ -18,6 +18,7 @@ HEADER_PATTERN = re.compile(
     r"(?P<breaking>!)?: (?P<summary>\S.*)$"
 )
 VAGUE_SUMMARIES = {"updates", "work", "misc", "fix stuff", "wip"}
+ALLOWED_SUMMARY_PROPER_NOUNS = {"Ghif", "VoxPipe", "Compose"}
 
 
 def validate_commit_message(message: str, *, require_breaking_footer: bool = True) -> str | None:
@@ -43,8 +44,12 @@ def validate_commit_message(message: str, *, require_breaking_footer: bool = Tru
         return "header must not have leading or trailing whitespace"
 
     summary = match.group("summary")
-    if summary != summary.lower():
-        return "summary must be lowercase"
+    summary_tokens = re.findall(r"[A-Za-z0-9][A-Za-z0-9-]*", summary)
+    if any(
+        token != token.lower() and token not in ALLOWED_SUMMARY_PROPER_NOUNS
+        for token in summary_tokens
+    ):
+        return "summary must be lowercase except for approved project/product names"
     if summary.endswith("."):
         return "summary must not end with a period"
     if summary.strip() in VAGUE_SUMMARIES:
