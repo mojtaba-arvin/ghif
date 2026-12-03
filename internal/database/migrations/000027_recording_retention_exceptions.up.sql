@@ -32,15 +32,17 @@ CREATE INDEX recording_retention_exceptions_recording_idx
     WHERE released_at IS NULL;
 
 CREATE FUNCTION guard_recording_retention_exception() RETURNS trigger AS $$
+DECLARE
+    recording_status TEXT;
+    recording_object_key TEXT;
 BEGIN
-    PERFORM 1 FROM recordings WHERE id=NEW.recording_id FOR UPDATE;
+    SELECT status,object_key INTO recording_status,recording_object_key
+        FROM recordings WHERE id=NEW.recording_id FOR UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'retention exception recording does not exist';
     END IF;
-    IF EXISTS (
-        SELECT 1 FROM recordings WHERE id=NEW.recording_id AND status='deleted'
-    ) THEN
-        RAISE EXCEPTION 'cannot place a retention exception on a deleted recording';
+    IF recording_status NOT IN ('uploaded','deletion_pending') OR COALESCE(recording_object_key,'')='' THEN
+        RAISE EXCEPTION 'retention exceptions require a stored recording that has not been deleted';
     END IF;
     PERFORM 1 FROM recording_cleanup_jobs
         WHERE recording_id=NEW.recording_id ORDER BY id FOR UPDATE;
