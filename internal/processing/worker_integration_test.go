@@ -20,6 +20,8 @@ type fakeProvider struct {
 	uploadFailures int
 	resultCalls    int
 	cancelCalls    int
+	finalizeCalls  int
+	beforeUpload   func() error
 	resultPages    map[int]TranscriptResult
 }
 
@@ -36,6 +38,11 @@ func (p *fakeProvider) Upload(_ context.Context, _ Session, body io.Reader, size
 		p.uploadFailures--
 		return &ProviderError{Retryable: true, Code: "temporary_upload"}
 	}
+	if p.beforeUpload != nil {
+		if err := p.beforeUpload(); err != nil {
+			return err
+		}
+	}
 	data, err := io.ReadAll(body)
 	if err != nil {
 		return err
@@ -48,6 +55,7 @@ func (p *fakeProvider) Upload(_ context.Context, _ Session, body io.Reader, size
 }
 
 func (p *fakeProvider) Finalize(_ context.Context, session Session) (AcceptedJob, error) {
+	p.finalizeCalls++
 	return AcceptedJob{SessionID: session.ID, JobID: "8d20a4e1-4d6b-4c4a-9c2a-8b2f3e6d5a10", State: "pending"}, nil
 }
 
@@ -390,5 +398,76 @@ func TestWorkerDeletionRacePersistsLateProviderSessionAndStopsUpload(t *testing.
 	}
 	if providerSession == nil || *providerSession != "9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01" || refState != "pending" {
 		t.Fatalf("late provider reference was not retained: session=%v state=%s", providerSession, refState)
+	}
+}
+
+
+func TestWorkerStopsStreamingWhenRecordingDeletionWinsDuringUpload(t *testing.T) {
+	ctx, pool := processingTestDB(t)
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recording := insertProcessingRecording(t, ctx, pool, "accepted")
+	job, err := recording.enqueue(repository, ctx, "speech-v1", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repository.ClaimNext(ctx, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	provider := &fakeProvider{}
+	provider.beforeUpload = func() error {
+		requestID, idErr := newUUID()
+		if idErr != nil {
+			return idErr
+		}
+		refID, idErr := newUUID()
+		if idErr != nil {
+			return idErr
+		}
+		if _, idErr = pool.Exec(ctx, `INSERT INTO account_deletion_requests(id,user_id,receipt_hash,state)
+			VALUES($1,$2,$3,'local_cleanup_pending')`, requestID, recording.UserID, bytes.Repeat([]byte{0x73}, 32)); idErr != nil {
+			return idErr
+		}
+		if _, idErr = pool.Exec(ctx, `INSERT INTO account_deletion_provider_refs(
+			id,request_id,provider_session_id,processing_job_id
+		) VALUES($1,$2,$3,$4)`, refID, requestID, "9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01", job.ID); idErr != nil {
+			return idErr
+		}
+		if _, idErr = pool.Exec(ctx, "UPDATE recordings SET status='deletion_pending' WHERE id=$1", recording.ID); idErr != nil {
+			return idErr
+		}
+		if _, idErr = pool.Exec(ctx, `UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL
+			WHERE id=$1`, job.ID); idErr != nil {
+			return idErr
+		}
+		_, idErr = pool.Exec(ctx, `UPDATE processing_outbox SET state='completed',lease_token=NULL,lease_until=NULL
+			WHERE job_id=$1`, job.ID)
+		return idErr
+	}
+	worker, err := NewWorker(repository, provider, fakeMediaSource{data: []byte("verified-audio")}, WorkerConfig{
+		LeaseDuration: time.Minute,
+		PollInterval:  time.Second,
+		Retry:         RetryPolicy{BaseDelay: time.Second, MaxDelay: time.Minute},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = worker.dispatch(ctx, claimed); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.uploaded) != 0 || provider.finalizeCalls != 0 || provider.cancelCalls != 1 {
+		t.Fatalf("deletion did not stop provider work: uploaded=%d finalized=%d cancelled=%d",
+			len(provider.uploaded), provider.finalizeCalls, provider.cancelCalls)
+	}
+	var refState string
+	if err = pool.QueryRow(ctx, "SELECT state FROM account_deletion_provider_refs WHERE processing_job_id=$1", job.ID).Scan(&refState); err != nil {
+		t.Fatal(err)
+	}
+	if refState != "pending" {
+		t.Fatalf("provider erasure reference state=%s, want pending", refState)
 	}
 }
