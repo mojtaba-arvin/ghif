@@ -117,37 +117,6 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 		return fmt.Errorf("revoke and anonymize account devices: %w", err)
 	}
 
-	providerRows, err := tx.Query(ctx, `SELECT DISTINCT j.provider_session_id::text
-		FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
-		WHERE rec.user_id=$1 AND j.provider_session_id IS NOT NULL`, userID)
-	if err != nil {
-		return fmt.Errorf("find provider references: %w", err)
-	}
-	providerSessions := make([]string, 0)
-	for providerRows.Next() {
-		var sessionID string
-		if err = providerRows.Scan(&sessionID); err != nil {
-			providerRows.Close()
-			return err
-		}
-		providerSessions = append(providerSessions, sessionID)
-	}
-	if err = providerRows.Err(); err != nil {
-		providerRows.Close()
-		return err
-	}
-	providerRows.Close()
-	for _, sessionID := range providerSessions {
-		refID, idErr := newID()
-		if idErr != nil {
-			return idErr
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO account_deletion_provider_refs(id,request_id,provider_session_id)
-			VALUES($1,$2,$3) ON CONFLICT(request_id,provider_session_id) DO NOTHING`, refID, requestID, sessionID); err != nil {
-			return fmt.Errorf("record provider erasure dependency: %w", err)
-		}
-	}
-
 	rows, err := tx.Query(ctx, `SELECT id::text,device_id::text,COALESCE(object_key,''),status
 		FROM recordings WHERE user_id=$1 AND status<>'deleted' ORDER BY created_at FOR UPDATE`, userID)
 	if err != nil {
@@ -168,6 +137,46 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 		return err
 	}
 	rows.Close()
+
+	// Lock recording rows before processing jobs, matching the worker's result
+	// commit order. This serializes provider-session persistence with deletion.
+	providerRows, err := tx.Query(ctx, `SELECT j.id::text,COALESCE(j.provider_session_id::text,'')
+		FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
+		WHERE rec.user_id=$1
+			AND (j.provider_session_id IS NOT NULL OR j.state IN ('dispatching','processing','retryable_failure'))
+		ORDER BY j.id FOR UPDATE OF j`, userID)
+	if err != nil {
+		return fmt.Errorf("lock provider references: %w", err)
+	}
+	type providerReference struct{ jobID, sessionID string }
+	providerRefs := make([]providerReference, 0)
+	for providerRows.Next() {
+		var ref providerReference
+		if err = providerRows.Scan(&ref.jobID, &ref.sessionID); err != nil {
+			providerRows.Close()
+			return err
+		}
+		providerRefs = append(providerRefs, ref)
+	}
+	if err = providerRows.Err(); err != nil {
+		providerRows.Close()
+		return err
+	}
+	providerRows.Close()
+	for _, ref := range providerRefs {
+		refID, idErr := newID()
+		if idErr != nil {
+			return idErr
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO account_deletion_provider_refs(
+			id,request_id,provider_session_id,processing_job_id
+		) VALUES($1,$2,NULLIF($3,'')::uuid,$4)
+		ON CONFLICT(request_id,processing_job_id) DO UPDATE SET
+			provider_session_id=COALESCE(account_deletion_provider_refs.provider_session_id,EXCLUDED.provider_session_id),
+			updated_at=now()`, refID, requestID, ref.sessionID, ref.jobID); err != nil {
+			return fmt.Errorf("record provider erasure dependency: %w", err)
+		}
+	}
 
 	if _, err = tx.Exec(ctx, `UPDATE processing_jobs j SET state='cancelled',lease_token=NULL,lease_until=NULL,
 		completed_at=COALESCE(completed_at,now()),updated_at=now()
