@@ -123,6 +123,22 @@ jobs:
       - name: Run static analysis
         run: go vet ./...
 
+  compose-e2e:
+    name: Compose end-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Run upload-to-result Compose scenario
+        run: docker compose -f compose.yaml -f compose.e2e.yaml run --build --rm e2e-test
+      - name: Tear down disposable Compose stack
+        if: always()
+        run: docker compose -f compose.yaml -f compose.e2e.yaml down --volumes --remove-orphans
+
   container-images:
     name: Container images
     runs-on: ubuntu-latest
@@ -156,6 +172,7 @@ jobs:
           docker compose config --quiet
           docker compose --profile processing config --quiet
           docker compose -f compose.yaml -f compose.production.yaml config --quiet
+          docker compose -f compose.yaml -f compose.e2e.yaml config --quiet
           docker compose config | grep -q 'http://127.0.0.1:8080/readyz'
           docker compose --profile processing config | grep -q 'http://127.0.0.1:8081/readyz'
           if docker compose --profile processing config | grep -q 'type: bind'; then
@@ -210,7 +227,7 @@ jobs:
   policy-gate:
     name: ${{ github.event_name == 'push' && 'Branch push policy gate' || 'Pull request policy gate' }}
     if: always()
-    needs: [branch-name, commit-message, go-test, container-images]
+    needs: [branch-name, commit-message, go-test, compose-e2e, container-images]
     runs-on: ubuntu-latest
     steps:
       - name: Check out exact PR head

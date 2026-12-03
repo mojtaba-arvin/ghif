@@ -39,3 +39,7 @@ EXPOSE 8081
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 CMD ["/ghif-healthcheck", "http://127.0.0.1:8081/healthz"]
 ENTRYPOINT ["/ghif-worker"]
+
+
+FROM build AS e2e-test
+CMD ["go", "test", "-p", "1", "./internal/recordings", "-run", "^TestComposeProcessingEndToEnd$", "-count=1"]

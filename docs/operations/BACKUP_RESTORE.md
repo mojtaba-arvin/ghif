@@ -123,7 +123,7 @@ Until that capability exists:
 - Keep processing disabled and ingress closed until reconciliation is complete. If the operator cannot establish the post-backup deletion set, do not expose the restored instance as privacy-safe.
 - Provider erasure and retention exceptions must be reconciled separately; a local restore or cleanup receipt is not evidence of provider-side erasure.
 
-This is a documented operational limitation tracked by Ghif #46. The paired restore drill in #49 proves database/object-store consistency for its fixture; it does not prove deletion tombstone replay, backup cryptographic erasure, or production RPO/RTO.
+This is a documented operational limitation tracked by Ghif #88. The paired restore drill in #49 proves database/object-store consistency for its fixture; it does not prove deletion tombstone replay, backup cryptographic erasure, or production RPO/RTO.
 
 ## Upgrade and rollback policy
 
