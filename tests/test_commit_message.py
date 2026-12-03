@@ -19,6 +19,7 @@ class CommitMessageTests(unittest.TestCase):
             "docs(architecture): reflect implemented Ghif boundaries",
             "test(ci): verify processing Compose profile fails closed",
             "fix(privacy): retain in-flight VoxPipe deletion references",
+            "ci(go): run gofmt once for PR formatting",
             "ci(workflows): validate every pull request commit",
             "revert(api): restore previous error response",
         )
