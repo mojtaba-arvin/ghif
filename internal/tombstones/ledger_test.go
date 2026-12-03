@@ -3,6 +3,7 @@ package tombstones
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -77,12 +78,7 @@ func TestVerifyRejectsTamperingAndWrongKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range data {
-		if data[i] == 'a' {
-			data[i] = 'b'
-			break
-		}
-	}
+	data = bytes.Replace(data, []byte("account_deleted"), []byte("recording_deleted"), 1)
 	if err = os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
