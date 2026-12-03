@@ -120,6 +120,17 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 		return markErr
 	}
 	if err = w.repository.SaveProviderSession(ctx, job.ID, job.LeaseToken, session.ID); err != nil {
+		if errors.Is(err, ErrJobDeletionRequested) {
+			switch session.State {
+			case "completed", "failed", "cancelled", "expired":
+				return nil
+			default:
+				if cancelErr := w.provider.Cancel(ctx, session.ID); cancelErr != nil {
+					return cancelErr
+				}
+				return nil
+			}
+		}
 		return err
 	}
 	job.ProviderSessionID = session.ID
