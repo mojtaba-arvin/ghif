@@ -45,7 +45,7 @@ type testPrincipal struct {
 	token    string
 }
 
-func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore.MinIO, *pgxpool.Pool, testPrincipal, testPrincipal, context.Context, *identity.Service) {
+func newRecordingIntegrationWithAuth(t *testing.T) (*Service, http.Handler, *objectstore.MinIO, *pgxpool.Pool, testPrincipal, testPrincipal, context.Context, *identity.Service) {
 	t.Helper()
 	databaseURL := os.Getenv("GHIF_TEST_DATABASE_URL")
 	endpoint := os.Getenv("GHIF_TEST_S3_ENDPOINT")
@@ -101,6 +101,11 @@ func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore
 	first := insertRecordingPrincipal(t, ctx, pool, tokenManager)
 	second := insertRecordingPrincipal(t, ctx, pool, tokenManager)
 	return service, NewHTTPHandler(service, authService), store, pool, first, second, ctx, authService
+}
+
+func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore.MinIO, *pgxpool.Pool, testPrincipal, testPrincipal, context.Context) {
+	service, handler, store, pool, first, second, ctx, _ := newRecordingIntegrationWithAuth(t)
+	return service, handler, store, pool, first, second, ctx
 }
 
 func insertRecordingPrincipal(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tokens *identity.TokenManager) testPrincipal {
