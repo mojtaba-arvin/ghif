@@ -36,3 +36,14 @@ CREATE TABLE processing_result_access_events (
 
 CREATE INDEX processing_result_access_events_owner_idx
     ON processing_result_access_events(user_id, device_id, accessed_at DESC);
+
+
+CREATE FUNCTION prevent_processing_result_update() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'processing result revisions are immutable';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER processing_results_no_update
+BEFORE UPDATE ON processing_results
+FOR EACH ROW EXECUTE FUNCTION prevent_processing_result_update();
