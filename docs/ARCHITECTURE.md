@@ -1,16 +1,16 @@
-# Ghif architecture (proposed)
+# Ghif architecture
 
-**Status:** proposed architecture; no production implementation is present yet.
+**Implementation status (2026-12-03):** Ghif's Go modular-monolith core, PostgreSQL persistence, MinIO/S3 adapter, identity/devices, recording ingestion and validation, authorized media delivery, durable processing/outbox, optional managed worker, local account-deletion ledger and API/worker container images are implemented on `main`. Complete transcript result persistence is under PR #84 and has not passed exact-head acceptance yet. Provider-side erasure remains pending Ghif #68 / VoxPipe #304. This document defines architecture boundaries; it is not evidence of a production deployment.
 
 ## System boundary
 
-Ghif is a Go modular monolith that exposes product APIs and implements the server side of the Remote Vault Contract. It owns user identity, device ownership, recording lifecycle, object storage orchestration, processing jobs and dashboard-facing APIs.
+Ghif is a Go modular monolith that exposes product APIs and exposes its Ghif-owned product APIs. The separate Remote Vault contract draft remains provisional and is not a stable or required v1 dependency. It owns user identity, device ownership, recording lifecycle, object storage orchestration, processing jobs and user-facing API projections.
 
 Android and iOS are independent OSS clients. They know the Remote Vault Contract, not Ghif's internal modules. VoxPipe is an independent OSS processing engine and is called through a provider-neutral adapter.
 
 ```text
 Android app / SDK ─┐
-                   ├── Remote Vault Contract v1 ── Ghif API / modular monolith
+                   ├── Ghif API (optional provisional client contract) ── Ghif API / modular monolith
 iOS app / Swift ───┘                                  │
                                                      ├── Identity & Sessions
                                                      ├── Device Registry
@@ -19,7 +19,7 @@ iOS app / Swift ───┘                                  │
                                                      ├── Storage Adapter ── MinIO / S3
                                                      ├── Durable Job Orchestrator
                                                      ├── VoxPipe Adapter ── VoxPipe Engine
-                                                     ├── Dashboard / Search API
+                                                     ├── User-facing API projections
                                                      └── Audit / Retention / Deletion
 
 Ghif persistence: PostgreSQL (metadata, jobs, audit, migrations)
@@ -35,7 +35,7 @@ Local development: Docker Compose + PostgreSQL + MinIO
 - `storage`: object-store interface and MinIO/S3 adapter.
 - `jobs`: durable job/outbox, lease, retry, cancellation and dead-letter handling.
 - `intelligence`: provider-neutral orchestration and VoxPipe adapter.
-- `dashboard`: API projections for devices, recordings, processing and search.
+- `api`: authenticated projections for devices, recordings and processing status/results.
 - `audit`: security events, retention, deletion propagation and traceability.
 
 These are logical modules in one deployable application. Split into services only after measured scaling/ownership needs justify the operational cost.
@@ -61,4 +61,4 @@ Ghif creates durable processing jobs and calls VoxPipe through a versioned provi
 
 ## Deployment and MVP
 
-Start with a single local Compose stack. No AWS resources, production credentials, paid SMS, paid model API or Kubernetes are required to complete G0–G2. A self-hosted deployment is the first operational target; cloud adapters remain optional.
+The default local Compose stack runs the API, PostgreSQL and MinIO; processing is an opt-in separate worker profile. No Kubernetes, mandatory cloud services or paid model execution are required. Owner-managed SMS and VoxPipe service credentials are deployment-specific prerequisites for enabling those integrations; CI uses deterministic fakes. A successful CI or image publication is not a production deployment claim.
