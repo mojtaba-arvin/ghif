@@ -66,7 +66,7 @@ func Append(path string, event Event, privateKey ed25519.PrivateKey) (Event, err
 	if len(privateKey) != ed25519.PrivateKeySize || !validEvent(event) {
 		return Event{}, ErrInvalidRegister
 	}
-	file, err := openRegister(path)
+	file, err := openRegister(path, true)
 	if err != nil {
 		return Event{}, err
 	}
@@ -128,7 +128,7 @@ func Verify(path string, publicKey ed25519.PublicKey) ([]Event, error) {
 	if len(publicKey) != ed25519.PublicKeySize {
 		return nil, ErrInvalidRegister
 	}
-	file, err := openRegister(path)
+	file, err := openRegister(path, false)
 	if err != nil {
 		return nil, err
 	}
@@ -140,10 +140,14 @@ func Verify(path string, publicKey ed25519.PublicKey) ([]Event, error) {
 	return readAndVerify(file, publicKey)
 }
 
-func openRegister(path string) (*os.File, error) {
+func openRegister(path string, create bool) (*os.File, error) {
 	// O_NOFOLLOW closes the Lstat/OpenFile symlink race for the final path
 	// component. The parent directory must still be operator-controlled.
-	fd, err := syscall.Open(path, syscall.O_CREAT|syscall.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	flags := syscall.O_RDWR | syscall.O_NOFOLLOW
+	if create {
+		flags |= syscall.O_CREAT
+	}
+	fd, err := syscall.Open(path, flags, 0600)
 	if err != nil {
 		if errors.Is(err, syscall.ELOOP) {
 			return nil, ErrInvalidRegister
