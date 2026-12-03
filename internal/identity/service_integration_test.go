@@ -322,3 +322,83 @@ func TestOTPAttemptLimitLocksChallenge(t *testing.T) {
 		t.Fatalf("stored attempts = %d, want %d", attempts, otpMaxAttempts)
 	}
 }
+
+
+func TestAccountDeletionRetainsInFlightProviderCreateReference(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0176", "192.0.2.176", &DeviceInput{
+		ClientDeviceID: "deletion-race-device", DisplayName: "Test device", Platform: "android",
+	})
+	principal, err := service.Authenticate(ctx, tokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var deviceID string
+	if err = service.repository.pool.QueryRow(ctx, "SELECT id::text FROM devices WHERE user_id=$1 AND revoked_at IS NULL", principal.UserID).Scan(&deviceID); err != nil {
+		t.Fatal(err)
+	}
+	recordingID, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outboxID, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaseToken, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaseUntil := time.Now().Add(5 * time.Minute)
+	if _, err = service.repository.pool.Exec(ctx, `INSERT INTO recordings(
+		id,user_id,device_id,status,content_type,expected_size,expected_sha256,object_key,uploaded_at
+	) VALUES($1,$2,$3,'uploaded','audio/wav',16,repeat('a',64),'recordings/deletion-race.wav',now())`,
+		recordingID, principal.UserID, deviceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.repository.pool.Exec(ctx, `INSERT INTO processing_jobs(
+		id,recording_id,workflow_version,provider,state,attempts,max_attempts,lease_token,lease_until,idempotency_key
+	) VALUES($1,$2,'speech-v1','voxpipe','dispatching',1,3,$3,$4,'deletion-race-idempotency-key')`,
+		jobID, recordingID, leaseToken, leaseUntil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.repository.pool.Exec(ctx, `INSERT INTO processing_outbox(
+		id,job_id,state,lease_token,lease_until
+	) VALUES($1,$2,'leased',$3,$4)`, outboxID, jobID, leaseToken, leaseUntil); err != nil {
+		t.Fatal(err)
+	}
+
+	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x72}, 32))
+	status, err := service.RequestAccountDeletion(ctx, principal.UserID, receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.State != "local_cleanup_pending" || status.ProviderErasurePending != 1 {
+		t.Fatalf("deletion must remain pending for an in-flight provider create: %+v", status)
+	}
+	var storedJobID string
+	var providerSession *string
+	var refState string
+	if err = service.repository.pool.QueryRow(ctx, `SELECT processing_job_id::text,provider_session_id::text,state
+		FROM account_deletion_provider_refs WHERE request_id=(SELECT id FROM account_deletion_requests WHERE user_id=$1)`,
+		principal.UserID).Scan(&storedJobID, &providerSession, &refState); err != nil {
+		t.Fatal(err)
+	}
+	if storedJobID != jobID || providerSession != nil || refState != "pending" {
+		t.Fatalf("in-flight provider reference not retained: job=%s session=%v state=%s", storedJobID, providerSession, refState)
+	}
+	var jobState, outboxState string
+	if err = service.repository.pool.QueryRow(ctx, "SELECT state FROM processing_jobs WHERE id=$1", jobID).Scan(&jobState); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.repository.pool.QueryRow(ctx, "SELECT state FROM processing_outbox WHERE job_id=$1", jobID).Scan(&outboxState); err != nil {
+		t.Fatal(err)
+	}
+	if jobState != "cancelled" || outboxState != "completed" {
+		t.Fatalf("local dispatch not fenced: job=%s outbox=%s", jobState, outboxState)
+	}
+}
