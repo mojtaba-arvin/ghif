@@ -11,8 +11,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"syscall"
 	"strings"
+	"syscall"
 	"time"
 )
 
