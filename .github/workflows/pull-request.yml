@@ -140,9 +140,6 @@ jobs:
           test "$(docker image inspect ghif-worker:test --format '{{json .Config.Entrypoint}}')" = '["/ghif-worker"]'
           test "$(docker image inspect ghif-worker:test --format '{{json .Config.Healthcheck.Test}}')" = '["CMD","/ghif-healthcheck","http://127.0.0.1:8081/healthz"]'
       - name: Validate default and processing Compose profiles
-        env:
-          GHIF_API_IMAGE: ghcr.io/mojtaba-arvin/ghif-api@sha256:0000000000000000000000000000000000000000000000000000000000000000
-          GHIF_WORKER_IMAGE: ghcr.io/mojtaba-arvin/ghif-worker@sha256:0000000000000000000000000000000000000000000000000000000000000000
         run: |
           docker compose config --quiet
           docker compose --profile processing config --quiet
