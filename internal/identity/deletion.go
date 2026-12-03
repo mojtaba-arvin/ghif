@@ -147,7 +147,7 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 				AND (e.expires_at IS NULL OR e.expires_at>now()))
 		FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
 		WHERE rec.user_id=$1
-			AND (j.provider_session_id IS NOT NULL OR j.state IN ('dispatching','processing','retryable_failure'))
+			AND (j.provider_session_id IS NOT NULL OR j.attempts > 0)
 		ORDER BY j.id FOR UPDATE OF j`, userID)
 	if err != nil {
 		return fmt.Errorf("lock provider references: %w", err)
