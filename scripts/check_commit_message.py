@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ALLOWED_TYPES = (
-    "feat", "fix", "docs", "test", "refactor", "perf",
+    "feat", "fix", "docs", "test", "style", "refactor", "perf",
     "ci", "build", "chore", "revert",
 )
 HEADER_PATTERN = re.compile(
