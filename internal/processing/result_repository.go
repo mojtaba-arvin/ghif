@@ -15,7 +15,11 @@ import (
 
 const maxPersistedResultBytes = 15 << 20
 
-var ErrResultNotPersisted = errors.New("processing job succeeded without a persisted result")
+var (
+	ErrResultNotPersisted = errors.New("processing job succeeded without a persisted result")
+	ErrResultIntegrityMismatch = errors.New("persisted processing result integrity check failed")
+	ErrOutboxEntryMissing = errors.New("processing outbox entry is missing")
+)
 
 type StoredTranscriptResult struct {
 	SchemaVersion string              `json:"schema_version"`
@@ -131,14 +135,22 @@ func (r *Repository) SaveResultAndSucceed(
 	if _, err = tx.Exec(ctx, "UPDATE processing_results SET result_sha256=$2 WHERE id=$1", resultID, resultHash); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='succeeded',lease_token=NULL,
+	jobUpdate, err := tx.Exec(ctx, `UPDATE processing_jobs SET state='succeeded',lease_token=NULL,
 		lease_until=NULL,completed_at=now(),last_error_code=NULL,updated_at=now()
-		WHERE id=$1 AND lease_token=$2`, jobID, leaseToken); err != nil {
+		WHERE id=$1 AND lease_token=$2`, jobID, leaseToken)
+	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE processing_outbox SET state='completed',lease_token=NULL,
-		lease_until=NULL,updated_at=now() WHERE job_id=$1`, jobID); err != nil {
+	if jobUpdate.RowsAffected() != 1 {
+		return ErrLeaseLost
+	}
+	outboxUpdate, err := tx.Exec(ctx, `UPDATE processing_outbox SET state='completed',lease_token=NULL,
+		lease_until=NULL,updated_at=now() WHERE job_id=$1`, jobID)
+	if err != nil {
 		return err
+	}
+	if outboxUpdate.RowsAffected() != 1 {
+		return ErrOutboxEntryMissing
 	}
 	return tx.Commit(ctx)
 }
@@ -204,9 +216,13 @@ func (r *Repository) GetRecordingResult(ctx context.Context, recordingID, userID
 		if resultID == nil || len(rawResult) == 0 || resultHash == nil {
 			return RecordingResult{}, ErrResultNotPersisted
 		}
+		actualHash := sha256.Sum256(rawResult)
+		if hex.EncodeToString(actualHash[:]) != strings.TrimSpace(*resultHash) {
+			return RecordingResult{}, ErrResultIntegrityMismatch
+		}
 		response.State = "completed"
 		response.Result = append(json.RawMessage(nil), rawResult...)
-		response.SHA256 = *resultHash
+		response.SHA256 = strings.TrimSpace(*resultHash)
 		requestID, idErr := newUUID()
 		if idErr != nil {
 			return RecordingResult{}, idErr
