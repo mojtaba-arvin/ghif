@@ -591,8 +591,8 @@ func TestRetentionAndCleanupRespectOperatorLegalHold(t *testing.T) {
 	if err = service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID); err != nil {
 		t.Fatal(err)
 	}
-	if err = service.ProcessCleanup(ctx); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("cleanup should remain paused by legal hold, got %v", err)
+	if err = service.ProcessCleanup(ctx); err != nil {
+		t.Fatalf("cleanup should remain paused without an error, got %v", err)
 	}
 	if _, err = store.Head(ctx, objectKey); err != nil {
 		t.Fatalf("held object was deleted: %v", err)
