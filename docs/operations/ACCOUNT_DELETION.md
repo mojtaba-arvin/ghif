@@ -1,6 +1,6 @@
 # Account deletion and privacy lifecycle
 
-Ghif account deletion is an authenticated, idempotent request followed by durable local cleanup. A request revokes all sessions and devices in the same PostgreSQL transaction, removes outstanding OTP challenges, cancels local processing work, and schedules every known recording object and upload-part object through the existing fenced recording cleanup ledger.
+Ghif account deletion is an authenticated, idempotent request followed by durable local cleanup. A request revokes all sessions and devices in the same PostgreSQL transaction, removes outstanding OTP challenges, fences local processing work, and schedules every known recording object and upload-part object through the existing fenced recording cleanup ledger. Processing jobs that may already have reached VoxPipe are retained as provider-erasure dependencies even when the session ID has not yet been persisted.
 
 ## Request and status
 
@@ -24,15 +24,51 @@ The receipt must be 32 random bytes encoded as unpadded base64url. Store it secu
 
 ## States and guarantees
 
-- `local_cleanup_pending`: sessions/devices are revoked, local processing jobs are cancelled, and object deletion is being retried through the recording cleanup ledger. The account phone identity is retained only until local cleanup finishes so it cannot be re-registered while owned local data remains.
-- `provider_pending`: all known local recording objects and local account identifiers have been removed/anonymized, but one or more VoxPipe ingestion references remain. The phone number is nulled and the account remains unable to authenticate. This is not deletion completion.
-- `completed`: local cleanup is complete and there are no pending provider references.
+- `local_cleanup_pending`: sessions/devices are revoked, local processing jobs are cancelled, and non-exempt object deletion is being retried through the recording cleanup ledger. The phone identity is retained only until non-exempt local cleanup finishes.
+- `retention_exception`: non-exempt local cleanup is complete, but one or more recordings are under an active operator-managed legal/regulatory hold. The phone number is nulled; held recordings remain explicitly counted and are not reported as deleted. Expired or released holds resume the cleanup ledger.
+- `provider_pending`: local cleanup is complete and no active local retention exception remains, but one or more VoxPipe ingestion references remain. The phone number is nulled and the account remains unable to authenticate. This is not deletion completion.
+- `completed`: local cleanup is complete, no active local retention exception remains and there are no pending provider references.
 
-The status response reports only aggregate counts: local recordings remaining, pending storage cleanup and provider erasure references. It does not expose phone numbers, recording IDs, object keys, provider tokens or raw transcript/audio content.
+The status response reports aggregate counts: local recordings remaining, pending storage cleanup, provider erasure references and active retention exceptions. A provider reference may temporarily be keyed by the Ghif processing-job ID while a create request is in flight or its response was lost; the job retains the stable idempotency key needed to reconcile that unknown outcome. It does not expose phone numbers, recording IDs, object keys, provider tokens, legal case references or raw transcript/audio content.
 
 ## Provider boundary
 
-The current VoxPipe Consumer API can cancel only non-terminal ingestions. It cannot erase completed source assets, transcript revisions, indexes or derived artifacts. Ghif records those provider session references in `account_deletion_provider_refs` and remains in `provider_pending` rather than claiming success. Complete provider erasure and retention exceptions require the public tenant-scoped lifecycle contract tracked by Ghif #68 / VoxPipe #304. Do not treat cancellation as erasure.
+The current VoxPipe Consumer API can cancel only non-terminal ingestions. It cannot erase completed source assets, transcript revisions, indexes or derived artifacts. Ghif records known session references and in-flight job references in `account_deletion_provider_refs`. The worker attaches a late-returned session ID to its pre-created deletion reference. It checks the dispatch lease before upload and while streaming (at bounded 256 KiB intervals); once it observes a deletion fence it stops reading/sending further media, skips finalization and best-effort cancels the provider session. A chunk already in flight may have reached the provider before the next check, so this is not provider-side erasure proof. Unknown create outcomes remain pending and can be reconciled using the original stable idempotency key. Ghif remains in `provider_pending` rather than claiming success. Provider-side retention exceptions and erasure receipts require the public tenant-scoped lifecycle contract tracked by Ghif #68 / VoxPipe #304. Do not treat cancellation as erasure.
+
+## Data categories and retention
+
+- Upload sessions expire after 24 hours by default (`GHIF_RECORDING_SESSION_TTL`).
+- Uploaded audio and its object-store parts use a 90-day default retention window (`GHIF_RECORDING_RETENTION`); the self-hosting operator may configure a different positive duration. An explicit user deletion request schedules asynchronous cleanup immediately.
+- Transcript result revisions are local derived data. Ghif deletes them on recording deletion, scheduled retention and account deletion. Result-access audit rows contain no transcript text or audio.
+- OTP challenges and refresh/access sessions are removed/revoked in the deletion transaction. Device rows are revoked and anonymized to preserve referential integrity.
+- The phone number is nulled after non-exempt local cleanup. Minimal recording, cleanup, processing-job and provider-reference tombstones remain for recovery and idempotency; unresolved provider references have no automatic TTL and must not be purged before reconciliation.
+- Historical database/object-store backups are controlled by the operator's backup retention policy. Deleting live data does not retroactively rewrite an existing backup. Restoring a backup taken before deletion can restore older data; the current restore drill does not provide an independent external deletion-tombstone replay guarantee. Treat backup retention/replay as an operator privacy control and do not claim cryptographic erasure from the live cleanup receipt alone.
+
+## Operator-managed legal holds
+
+Ghif has no public legal-hold API or dashboard. A database operator may create a retention exception before cleanup starts. The table stores only a reason code, a SHA-256 hash of the external case/reference, a non-personal operator role and an optional expiry; do not store case documents or personal details in Ghif.
+
+```sql
+INSERT INTO recording_retention_exceptions (
+  id, recording_id, reason_code, reference_hash, created_by, expires_at
+) VALUES (
+  '<new-uuid>', '<recording-uuid>', 'legal_hold',
+  '<64-character-lowercase-sha256>', 'privacy-operator', NULL
+);
+```
+
+Allowed reason codes are `legal_hold`, `regulatory_retention` and `investigation`. A null expiry is indefinite. To release a hold:
+
+```sql
+UPDATE recording_retention_exceptions
+SET released_at = now(),
+    released_by = 'privacy-operator',
+    release_reason_code = 'hold_lifted'
+WHERE id = '<retention-exception-uuid>'
+  AND released_at IS NULL;
+```
+
+The database guard rejects a new hold after cleanup has started or completed. Active holds pause scheduled retention and cleanup, preserve derived transcript results, and mark associated provider references `retention_exception`; the worker stops further upload/finalization without cancelling provider data protected by the hold. Account deletion reports `retention_exception` and a count instead of success. Expiry or release makes pending cleanup eligible again; local cleanup then removes the held result and moves provider references to `pending` for erasure reconciliation. This is an operator-controlled exception, not provider-side erasure or a legal opinion.
 
 ## Operator recovery
 

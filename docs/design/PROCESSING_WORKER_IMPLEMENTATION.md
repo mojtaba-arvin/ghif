@@ -1,10 +1,10 @@
-# Processing worker scaffold (Issue #19)
+# Processing worker implementation (Issue #19 / #45)
 
 ## Current boundary
 
-This is an optional, unmounted worker scaffold. The application does not start it automatically, and recording finalization does not call it. The explicit enqueue method is separate and refuses recordings unless they are uploaded, not deleted, and have a recording_media_validations.state='accepted' row from Issue #35.
+The worker is a separate, optional process built from the same source revision as the API. PR #73 mounts it as the opt-in Compose `processing` profile; the default API/PostgreSQL/MinIO stack does not start it. Recording finalization atomically creates the processing job and outbox row with the uploaded transition (PR #62). The worker is lease-fenced, bounded-concurrency, restart/retry aware and shuts down gracefully.
 
-The implementation is intentionally split from internal/recordings. VerifiedMediaSource is the narrow Ghif-owned seam the future composition root must implement after #35 is merged: it must open a user/device-authorized, integrity-verified media stream and return actual size, SHA-256 and verified MIME. No recording object key, bucket name or storage URL is passed to the provider.
+`VerifiedMediaSource` is implemented over Ghif's object-store abstraction. It resolves media only from recording/user/device IDs, requires accepted server-side media validation, and streams bytes while checking size and SHA-256. No recording object key, bucket name or storage URL is sent to VoxPipe.
 
 ## Durable state
 
@@ -24,14 +24,16 @@ The adapter implements only the public versioned contract from VoxPipe contracts
 - POST /v1/ingestions/{session_id}/finalize.
 - GET /v1/ingestions/{session_id} for reconciliation/polling.
 - DELETE /v1/ingestions/{session_id} for cancellation.
+- GET /v1/ingestions/{session_id}/result for immutable, tenant-scoped transcript result retrieval, using the dedicated transcript:result:read capability (VoxPipe PR #305).
 
 The adapter does not invent a jobs endpoint, send a tenant ID, forward a Ghif end-user JWT, or substitute an object key/URL for audio bytes. Upload URLs are treated as untrusted: they must resolve to the configured origin and exact session content path; redirects are never followed. Responses are size-bounded, strict JSON, and validated against known session/job states. Network errors, 408, 429 and 5xx are retryable; other HTTP failures are terminal unless a future explicit policy says otherwise.
 
-## Not yet operational
+## Remaining acceptance and deployment prerequisites
 
-- No production credential/tenant mapping is configured. A deployment must provide a VoxPipe service bearer token whose verified principal maps to the correct tenant and has only the required scopes. The worker must not guess tenant IDs or reuse a Ghif user token.
-- No VerifiedMediaSource implementation is wired to Ghif storage yet.
-- No processing worker is started by cmd/ghif and no processing jobs are auto-enqueued. The existing recording cleanup/retention workers remain separate.
-- No transcript/result retrieval or user-facing processing status API is implemented.
-- End-to-end dispatch, provider restart recovery and Compose validation remain pending exact CI and post-#35 integration.
-- Processing remains optional; upload, validation, playback and deletion must work when it is disabled.
+- Ghif PR #84 implements deterministic result paging/revision pinning, source-digest re-verification, immutable result persistence and the authenticated owner/device result API. It remains unaccepted until exact-head policy, Go/race/PostgreSQL/MinIO and container checks pass.
+- The worker remains disabled by default. Enabling it requires operator-managed VoxPipe OIDC token URL/client credentials, issuer, audience and a tenant mapping that VoxPipe verifies. Ghif never forwards end-user JWTs and never invents tenant IDs.
+- CI uses deterministic fake providers; no real VoxPipe credentials, production tenant mapping, live transcription or paid model execution are claimed.
+- Provider-side erasure/retention remains outside Ghif's current Consumer API and is tracked by Ghif #68 / VoxPipe #304. Account deletion stays provider_pending until the provider reports verifiable erasure or an explicit retention exception.
+- Worker-profile runtime acceptance and full Compose restart/retry/cancellation smoke evidence remain required before declaring the processing path operational.
+
+Processing remains optional; upload, validation, playback and local deletion must work when it is disabled.

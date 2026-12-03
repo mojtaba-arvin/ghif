@@ -674,6 +674,26 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 	if currentStatus != "uploaded" && currentStatus != "deletion_pending" {
 		return ErrNotFound
 	}
+	if _, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL,
+		completed_at=COALESCE(completed_at,now()),updated_at=now()
+		WHERE recording_id=$1 AND state IN ('queued','dispatching','processing','retryable_failure')`, recordingID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE processing_outbox o SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now()
+		FROM processing_jobs j WHERE o.job_id=j.id AND j.recording_id=$1 AND j.state='cancelled'`, recordingID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM processing_results WHERE recording_id=$1
+		AND NOT EXISTS (
+			SELECT 1 FROM recording_retention_exceptions e
+			WHERE e.recording_id=$1 AND e.released_at IS NULL
+				AND (e.expires_at IS NULL OR e.expires_at>now())
+		)`, recordingID); err != nil {
+		return err
+	}
+	if currentStatus == "deletion_pending" {
+		return tx.Commit(ctx)
+	}
 	if objectKey == "" {
 		return ErrConflict
 	}
@@ -703,7 +723,13 @@ func (s *Service) ScheduleRetention(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT id,object_key,user_id::text,device_id::text FROM recordings WHERE status='uploaded' AND uploaded_at < $1
+	rows, err := tx.Query(ctx, `SELECT id,object_key,user_id::text,device_id::text FROM recordings
+		WHERE status='uploaded' AND uploaded_at < $1
+		AND NOT EXISTS (
+			SELECT 1 FROM recording_retention_exceptions e
+			WHERE e.recording_id=recordings.id AND e.released_at IS NULL
+				AND (e.expires_at IS NULL OR e.expires_at>now())
+		)
 		ORDER BY uploaded_at LIMIT 100 FOR UPDATE SKIP LOCKED`, time.Now().Add(-s.limits.Retention))
 	if err != nil {
 		return err
@@ -724,6 +750,18 @@ func (s *Service) ScheduleRetention(ctx context.Context) error {
 	}
 	rows.Close()
 	for _, item := range expired {
+		if _, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL,
+			completed_at=COALESCE(completed_at,now()),updated_at=now()
+			WHERE recording_id=$1 AND state IN ('queued','dispatching','processing','retryable_failure')`, item.id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE processing_outbox o SET state='completed',lease_token=NULL,lease_until=NULL,updated_at=now()
+			FROM processing_jobs j WHERE o.job_id=j.id AND j.recording_id=$1 AND j.state='cancelled'`, item.id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE recording_id=$1", item.id); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, "UPDATE recordings SET status='deletion_pending',updated_at=now() WHERE id=$1", item.id)
 		if err != nil {
 			return err
@@ -794,9 +832,15 @@ func (s *Service) ClaimCleanup(ctx context.Context) (string, string, string, str
 	defer tx.Rollback(ctx)
 	var id, key string
 	var recordingID string
-	err = tx.QueryRow(ctx, `SELECT id,object_key,COALESCE(recording_id::text,'') FROM recording_cleanup_jobs
-		WHERE (state='pending' AND next_attempt_at<=now()) OR (state='running' AND lease_until<=now())
-		ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &key, &recordingID)
+	err = tx.QueryRow(ctx, `SELECT j.id,j.object_key,COALESCE(j.recording_id::text,'')
+		FROM recording_cleanup_jobs j
+		WHERE ((j.state='pending' AND j.next_attempt_at<=now()) OR (j.state='running' AND j.lease_until<=now()))
+		AND (j.recording_id IS NULL OR NOT EXISTS (
+			SELECT 1 FROM recording_retention_exceptions e
+			WHERE e.recording_id=j.recording_id AND e.released_at IS NULL
+				AND (e.expires_at IS NULL OR e.expires_at>now())
+		))
+		ORDER BY j.next_attempt_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&id, &key, &recordingID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", "", "", ErrNotFound
 	}
@@ -847,6 +891,19 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 			return err
 		}
 		if pending == 0 && recordingStatus == "deletion_pending" {
+			if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE recording_id=$1", recordingID); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `UPDATE account_deletion_provider_refs p SET state='pending',updated_at=now()
+				FROM processing_jobs j
+				WHERE p.processing_job_id=j.id AND j.recording_id=$1 AND p.state='retention_exception'
+					AND NOT EXISTS (
+						SELECT 1 FROM recording_retention_exceptions e
+						WHERE e.recording_id=$1 AND e.released_at IS NULL
+							AND (e.expires_at IS NULL OR e.expires_at>now())
+					)`, recordingID); err != nil {
+				return err
+			}
 			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID); err != nil {
 				return err
 			}
@@ -861,20 +918,43 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE account_deletion_requests d SET
-		state=CASE WHEN EXISTS (
-			SELECT 1 FROM account_deletion_provider_refs p
-			WHERE p.request_id=d.id AND p.state='pending'
-		) THEN 'provider_pending' ELSE 'completed' END,
+		state=CASE
+			WHEN EXISTS (
+				SELECT 1 FROM recordings rec JOIN recording_retention_exceptions e ON e.recording_id=rec.id
+				WHERE rec.user_id=d.user_id AND e.released_at IS NULL
+					AND (e.expires_at IS NULL OR e.expires_at>now())
+			) THEN 'retention_exception'
+			WHEN EXISTS (
+				SELECT 1 FROM account_deletion_provider_refs p
+				WHERE p.request_id=d.id AND p.state='pending'
+			) THEN 'provider_pending'
+			ELSE 'completed' END,
 		local_completed_at=COALESCE(local_completed_at,now()),
 		completed_at=CASE WHEN EXISTS (
+			SELECT 1 FROM recordings rec JOIN recording_retention_exceptions e ON e.recording_id=rec.id
+			WHERE rec.user_id=d.user_id AND e.released_at IS NULL
+				AND (e.expires_at IS NULL OR e.expires_at>now())
+		) OR EXISTS (
 			SELECT 1 FROM account_deletion_provider_refs p
 			WHERE p.request_id=d.id AND p.state='pending'
 		) THEN NULL ELSE COALESCE(completed_at,now()) END
-		WHERE d.state='local_cleanup_pending'
-			AND NOT EXISTS (SELECT 1 FROM recordings rec WHERE rec.user_id=d.user_id AND rec.status<>'deleted')
+		WHERE d.state IN ('local_cleanup_pending','retention_exception')
+			AND NOT EXISTS (
+				SELECT 1 FROM recordings rec WHERE rec.user_id=d.user_id AND rec.status<>'deleted'
+				AND NOT EXISTS (
+					SELECT 1 FROM recording_retention_exceptions e
+					WHERE e.recording_id=rec.id AND e.released_at IS NULL
+						AND (e.expires_at IS NULL OR e.expires_at>now())
+				)
+			)
 			AND NOT EXISTS (
 				SELECT 1 FROM recording_cleanup_jobs j JOIN recordings rec ON rec.id=j.recording_id
 				WHERE rec.user_id=d.user_id AND j.state<>'succeeded'
+				AND NOT EXISTS (
+					SELECT 1 FROM recording_retention_exceptions e
+					WHERE e.recording_id=rec.id AND e.released_at IS NULL
+						AND (e.expires_at IS NULL OR e.expires_at>now())
+				)
 			)`); err != nil {
 		return err
 	}
@@ -882,8 +962,8 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 		deletion_completed_at=CASE WHEN d.state='completed' THEN COALESCE(u.deletion_completed_at,now()) ELSE NULL END,
 		updated_at=now()
 		FROM account_deletion_requests d
-		WHERE d.user_id=u.id AND u.deletion_state='local_cleanup_pending'
-			AND d.state IN ('provider_pending','completed')`); err != nil {
+		WHERE d.user_id=u.id AND u.deletion_state IN ('local_cleanup_pending','retention_exception')
+			AND d.state IN ('retention_exception','provider_pending','completed')`); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

@@ -75,7 +75,7 @@ services:
       GHIF_VOXPIPE_OIDC_ISSUER: ${GHIF_VOXPIPE_OIDC_ISSUER:-}
       GHIF_VOXPIPE_OIDC_AUDIENCE: ${GHIF_VOXPIPE_OIDC_AUDIENCE:-}
       GHIF_VOXPIPE_OIDC_TENANT_ID: ${GHIF_VOXPIPE_OIDC_TENANT_ID:-}
-      GHIF_VOXPIPE_OIDC_SCOPE: ${GHIF_VOXPIPE_OIDC_SCOPE:-ingestion:read ingestion:write}
+      GHIF_VOXPIPE_OIDC_SCOPE: ${GHIF_VOXPIPE_OIDC_SCOPE:-ingestion:read ingestion:write transcript:result:read}
       GHIF_VOXPIPE_TOKEN_TIMEOUT: ${GHIF_VOXPIPE_TOKEN_TIMEOUT:-10s}
       GHIF_VOXPIPE_REQUEST_TIMEOUT: ${GHIF_VOXPIPE_REQUEST_TIMEOUT:-5m}
       GHIF_VOXPIPE_MAX_RESPONSE_BYTES: ${GHIF_VOXPIPE_MAX_RESPONSE_BYTES:-1048576}
@@ -87,6 +87,12 @@ services:
     networks: [ghif-local]
     ports:
       - "127.0.0.1:8081:8081"
+    healthcheck:
+      test: ["CMD", "/ghif-healthcheck", "http://127.0.0.1:8081/readyz"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 5
     restart: unless-stopped
 
   api:
@@ -117,6 +123,12 @@ services:
     networks: [ghif-local]
     ports:
       - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "/ghif-healthcheck", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 5
     restart: unless-stopped
 
 volumes:
