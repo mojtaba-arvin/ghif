@@ -183,7 +183,7 @@ func performRecordingRequest(handler http.Handler, method, path, token string, b
 }
 
 func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
-	service, handler, store, pool, owner, other, ctx, _ := newRecordingIntegration(t)
+	service, handler, store, pool, owner, other, ctx, _ := newRecordingIntegrationWithAuth(t)
 	audio := syntheticWAV()
 	fullHashBytes := sha256.Sum256(audio)
 	fullHash := hex.EncodeToString(fullHashBytes[:])
