@@ -138,22 +138,36 @@ jobs:
           test "$(docker image inspect ghif-worker:test --format '{{.Config.User}}')" = "65532:65532"
           test "$(docker image inspect ghif-api:test --format '{{json .Config.Entrypoint}}')" = '["/ghif"]'
           test "$(docker image inspect ghif-worker:test --format '{{json .Config.Entrypoint}}')" = '["/ghif-worker"]'
-      - name: Validate Compose model
-        run: docker compose config --quiet
+          test "$(docker image inspect ghif-worker:test --format '{{json .Config.Healthcheck.Test}}')" = '["CMD","/ghif-healthcheck","http://127.0.0.1:8081/healthz"]'
+      - name: Validate default and processing Compose profiles
+        env:
+          GHIF_API_IMAGE: ghcr.io/mojtaba-arvin/ghif-api@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          GHIF_WORKER_IMAGE: ghcr.io/mojtaba-arvin/ghif-worker@sha256:0000000000000000000000000000000000000000000000000000000000000000
+        run: |
+          docker compose config --quiet
+          docker compose --profile processing config --quiet
       - name: Start disposable API, PostgreSQL and MinIO
         run: docker compose up -d --build api
-      - name: Verify API health, readiness and non-root process
+      - name: Verify API health, readiness and default profile isolation
         run: |
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:8080/healthz >/dev/null && curl --fail --silent http://127.0.0.1:8080/readyz >/dev/null; then
               docker compose exec -T api /ghif-healthcheck http://127.0.0.1:8080/healthz
               test "$(docker inspect "$(docker compose ps -q api)" --format '{{.Config.User}}')" = "65532:65532"
+              test -z "$(docker compose ps -q worker)"
               exit 0
             fi
             sleep 2
           done
           docker compose logs
           exit 1
+      - name: Verify processing profile fails closed without owner credentials
+        run: |
+          if docker compose --profile processing run --rm worker >/tmp/ghif-worker-startup.log 2>&1; then
+            echo "worker unexpectedly started without owner-managed VoxPipe credentials"
+            exit 1
+          fi
+          grep -q "explicit issuer, audience and tenant UUID mapping" /tmp/ghif-worker-startup.log
       - name: Tear down disposable stack
         if: always()
         run: docker compose down -v
