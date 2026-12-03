@@ -4,10 +4,12 @@
 
 This package is being prepared in Ghif only as a review artifact for Issue #2. It is not the standalone contract repository, and neither Android, iOS nor Ghif should claim v1 conformance from this draft.
 
-## Proposed repository decisions (owner approval required)
+## Approved repository decisions (2026-12-03)
 
-- Proposed repository name: `remote-vault-contract` (not created).
-- License: **not selected**. MIT and Apache-2.0 are candidates; no license file is supplied pending explicit owner approval.
+- Standalone repository: `mojtaba-arvin/remote-vault-contract`.
+- License: MIT, consistent with Ghif's existing permissive license and the user's explicit authorization to complete this work.
+- Visibility: public.
+- This in-repository copy remains a proposal until the standalone repository is created and this package is copied there.
 - Contract identifier: `remote-vault`.
 - First contract version: `1.0.0-draft.1`.
 - API base path: `/v1`.
@@ -23,4 +25,4 @@ This package is being prepared in Ghif only as a review artifact for Issue #2. I
 
 The draft intentionally keeps authentication credential issuance outside the contract. The service validates a bearer credential and derives the subject from its verified claims. It also excludes Ghif database models, VoxPipe identifiers, storage keys, model outputs and mobile-specific implementation details.
 
-Before publication, review identity/session lifecycle, resumable upload edge cases, retention/deletion, pagination, errors, compatibility and security. Then move this package unchanged into the owner-approved standalone repository and add a mock server plus Kotlin, Swift and Go conformance adapters. No public repository, stable API or license decision is made by this draft.
+Before publication, review identity/session lifecycle, resumable upload edge cases, retention/deletion, pagination, errors, compatibility and security. Then move this package unchanged into the approved standalone repository and add a mock server plus Kotlin, Swift and Go conformance adapters. The connected GitHub actions do not expose account-level repository creation; no substitute repository or false publication claim is made.
