@@ -79,6 +79,7 @@ func insertProcessingRecording(t *testing.T, ctx context.Context, pool *pgxpool.
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM recording_cleanup_jobs WHERE recording_id=$1", recordingID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM processing_outbox WHERE job_id IN (SELECT id FROM processing_jobs WHERE recording_id=$1)", recordingID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM processing_jobs WHERE recording_id=$1", recordingID)
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM account_deletion_requests WHERE user_id=$1", userID)
 		_, _ = pool.Exec(cleanupCtx, "TRUNCATE TABLE recording_retention_exceptions")
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", recordingID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", userID)
