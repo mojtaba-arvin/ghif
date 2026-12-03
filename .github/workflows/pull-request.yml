@@ -179,7 +179,7 @@ jobs:
       - name: Verify processing profile starts a separate worker and fails closed
         run: |
           docker compose --profile processing up -d --no-deps --build worker
-          worker_id="$(docker compose ps -q worker)"
+          worker_id="$(docker compose ps -q --all worker)"
           test -n "$worker_id"
           test "$(docker inspect "$worker_id" --format '{{.Config.User}}')" = "65532:65532"
           if docker inspect "$worker_id" --format '{{range .Mounts}}{{if eq .Type "bind"}}bind{{end}}{{end}}' | grep -q bind; then
