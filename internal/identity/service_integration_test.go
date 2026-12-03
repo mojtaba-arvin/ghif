@@ -402,3 +402,67 @@ func TestAccountDeletionRetainsInFlightProviderCreateReference(t *testing.T) {
 		t.Fatalf("local dispatch not fenced: job=%s outbox=%s", jobState, outboxState)
 	}
 }
+
+
+func TestAccountDeletionReportsLegalHoldAsRetentionException(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0177", "192.0.2.177", &DeviceInput{
+		ClientDeviceID: "legal-hold-device", DisplayName: "Test device", Platform: "ios",
+	})
+	principal, err := service.Authenticate(ctx, tokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var deviceID string
+	if err = service.repository.pool.QueryRow(ctx, "SELECT id::text FROM devices WHERE user_id=$1 AND revoked_at IS NULL", principal.UserID).Scan(&deviceID); err != nil {
+		t.Fatal(err)
+	}
+	recordingID, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdID, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.repository.pool.Exec(ctx, `INSERT INTO recordings(
+		id,user_id,device_id,status,content_type,expected_size,expected_sha256,object_key,uploaded_at
+	) VALUES($1,$2,$3,'uploaded','audio/wav',16,repeat('b',64),'recordings/legal-hold.wav',now()-interval '48 hours')`,
+		recordingID, principal.UserID, deviceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.repository.pool.Exec(ctx, `INSERT INTO recording_retention_exceptions(
+		id,recording_id,reason_code,reference_hash,created_by,expires_at
+	) VALUES($1,$2,'legal_hold',$3,'operator-test',now()+interval '24 hours')`,
+		holdID, recordingID, strings.Repeat("c", 64)); err != nil {
+		t.Fatal(err)
+	}
+
+	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x74}, 32))
+	status, err := service.RequestAccountDeletion(ctx, principal.UserID, receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.State != "retention_exception" || status.RetentionExceptions != 1 ||
+		status.LocalRecordingsRemaining != 1 || status.PendingStorageCleanup != 1 {
+		t.Fatalf("legal hold must remain an explicit deletion exception: %+v", status)
+	}
+	var phone *string
+	var deletionState string
+	if err = service.repository.pool.QueryRow(ctx, "SELECT phone_e164,deletion_state FROM users WHERE id=$1", principal.UserID).Scan(&phone, &deletionState); err != nil {
+		t.Fatal(err)
+	}
+	if phone != nil || deletionState != "retention_exception" {
+		t.Fatalf("identity data was not minimized while preserving hold: phone=%v state=%s", phone, deletionState)
+	}
+	var recordingState, cleanupState string
+	if err = service.repository.pool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", recordingID).Scan(&recordingState); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.repository.pool.QueryRow(ctx, "SELECT state FROM recording_cleanup_jobs WHERE recording_id=$1", recordingID).Scan(&cleanupState); err != nil {
+		t.Fatal(err)
+	}
+	if recordingState != "deletion_pending" || cleanupState != "pending" {
+		t.Fatalf("held recording cleanup should remain paused: recording=%s cleanup=%s", recordingState, cleanupState)
+	}
+}
