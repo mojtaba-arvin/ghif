@@ -197,6 +197,9 @@ func readAndVerify(file *os.File, publicKey ed25519.PublicKey) ([]Event, error) 
 }
 
 func validEvent(event Event) bool {
+	if event.EventID == "" {
+		return false
+	}
 	switch event.EventType {
 	case "account_deleted":
 		return event.AccountRef != ""
