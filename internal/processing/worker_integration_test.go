@@ -19,6 +19,7 @@ type fakeProvider struct {
 	createKeys     []string
 	uploadFailures int
 	resultCalls    int
+	cancelCalls    int
 	resultPages    map[int]TranscriptResult
 }
 
@@ -55,6 +56,7 @@ func (p *fakeProvider) Status(context.Context, string) (Status, error) {
 }
 
 func (p *fakeProvider) Cancel(context.Context, string) error {
+	p.cancelCalls++
 	return nil
 }
 
@@ -317,5 +319,76 @@ func TestWorkerFetchesAndPersistsEveryTranscriptPage(t *testing.T) {
 	segments, ok := decoded["segments"].([]any)
 	if !ok || len(segments) != 101 {
 		t.Fatalf("persisted transcript lost pages: segments=%d", len(segments))
+	}
+}
+
+
+func TestWorkerDeletionRacePersistsLateProviderSessionAndStopsUpload(t *testing.T) {
+	ctx, pool := processingTestDB(t)
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recording := insertProcessingRecording(t, ctx, pool, "accepted")
+	job, err := recording.enqueue(repository, ctx, "speech-v1", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repository.ClaimNext(ctx, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	requestID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	refID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO account_deletion_requests(id,user_id,receipt_hash,state)
+		VALUES($1,$2,$3,'provider_pending')`, requestID, recording.UserID, bytes.Repeat([]byte{0x71}, 32)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO account_deletion_provider_refs(id,request_id,processing_job_id)
+		VALUES($1,$2,$3)`, refID, requestID, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL,
+		completed_at=now() WHERE id=$1`, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE processing_outbox SET state='completed',lease_token=NULL,lease_until=NULL
+		WHERE job_id=$1`, job.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	provider := &fakeProvider{}
+	worker, err := NewWorker(repository, provider, fakeMediaSource{data: []byte("verified-audio")}, WorkerConfig{
+		LeaseDuration: time.Minute,
+		PollInterval:  time.Second,
+		Retry:         RetryPolicy{BaseDelay: time.Second, MaxDelay: time.Minute},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = worker.dispatch(ctx, claimed); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.uploaded) != 0 {
+		t.Fatal("worker uploaded audio after account deletion fenced the job")
+	}
+	if provider.cancelCalls != 1 {
+		t.Fatalf("provider cancellation calls=%d, want 1", provider.cancelCalls)
+	}
+	var providerSession *string
+	var refState string
+	if err = pool.QueryRow(ctx, `SELECT provider_session_id::text,state
+		FROM account_deletion_provider_refs WHERE id=$1`, refID).Scan(&providerSession, &refState); err != nil {
+		t.Fatal(err)
+	}
+	if providerSession == nil || *providerSession != "9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01" || refState != "pending" {
+		t.Fatalf("late provider reference was not retained: session=%v state=%s", providerSession, refState)
 	}
 }
