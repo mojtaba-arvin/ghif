@@ -1,0 +1,59 @@
+ALTER TABLE users DROP CONSTRAINT users_deletion_state_check;
+ALTER TABLE users ADD CONSTRAINT users_deletion_state_check
+    CHECK (deletion_state IN ('active','local_cleanup_pending','retention_exception','provider_pending','completed'));
+
+ALTER TABLE account_deletion_requests DROP CONSTRAINT account_deletion_requests_state_check;
+ALTER TABLE account_deletion_requests ADD CONSTRAINT account_deletion_requests_state_check
+    CHECK (state IN ('local_cleanup_pending','retention_exception','provider_pending','completed'));
+
+CREATE TABLE recording_retention_exceptions (
+    id UUID PRIMARY KEY,
+    recording_id UUID NOT NULL REFERENCES recordings(id) ON DELETE RESTRICT,
+    reason_code TEXT NOT NULL
+        CHECK (reason_code IN ('legal_hold','regulatory_retention','investigation')),
+    reference_hash CHAR(64) NOT NULL
+        CHECK (reference_hash ~ '^[0-9a-f]{64}$'),
+    created_by TEXT NOT NULL
+        CHECK (length(btrim(created_by)) BETWEEN 1 AND 128),
+    expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    released_at TIMESTAMPTZ,
+    released_by TEXT,
+    release_reason_code TEXT,
+    CHECK (
+        (released_at IS NULL AND released_by IS NULL AND release_reason_code IS NULL)
+        OR
+        (released_at IS NOT NULL AND released_by IS NOT NULL AND release_reason_code IS NOT NULL)
+    )
+);
+
+CREATE INDEX recording_retention_exceptions_recording_idx
+    ON recording_retention_exceptions(recording_id, expires_at)
+    WHERE released_at IS NULL;
+
+CREATE FUNCTION guard_recording_retention_exception() RETURNS trigger AS $$
+BEGIN
+    PERFORM 1 FROM recordings WHERE id=NEW.recording_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'retention exception recording does not exist';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM recordings WHERE id=NEW.recording_id AND status='deleted'
+    ) THEN
+        RAISE EXCEPTION 'cannot place a retention exception on a deleted recording';
+    END IF;
+    PERFORM 1 FROM recording_cleanup_jobs
+        WHERE recording_id=NEW.recording_id ORDER BY id FOR UPDATE;
+    IF EXISTS (
+        SELECT 1 FROM recording_cleanup_jobs
+        WHERE recording_id=NEW.recording_id AND state IN ('running','succeeded')
+    ) THEN
+        RAISE EXCEPTION 'cannot place a retention exception after cleanup has started';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER recording_retention_exception_guard
+    BEFORE INSERT ON recording_retention_exceptions
+    FOR EACH ROW EXECUTE FUNCTION guard_recording_retention_exception();
