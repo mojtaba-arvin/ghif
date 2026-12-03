@@ -1,6 +1,6 @@
 # Durable processing and VoxPipe Consumer adapter design (Issue #19)
 
-**Status:** the design contract is merged in PR #30. Processing scaffolding is implemented separately in PR #44 against the #35 validation branch: durable job/outbox schema, lease-fenced repository operations, a bounded worker seam and a versioned VoxPipe Consumer HTTP adapter. It is not mounted or connected to recording finalization. #35 must merge before the processing branch can be retargeted to main and validated end-to-end.
+**Status (2026-12-03):** PR #44 delivered the durable job/outbox scaffold; PR #62 added storage-backed verified media and atomic enqueue during recording finalization; PR #73 added the separately managed, opt-in worker and tenant-scoped OIDC service authentication; PR #70 added the owner/device processing status API. VoxPipe PR #305 merged the versioned tenant-scoped result endpoint. Ghif PR #84 implements result paging, immutable persistence and the result API; exact-head acceptance is pending. No live provider dispatch is claimed without owner-managed service credentials and a verified tenant mapping.
 
 ## Product and ownership boundary
 
@@ -28,9 +28,10 @@ Only the following documented endpoints are in the initial adapter surface:
 | Upload bytes | `PUT /v1/ingestions/{session_id}/content` | Whole-file `application/octet-stream`; 204 on accepted bytes; no byte-range/chunk resume in this API |
 | Finalize/enqueue | `POST /v1/ingestions/{session_id}/finalize` | 202 with session ID, job ID and initial job state |
 | Read status | `GET /v1/ingestions/{session_id}` | Session plus optional job status/failure |
+| Read complete result | `GET /v1/ingestions/{session_id}/result` | Tenant-scoped immutable transcript revision, bounded segment pages; requires `transcript:result:read` |
 | Cancel | `DELETE /v1/ingestions/{session_id}` | 202 accepted |
 
-There is no documented public `GET /v1/jobs/{id}` endpoint. Status polling must use the ingestion session resource. The contract does not expose a transcript-content retrieval endpoint; this adapter must not invent one or claim a transcript/result is available merely because processing completed.
+There is no documented public `GET /v1/jobs/{id}` endpoint. Status polling must use the ingestion session resource. VoxPipe PR #305 adds the public result endpoint above. A completed ingestion still does not imply Ghif success: Ghif must fetch every result page, pin transcript ID/revision, verify provenance and source bytes, then atomically persist the result before marking its own job succeeded.
 
 The create request accepts `expected_size_bytes`, `expected_sha256`, optional `content_type_hint`, and `source.kind`. Ghif sends only `source.kind: file_upload`; it omits `external_reference` and `declared_by` to avoid leaking product identifiers. VoxPipe's `upload_url` is a URI reference. Treat it as untrusted response data: resolve relative URLs against the configured base and reject any absolute URL whose scheme/host/port differ from that configured origin. Disable automatic cross-origin redirects.
 
@@ -40,7 +41,7 @@ The create request accepts `expected_size_bytes`, `expected_sha256`, optional `c
 
 A successful #18 finalization transaction already commits the recording's `uploaded` state, object metadata and lifecycle event. Once #18 is merged, #19 should extend that same transaction to insert one Ghif processing job. Do not poll recording events asynchronously and hope to enqueue later; that creates a crash window between upload completion and job creation.
 
-Use a separate transactional outbox alongside the processing job. The current scaffold inserts both atomically from an explicit post-validation enqueue operation; it is deliberately not called from recording finalization until #35 is stable. Enforce uniqueness by `(recording_id, workflow_version)`; the initial workflow version is a Ghif-owned constant. A transaction rollback must roll back both the uploaded transition and job insert. A retry of finalization must return the existing job, never create another.
+Use a separate transactional outbox alongside the processing job. The current scaffold inserts both atomically from an explicit post-validation enqueue operation; it is deliberately not called from recording finalization until #35 is stable. Enforce uniqueness by `(recording_id, workflow_version)`; the initial workflow version is a Ghif-owned constant. PR #62 implements this boundary: the recording's uploaded transition, accepted media validation and processing job/outbox insertion are committed atomically. A retry of finalization returns the existing job, never creates another.
 
 Suggested job fields:
 - opaque UUID, recording ID, workflow version, provider name and Ghif-owned state;
@@ -69,7 +70,7 @@ processing -> cancelled
 - `processing`: VoxPipe accepted the job; Ghif polls its session status.
 - `retryable_failure`: sanitized transient failure; scheduled for bounded retry.
 - `terminal_failure`: retry budget exhausted or permanent configuration/contract failure.
-- `succeeded`: VoxPipe reports the ingestion session and job completed. This means provider processing completed; it is not a claim about transcription quality.
+- `succeeded`: Ghif has fetched and validated the complete VoxPipe result, re-verified the original media digest, and atomically persisted the immutable result plus outbox completion. VoxPipe's `completed` state alone is never sufficient.
 - `cancelled`: Ghif cancellation accepted and provider cancellation reconciled where possible.
 
 Upload remains `recordings.status=uploaded` independently of every processing state. Never return processing success from the upload/finalize recording endpoint.
