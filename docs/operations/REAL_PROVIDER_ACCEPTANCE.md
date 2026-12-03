@@ -70,3 +70,16 @@ Do not attach request/response bodies, JWTs, token endpoint responses, provider 
 - Provider deletion/retention questions: follow Ghif #68 and VoxPipe #312. Local result deletion, cancellation and this smoke test are not provider erasure receipts.
 
 Related: Ghif #45 (local Compose fake-provider E2E), Ghif #68 (provider-side erasure and retention), VoxPipe #312.
+
+
+## Automated credential preflight
+
+Before enabling processing, run the standard-library-only preflight inside the worker deployment environment:
+
+```sh
+python3 scripts/real_provider_preflight.py
+```
+
+It requests a client-credentials token over HTTPS, validates issuer, audience, tenant UUID, exact ingestion/result scopes, expiry, not-before and optional authorized-party claims without printing the token or any claim values, then probes a protected VoxPipe read endpoint. VoxPipe's API remains authoritative for JWT signature/JWKS verification and authorization; a local JWT payload decode is not signature verification.
+
+A successful result reports only check names and `ready: true`. Missing/invalid configuration or a rejected token fails closed and reports variable names or sanitized error codes only. The script never prints the client secret, token, JWT, token response or tenant identifier. Its tests use synthetic claims and make no network or paid-provider calls.
