@@ -210,8 +210,7 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 	}
 	if err = w.repository.CheckDispatchLease(ctx, job.ID, job.LeaseToken); err != nil {
 		if errors.Is(err, ErrJobDeletionRequested) {
-			_ = w.provider.Cancel(ctx, session.ID)
-			return nil
+			return w.provider.Cancel(ctx, session.ID)
 		}
 		return err
 	}
