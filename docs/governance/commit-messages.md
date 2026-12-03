@@ -16,7 +16,7 @@ Allowed types are exactly:
 - `fix` — defect correction.
 - `docs` — documentation and policy.
 - `test` — tests and verification.
-- `style` — formatting-only changes that do not alter runtime behavior.
+- `style` — formatting-only changes that do not alter runtime behavior. Do not use it for behavior changes, dependency changes or feature work; those require the corresponding `feat`, `fix`, `refactor` or `build` type.
 - `refactor` — behavior-preserving restructuring.
 - `perf` — measured performance improvement.
 - `ci` — CI and automation.
