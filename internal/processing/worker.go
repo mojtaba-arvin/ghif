@@ -11,18 +11,18 @@ import (
 )
 
 type WorkerConfig struct {
-	LeaseDuration time.Duration
-	PollInterval  time.Duration
-	Retry         RetryPolicy
+	LeaseDuration  time.Duration
+	PollInterval   time.Duration
+	Retry          RetryPolicy
 	ResultMaxBytes int64
 }
 
 type Worker struct {
-	repository *Repository
-	provider   Provider
+	repository     *Repository
+	provider       Provider
 	resultProvider ResultProvider
-	source     VerifiedMediaSource
-	config     WorkerConfig
+	source         VerifiedMediaSource
+	config         WorkerConfig
 }
 
 func NewWorker(repository *Repository, provider Provider, source VerifiedMediaSource, config WorkerConfig) (*Worker, error) {
@@ -223,7 +223,6 @@ func (w *Worker) poll(ctx context.Context, job Job) error {
 	}
 }
 
-
 func (w *Worker) completeWithResult(ctx context.Context, job Job, sessionID string) error {
 	if !validUUID(sessionID) {
 		return w.fail(ctx, job, ErrInvalidProviderResponse)
@@ -329,7 +328,6 @@ func (w *Worker) completeWithResult(ctx context.Context, job Job, sessionID stri
 	}
 	return w.repository.SaveResultAndSucceed(ctx, job.ID, job.LeaseToken, sessionID, result)
 }
-
 
 func validateCompleteTranscriptResult(result TranscriptResult) error {
 	if result.SchemaVersion != "1.0.0" || !validUUID(result.TranscriptID) || result.Revision < 1 ||
