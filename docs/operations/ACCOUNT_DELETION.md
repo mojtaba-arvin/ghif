@@ -68,7 +68,7 @@ WHERE id = '<retention-exception-uuid>'
   AND released_at IS NULL;
 ```
 
-The database guard rejects a new hold after cleanup has started or completed. Active holds pause scheduled retention and cleanup; account deletion reports `retention_exception` and a count instead of success. Expiry or release makes pending cleanup eligible again. This is an operator-controlled exception, not provider-side erasure or a legal opinion.
+The database guard rejects a new hold after cleanup has started or completed. Active holds pause scheduled retention and cleanup, preserve derived transcript results, and mark associated provider references `retention_exception`; the worker stops further upload/finalization without cancelling provider data protected by the hold. Account deletion reports `retention_exception` and a count instead of success. Expiry or release makes pending cleanup eligible again; local cleanup then removes the held result and moves provider references to `pending` for erasure reconciliation. This is an operator-controlled exception, not provider-side erasure or a legal opinion.
 
 ## Operator recovery
 
