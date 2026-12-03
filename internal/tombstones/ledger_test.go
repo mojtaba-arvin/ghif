@@ -108,6 +108,20 @@ func TestOpaqueRefIsDomainSeparated(t *testing.T) {
 	}
 }
 
+func TestVerifyRejectsMissingRegister(t *testing.T) {
+	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "missing-register.jsonl")
+	if _, err = Verify(path, publicKey); err == nil {
+		t.Fatal("missing external tombstone source must fail closed")
+	}
+	if _, err = os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("verification must not create a missing register: %v", err)
+	}
+}
+
 func TestVerifyRejectsSymlink(t *testing.T) {
 	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
