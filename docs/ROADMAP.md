@@ -1,6 +1,6 @@
 # Ghif roadmap (2026-12)
 
-**Live status (2026-12-03):** The identity/device, recording ingestion/validation/media delivery, durable processing/outbox, verified media enqueue, managed optional worker/OIDC runtime, local account revocation/cleanup, backup/restore drill and runbook are merged. VoxPipe PR #305 adds the versioned tenant-safe result endpoint. Ghif PR #84 implements result paging, source re-verification, immutable persistence and the owner/device result API; exact-head acceptance is still pending. PR #85 published multi-architecture API/worker images with SBOM and provenance attestations; the publish workflow succeeded. Local deletion remains distinct from provider erasure: Ghif #68 / VoxPipe #304 is still open, and accounts with provider references remain `provider_pending`. Remote Vault #2 remains a provisional draft; MIT is unchanged.
+**Live status (2026-12-03):** The identity/device, recording ingestion/validation/media delivery, durable processing/outbox, verified media enqueue, managed optional worker/OIDC runtime, local account revocation/cleanup, backup/restore drill and runbook are merged. VoxPipe PR #305 adds the versioned tenant-safe result endpoint. Ghif PR #84 implements result paging, source re-verification, immutable persistence and the owner/device result API; exact-head acceptance is still pending. PR #85 published multi-architecture API/worker images with SBOM and provenance attestations; the publish workflow succeeded. Local deletion remains distinct from provider erasure: Ghif #68 / VoxPipe #312 remains open; VoxPipe #304 is the local erasure API and Draft PR #318 still fails exact-head integration. Accounts with unresolved provider references remain `provider_pending` or `retention_exception`. Remote Vault PR #82 merged an internal provisional draft only; #2 remains open and no stable/published v1 is claimed. MIT is unchanged.
 
 ## Product goal
 
@@ -86,7 +86,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 ## Issue map
 
 - #1 — project foundation and modular-monolith delivery.
-- #2 — standalone Remote Vault contract; draft package under PR #77. Standalone repository name/license require owner approval.
+- #2 — standalone Remote Vault contract; internal provisional draft merged in PR #82. Standalone repository name/license and conformance require owner approval; no stable/published v1.
 - #3 — MIT license; unchanged.
 - #11 — required CI policy gate on protected main; live ruleset configured, enforcement evidence still tracked.
 - #14 — HTTP foundation; merged.
