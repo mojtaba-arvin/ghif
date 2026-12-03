@@ -278,10 +278,24 @@ func (r *Repository) SaveProviderSession(ctx context.Context, jobID, leaseToken,
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() != 1 {
-		return ErrLeaseLost
+	if tag.RowsAffected() == 1 {
+		return nil
 	}
-	return nil
+
+	// Deletion may have fenced the worker while the provider create request was
+	// in flight. Attach the returned session to the pre-created deletion
+	// reference so the provider-side erasure remains pending and recoverable.
+	tag, err = r.pool.Exec(ctx, `UPDATE account_deletion_provider_refs
+		SET provider_session_id=$2,updated_at=now()
+		WHERE processing_job_id=$1 AND state='pending'
+			AND (provider_session_id IS NULL OR provider_session_id=$2)`, jobID, sessionID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 1 {
+		return ErrJobDeletionRequested
+	}
+	return ErrLeaseLost
 }
 
 func (r *Repository) MarkProcessing(ctx context.Context, jobID, leaseToken, sessionID, providerJobID string, pollAfter time.Duration) error {
