@@ -138,8 +138,21 @@ jobs:
           test "$(docker image inspect ghif-worker:test --format '{{.Config.User}}')" = "65532:65532"
           test "$(docker image inspect ghif-api:test --format '{{json .Config.Entrypoint}}')" = '["/ghif"]'
           test "$(docker image inspect ghif-worker:test --format '{{json .Config.Entrypoint}}')" = '["/ghif-worker"]'
-      - name: Validate Compose model
-        run: docker compose config --quiet
+      - name: Set up QEMU for multi-architecture builds
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Validate Compose models
+        env:
+          GHIF_API_IMAGE: ghcr.io/mojtaba-arvin/ghif-api@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          GHIF_WORKER_IMAGE: ghcr.io/mojtaba-arvin/ghif-worker@sha256:0000000000000000000000000000000000000000000000000000000000000000
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.production.yaml config --quiet
+      - name: Verify multi-architecture API and worker builds
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 --target api --output=type=oci,dest=/tmp/ghif-api.oci .
+          docker buildx build --platform linux/amd64,linux/arm64 --target worker --output=type=oci,dest=/tmp/ghif-worker.oci .
       - name: Start disposable API, PostgreSQL and MinIO
         run: docker compose up -d --build api
       - name: Verify API health, readiness and non-root process
