@@ -173,6 +173,21 @@ func TestWorkerDispatchesOnlyVerifiedBytesAndPollsProviderCompletion(t *testing.
 	if accessEvents != 1 {
 		t.Fatalf("result access audit rows=%d, want 1", accessEvents)
 	}
+
+	if _, err = pool.Exec(ctx, `UPDATE processing_results
+		SET result_json=jsonb_set(result_json, '{text}', '"tampered"'::jsonb)
+		WHERE recording_id=$1`, recording.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repository.GetRecordingResult(ctx, recording.ID, recording.UserID, recording.DeviceID); !errors.Is(err, ErrResultIntegrityMismatch) {
+		t.Fatalf("tampered persisted result error=%v, want integrity mismatch", err)
+	}
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM processing_result_access_events WHERE recording_id=$1", recording.ID).Scan(&accessEvents); err != nil {
+		t.Fatal(err)
+	}
+	if accessEvents != 1 {
+		t.Fatalf("tampered result generated an access event: rows=%d, want 1", accessEvents)
+	}
 }
 
 func TestWorkerRetryReusesProviderIdempotencyKeyAfterRestart(t *testing.T) {
