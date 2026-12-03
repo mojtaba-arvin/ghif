@@ -34,6 +34,7 @@ func processingTestDB(t *testing.T) (context.Context, *pgxpool.Pool) {
 	if err = database.MigrateUp(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
+	// This is a disposable integration database. CASCADE also clears result and provider-reference rows that now reference processing_jobs.
 	if _, err = pool.Exec(ctx, "TRUNCATE TABLE processing_outbox,processing_jobs CASCADE"); err != nil {
 		t.Fatalf("isolate processing queue for integration test: %v", err)
 	}
