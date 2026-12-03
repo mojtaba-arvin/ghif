@@ -39,7 +39,7 @@ docker compose -f compose.yaml -f compose.production.yaml pull api worker
 docker compose -f compose.yaml -f compose.production.yaml up -d --no-build
 ```
 
-The API and worker images use UID/GID 65532, a minimal scratch runtime, a CA trust bundle, a writable temporary directory and local liveness health checks. PostgreSQL and object storage remain externalizable; MinIO is the local default. Authentication and processing remain disabled unless explicitly configured.
+The API and worker images use UID/GID 65532, a minimal scratch runtime, a CA trust bundle, a writable temporary directory and `/healthz` liveness checks. Compose overrides service health checks to use `/readyz`, so API readiness includes PostgreSQL/object storage and worker readiness includes its configured provider. The worker profile remains disabled by default and fails closed when provider configuration is incomplete. PostgreSQL and object storage remain externalizable; MinIO is the local default. Authentication and processing remain disabled unless explicitly configured.
 
 ## Upgrade and rollback
 

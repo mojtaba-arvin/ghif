@@ -112,6 +112,19 @@ The preserve flag is required: Ghif verifies the stored SHA-256 user metadata on
 7. Start the API with processing disabled, verify /healthz and /readyz, and exercise authenticated metadata and media retrieval using test identities only.
 8. Enable workers only after their recovery behavior and external provider configuration have been reviewed. Resume ingress only after all checks pass.
 
+## Privacy reconciliation after restore
+
+A paired backup is a point-in-time snapshot, not a deletion-propagation mechanism. If an account or recording was deleted after the backup timestamp, restoring that older database/object-store pair can resurrect its identity metadata, audio and transcript result. The current restore drill does not have an independent, external deletion-tombstone replay service.
+
+Until that capability exists:
+
+- Keep an encrypted, access-controlled operator deletion register outside the Ghif database/object-store backup failure domain. Record only the minimum opaque account/recording reference, deletion-request time and completion/pending state; never put phone numbers, transcripts, audio or raw receipts in the register.
+- Before a restored instance is exposed to users or workers, reconcile every deletion request newer than the backup timestamp against the restored identities, recordings, processing results, cleanup jobs and provider references. Reapply the deletion workflow in the isolated restore environment.
+- Keep processing disabled and ingress closed until reconciliation is complete. If the operator cannot establish the post-backup deletion set, do not expose the restored instance as privacy-safe.
+- Provider erasure and retention exceptions must be reconciled separately; a local restore or cleanup receipt is not evidence of provider-side erasure.
+
+This is a documented operational limitation tracked by Ghif #46. The paired restore drill in #49 proves database/object-store consistency for its fixture; it does not prove deletion tombstone replay, backup cryptographic erasure, or production RPO/RTO.
+
 ## Upgrade and rollback policy
 
 - Take and verify a fresh paired backup before every schema-changing upgrade.

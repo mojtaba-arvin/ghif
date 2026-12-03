@@ -7,6 +7,11 @@ on:
     branches-ignore:
       - main
 
+# Keep only the newest run per PR or per pushed branch; push and PR gates remain separate.
+concurrency:
+  group: ghif-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   pull-requests: read
@@ -132,41 +137,72 @@ jobs:
         run: docker build --pull --target api --build-arg VCS_REF="${GITHUB_SHA}" -t ghif-api:test .
       - name: Build worker image
         run: docker build --pull --target worker --build-arg VCS_REF="${GITHUB_SHA}" -t ghif-worker:test .
-      - name: Verify non-root runtime configuration
+      - name: Verify non-root runtime and liveness configuration
         run: |
           test "$(docker image inspect ghif-api:test --format '{{.Config.User}}')" = "65532:65532"
           test "$(docker image inspect ghif-worker:test --format '{{.Config.User}}')" = "65532:65532"
           test "$(docker image inspect ghif-api:test --format '{{json .Config.Entrypoint}}')" = '["/ghif"]'
           test "$(docker image inspect ghif-worker:test --format '{{json .Config.Entrypoint}}')" = '["/ghif-worker"]'
+          test "$(docker image inspect ghif-worker:test --format '{{json .Config.Healthcheck.Test}}')" = '["CMD","/ghif-healthcheck","http://127.0.0.1:8081/healthz"]'
       - name: Set up QEMU for multi-architecture builds
         uses: docker/setup-qemu-action@v3
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
-      - name: Validate Compose models
+      - name: Validate default, processing and production Compose models
         env:
           GHIF_API_IMAGE: ghcr.io/mojtaba-arvin/ghif-api@sha256:0000000000000000000000000000000000000000000000000000000000000000
           GHIF_WORKER_IMAGE: ghcr.io/mojtaba-arvin/ghif-worker@sha256:0000000000000000000000000000000000000000000000000000000000000000
         run: |
           docker compose config --quiet
+          docker compose --profile processing config --quiet
           docker compose -f compose.yaml -f compose.production.yaml config --quiet
+          docker compose config | grep -q 'http://127.0.0.1:8080/readyz'
+          docker compose --profile processing config | grep -q 'http://127.0.0.1:8081/readyz'
+          if docker compose --profile processing config | grep -q 'type: bind'; then
+            echo "processing profile must not mount the source tree"
+            exit 1
+          fi
       - name: Verify multi-architecture API and worker builds
         run: |
           docker buildx build --platform linux/amd64,linux/arm64 --target api --output=type=oci,dest=/tmp/ghif-api.oci .
           docker buildx build --platform linux/amd64,linux/arm64 --target worker --output=type=oci,dest=/tmp/ghif-worker.oci .
       - name: Start disposable API, PostgreSQL and MinIO
         run: docker compose up -d --build api
-      - name: Verify API health, readiness and non-root process
+      - name: Verify API health, readiness and default profile isolation
         run: |
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:8080/healthz >/dev/null && curl --fail --silent http://127.0.0.1:8080/readyz >/dev/null; then
               docker compose exec -T api /ghif-healthcheck http://127.0.0.1:8080/healthz
               test "$(docker inspect "$(docker compose ps -q api)" --format '{{.Config.User}}')" = "65532:65532"
+              test -z "$(docker compose ps -q worker)"
               exit 0
             fi
             sleep 2
           done
           docker compose logs
           exit 1
+      - name: Verify processing profile starts a separate worker and fails closed
+        run: |
+          docker compose --profile processing up -d --no-deps --build worker
+          worker_id="$(docker compose ps -q --all worker)"
+          test -n "$worker_id"
+          test "$(docker inspect "$worker_id" --format '{{.Config.User}}')" = "65532:65532"
+          if docker inspect "$worker_id" --format '{{range .Mounts}}{{if eq .Type "bind"}}bind{{end}}{{end}}' | grep -q bind; then
+            echo "worker unexpectedly has a source bind mount"
+            exit 1
+          fi
+          sleep 3
+          if ! docker compose logs --no-color worker | grep -q "explicit issuer, audience and tenant UUID mapping"; then
+            docker compose logs worker
+            exit 1
+          fi
+          docker compose stop worker
+          docker compose rm -f worker
+          if docker compose --profile processing run --rm --no-deps worker >/tmp/ghif-worker-startup.log 2>&1; then
+            echo "worker unexpectedly started without owner-managed VoxPipe credentials"
+            exit 1
+          fi
+          grep -q "explicit issuer, audience and tenant UUID mapping" /tmp/ghif-worker-startup.log
       - name: Tear down disposable stack
         if: always()
         run: docker compose down -v

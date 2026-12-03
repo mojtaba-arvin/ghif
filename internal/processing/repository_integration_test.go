@@ -34,7 +34,8 @@ func processingTestDB(t *testing.T) (context.Context, *pgxpool.Pool) {
 	if err = database.MigrateUp(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = pool.Exec(ctx, "TRUNCATE TABLE processing_outbox,processing_jobs"); err != nil {
+	// This is a disposable integration database. CASCADE also clears result and provider-reference rows that now reference processing_jobs.
+	if _, err = pool.Exec(ctx, "TRUNCATE TABLE recording_cleanup_jobs,recording_retention_exceptions,processing_outbox,processing_jobs CASCADE"); err != nil {
 		t.Fatalf("isolate processing queue for integration test: %v", err)
 	}
 	return ctx, pool
@@ -72,6 +73,14 @@ func insertProcessingRecording(t *testing.T, ctx context.Context, pool *pgxpool.
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM processing_result_access_events WHERE recording_id=$1 OR user_id=$2", recordingID, userID)
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM account_deletion_provider_refs WHERE processing_job_id IN (SELECT id FROM processing_jobs WHERE recording_id=$1)", recordingID)
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM processing_results WHERE recording_id=$1", recordingID)
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM recording_cleanup_jobs WHERE recording_id=$1", recordingID)
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM processing_outbox WHERE job_id IN (SELECT id FROM processing_jobs WHERE recording_id=$1)", recordingID)
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM processing_jobs WHERE recording_id=$1", recordingID)
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM account_deletion_requests WHERE user_id=$1", userID)
+		_, _ = pool.Exec(cleanupCtx, "TRUNCATE TABLE recording_retention_exceptions")
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", recordingID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", userID)
 	})

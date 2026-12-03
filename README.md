@@ -7,40 +7,30 @@ Android and iOS remain independent clients. VoxPipe remains an independently dep
 ## Current implementation status
 
 Merged on `main`:
-- Go HTTP foundation, structured logging, health/readiness endpoints and graceful shutdown.
-- PostgreSQL connection pooling, ordered SQL migrations and readiness checks.
-- Provider-neutral object-storage interface and MinIO/S3-compatible adapter.
-- Persisted phone identity, OTP challenges, sessions/refresh-token rotation and device registry.
-- Authenticated, bounded, resumable recording uploads, SHA-256 verification, PostgreSQL lifecycle state and cleanup ledger (#18).
-- Independently parsed WAV/PCM media validation and verified metadata (#35).
-- Authenticated user/device-scoped streaming media retrieval and download (#34).
-
-Merged on `main` (December 2026):
-- Go HTTP API foundation, structured logging, health/readiness endpoints and graceful shutdown.
-- PostgreSQL connection pooling, ordered SQL migrations and local Docker Compose with MinIO/S3-compatible storage.
+- Go modular-monolith HTTP API, structured logging, health/readiness endpoints and graceful shutdown.
+- PostgreSQL connection pooling, ordered migrations and MinIO/S3-compatible object storage.
 - Phone identity, OTP challenges, sessions/refresh-token rotation and device registry.
-- Authenticated, bounded, resumable recording uploads, SHA-256 verification, PostgreSQL lifecycle state and cleanup ledger (#18).
+- Authenticated, bounded, resumable recording uploads, SHA-256 verification, lifecycle state and cleanup ledger (#18).
 - Independent RIFF/WAVE PCM validation and verified media metadata (#35).
-- Authenticated user/device-scoped streaming media retrieval and download (#34).
-- Durable processing jobs/outbox and lease-fenced worker/provider scaffold (#19, PR #44).
-- Storage-backed VerifiedMediaSource and atomic enqueue in the same transaction as recording finalization (#45, PR #62).
-- Disposable paired PostgreSQL/object-store backup-and-restore drill (#49) and the self-hosted backup/restore runbook (#47, PRs #56/#61).
-
-Merged on `main`:
-- Authenticated owner/device-scoped local processing status API (PR #70).
-- Tenant-scoped VoxPipe OIDC service authentication, separately managed worker process, bounded concurrency, provider readiness gate, graceful shutdown and opt-in processing Compose profile (PR #73).
-- Non-root, static API/worker images and default local Compose API + PostgreSQL + MinIO stack; exact-head image builds and Compose smoke are part of the protected PR policy gate (PR #75).
+- Authenticated owner/device-scoped streaming media retrieval (#34).
+- Durable processing jobs/outbox, lease-fenced worker scaffold, storage-backed verified media and atomic enqueue (#19, PRs #44/#62).
+- Authenticated owner/device-scoped processing status API (PR #70).
+- Tenant-scoped VoxPipe OIDC service authentication, separate optional worker process, bounded concurrency and processing Compose profile (PR #73).
+- Receipt-based account deletion, immediate session/device revocation and truthful `provider_pending` state (PR #78).
+- Non-root API/worker images, default local Compose stack, multi-architecture `linux/amd64` and `linux/arm64` GHCR publication, SBOM and provenance attestations (PRs #75/#85; publish workflow #47000160336 succeeded).
+- Paired disposable PostgreSQL/object-store backup/restore drill and operator runbook (#49/#47).
 
 Under implementation:
-- Complete transcript/result retrieval and persistence. VoxPipe PR #305 adds the tenant-safe result endpoint and dedicated `transcript:result:read` scope; Ghif integration and end-to-end acceptance remain open (#45 / #67).
-- Complete transcript/result retrieval and persistence is under PR #84, integrating VoxPipe PR #305's tenant-safe result endpoint and dedicated `transcript:result:read` capability. Exact-head acceptance is pending; no live provider transcription is claimed without owner-managed OIDC credentials and tenant mapping.
-- Local account revocation, session/device invalidation and cleanup ledger are merged (PR #78). Provider-side erasure remains pending Ghif #68 / VoxPipe #304; accounts with provider references stay `provider_pending`.
-- Multi-architecture GHCR publication, SBOM/provenance attestations and digest-pinned production deployment are being added under Issue #71. Existing PR #75 already delivered non-root API/worker images and the local Compose stack; a merged build is not itself a published release.
+- Tenant-safe transcript result retrieval and immutable result persistence is implemented in [PR #84](https://github.com/mojtaba-arvin/ghif/pull/84), using VoxPipe PR #305's versioned Consumer API and `transcript:result:read` capability. Exact-head acceptance is pending; provider completion alone never means Ghif processing succeeded.
+- PR #84 adds in-flight provider-reference fencing, operator-managed legal holds, explicit `retention_exception` status and deferred result erasure, plus exact-head Go/race/integration coverage for result integrity, cross-tenant access, deletion races and legal holds. API/worker Compose readiness and fail-closed profile checks are also included; final exact-head CI is pending. Real provider dispatch still requires owner-managed OIDC credentials and a verified tenant mapping; CI uses deterministic fake providers.
+- Provider-side erasure and retention remain pending Ghif #68 / VoxPipe #304. Ghif preserves unknown in-flight provider outcomes and legal-hold references, but accounts remain `provider_pending` or `retention_exception` until a verifiable provider receipt exists.
+- Issue #71 remains open for final exact-head worker-profile/release acceptance; published images and a successful publish workflow do not prove a real deployment.
 
-Not implemented yet:
-- Verifiable provider-side erasure and retention completion (#68 / VoxPipe #304).
+Not implemented:
+- Verifiable provider-side erasure receipts and backup-retention guarantees (#68 / VoxPipe #312); VoxPipe #304's local erasure PR #318 remains Draft with failing exact-head integration checks.
+- Independent deletion-tombstone replay for backups restored from a point before a deletion request; backup retention is currently operator-managed and does not prove cryptographic erasure.
 - Additional media containers/codecs, transcoding, speech recognition and forced alignment.
-- Remote Vault v1 compatibility. Its draft remains provisional and is not required for local self-hosting.
+- Stable Remote Vault v1 compatibility. PR #82 merged only an internal draft; issue #2 remains open for a separately versioned public contract. It is explicitly not stable/published and is not required for local self-hosting.
 
 The legacy `recordings.duration_ms` remains a client-declared hint. Only `recording_media_validations.verified_duration_ms` is independently derived from accepted media. `uploaded` means object bytes are durably stored, integrity-verified and accepted by the configured media validator; it never means processing succeeded.
 
