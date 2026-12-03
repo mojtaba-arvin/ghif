@@ -487,7 +487,7 @@ func TestWorkerPausesProviderSessionWithoutCancellationUnderLegalHold(t *testing
 	if _, err = pool.Exec(ctx, `INSERT INTO recording_retention_exceptions(
 		id,recording_id,reason_code,reference_hash,created_by,expires_at
 	) VALUES($1,$2,'legal_hold',$3,'operator-test',now()+interval '24 hours')`,
-		holdID, recording.ID, bytes.Repeat([]byte{0x75}, 32)); err != nil {
+		holdID, recording.ID, hex.EncodeToString(bytes.Repeat([]byte{0x75}, 32))); err != nil {
 		t.Fatal(err)
 	}
 	job, err := recording.enqueue(repository, ctx, "speech-v1", 3)
