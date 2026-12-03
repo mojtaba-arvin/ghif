@@ -7,39 +7,29 @@ Android and iOS remain independent clients. VoxPipe remains an independently dep
 ## Current implementation status
 
 Merged on `main`:
-- Go HTTP foundation, structured logging, health/readiness endpoints and graceful shutdown.
-- PostgreSQL connection pooling, ordered SQL migrations and readiness checks.
-- Provider-neutral object-storage interface and MinIO/S3-compatible adapter.
-- Persisted phone identity, OTP challenges, sessions/refresh-token rotation and device registry.
-- Authenticated, bounded, resumable recording uploads, SHA-256 verification, PostgreSQL lifecycle state and cleanup ledger (#18).
-- Independently parsed WAV/PCM media validation and verified metadata (#35).
-- Authenticated user/device-scoped streaming media retrieval and download (#34).
-
-Merged on `main` (December 2026):
-- Go HTTP API foundation, structured logging, health/readiness endpoints and graceful shutdown.
-- PostgreSQL connection pooling, ordered SQL migrations and local Docker Compose with MinIO/S3-compatible storage.
+- Go modular-monolith HTTP API, structured logging, health/readiness endpoints and graceful shutdown.
+- PostgreSQL connection pooling, ordered migrations and MinIO/S3-compatible object storage.
 - Phone identity, OTP challenges, sessions/refresh-token rotation and device registry.
-- Authenticated, bounded, resumable recording uploads, SHA-256 verification, PostgreSQL lifecycle state and cleanup ledger (#18).
+- Authenticated, bounded, resumable recording uploads, SHA-256 verification, lifecycle state and cleanup ledger (#18).
 - Independent RIFF/WAVE PCM validation and verified media metadata (#35).
-- Authenticated user/device-scoped streaming media retrieval and download (#34).
-- Durable processing jobs/outbox and lease-fenced worker/provider scaffold (#19, PR #44).
-- Storage-backed VerifiedMediaSource and atomic enqueue in the same transaction as recording finalization (#45, PR #62).
-- Disposable paired PostgreSQL/object-store backup-and-restore drill (#49) and the self-hosted backup/restore runbook (#47, PRs #56/#61).
-
-Merged on `main`:
-- Authenticated owner/device-scoped local processing status API (PR #70).
-- Tenant-scoped VoxPipe OIDC service authentication, separately managed worker process, bounded concurrency, provider readiness gate, graceful shutdown and opt-in processing Compose profile (PR #73).
-- Non-root, static API/worker images and default local Compose API + PostgreSQL + MinIO stack; exact-head image builds and Compose smoke are part of the protected PR policy gate (PR #75).
+- Authenticated owner/device-scoped streaming media retrieval (#34).
+- Durable processing jobs/outbox, lease-fenced worker scaffold, storage-backed verified media and atomic enqueue (#19, PRs #44/#62).
+- Authenticated owner/device-scoped processing status API (PR #70).
+- Tenant-scoped VoxPipe OIDC service authentication, separate optional worker process, bounded concurrency and processing Compose profile (PR #73).
+- Local account deletion request/receipt, immediate session/device revocation, local cleanup scheduling and truthful `provider_pending` state (PR #78).
+- Non-root API/worker images, default local Compose stack, multi-architecture `linux/amd64` and `linux/arm64` GHCR publication, SBOM and provenance attestations (PRs #75/#85; publish workflow #47000160336 succeeded).
+- Paired disposable PostgreSQL/object-store backup/restore drill and operator runbook (#49/#47).
 
 Under implementation:
-- Complete transcript/result retrieval and persistence. VoxPipe PR #305 adds the tenant-safe result endpoint and dedicated `transcript:result:read` scope; Ghif integration and end-to-end acceptance remain open (#45 / #67).
-- Local account revocation and cleanup lifecycle (PR #78); provider-side erasure remains dependent on Ghif #68 / VoxPipe #304.
-- Versioned image publication, SBOM/provenance, multi-architecture digest promotion and tested upgrade/rollback remain release work; merged image builds are not a published production release.
+- Complete tenant-safe transcript result retrieval and immutable result persistence is in [PR #84](https://github.com/mojtaba-arvin/ghif/pull/84), using VoxPipe PR #305's versioned Consumer API and `transcript:result:read` capability. Exact-head acceptance is pending; provider completion alone never means Ghif processing succeeded.
+- End-to-end Compose acceptance still needs exact-head Go/race/integration and worker-profile evidence. Real provider dispatch requires owner-managed OIDC credentials and a verified tenant mapping; CI uses deterministic fake providers.
+- Provider-side erasure and retention remain pending Ghif #68 / VoxPipe #304. PR #78 implements local revocation/cleanup only; accounts with provider references remain `provider_pending`.
+- Issue #71 remains open for final worker-profile and release acceptance; published images and a successful publish workflow do not prove a real deployment.
 
-Not implemented yet:
-- Account deletion and complete cross-resource privacy lifecycle (#46).
+Not implemented:
+- Verifiable provider-side erasure/retention completion (#68 / VoxPipe #304).
 - Additional media containers/codecs, transcoding, speech recognition and forced alignment.
-- Remote Vault v1 compatibility. Its draft remains provisional and is not required for local self-hosting.
+- Stable Remote Vault v1 compatibility. Issue #2 remains provisional and is not required for local self-hosting.
 
 The legacy `recordings.duration_ms` remains a client-declared hint. Only `recording_media_validations.verified_duration_ms` is independently derived from accepted media. `uploaded` means object bytes are durably stored, integrity-verified and accepted by the configured media validator; it never means processing succeeded.
 
@@ -91,6 +81,7 @@ PostgreSQL/MinIO integration tests use disposable local services. They do not re
 - [Architecture](docs/ARCHITECTURE.md)
 - [Delivery roadmap](docs/ROADMAP.md)
 - [Local development](docs/LOCAL_DEVELOPMENT.md)
+- [Container deployment, image verification, upgrade and rollback](docs/CONTAINERS.md)
 - [Recording ingestion state machine and contract](docs/design/RECORDING_INGESTION_DESIGN.md)
 - [Media validation contract](docs/design/MEDIA_VALIDATION_CONTRACT.md)
 - [Media delivery contract](docs/design/MEDIA_DELIVERY_CONTRACT.md)
