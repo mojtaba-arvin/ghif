@@ -285,45 +285,73 @@ func (r *Repository) SaveProviderSession(ctx context.Context, jobID, leaseToken,
 	// Deletion may have fenced the worker while the provider create request was
 	// in flight. Attach the returned session to the pre-created deletion
 	// reference so the provider-side erasure remains pending and recoverable.
-	tag, err = r.pool.Exec(ctx, `UPDATE account_deletion_provider_refs
-		SET provider_session_id=$2,updated_at=now()
-		WHERE processing_job_id=$1 AND state='pending'
-			AND (provider_session_id IS NULL OR provider_session_id=$2)`, jobID, sessionID)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 1 {
+	var referenceState string
+	err = r.pool.QueryRow(ctx, `UPDATE account_deletion_provider_refs p
+		SET provider_session_id=$2,
+			state=CASE WHEN EXISTS (
+				SELECT 1 FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
+				JOIN recording_retention_exceptions e ON e.recording_id=rec.id
+				WHERE j.id=p.processing_job_id AND e.released_at IS NULL
+					AND (e.expires_at IS NULL OR e.expires_at>now())
+			) THEN 'retention_exception' ELSE 'pending' END,
+			updated_at=now()
+		WHERE p.processing_job_id=$1 AND p.state IN ('pending','retention_exception')
+			AND (p.provider_session_id IS NULL OR p.provider_session_id=$2)
+		RETURNING state`, jobID, sessionID).Scan(&referenceState)
+	if err == nil {
+		if referenceState == "retention_exception" {
+			return ErrJobRetentionException
+		}
 		return ErrJobDeletionRequested
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
 	}
 
 	// Individual recording deletion and retention use the recording tombstone
 	// as their durable provider-erasure marker when no account receipt exists.
-	tag, err = r.pool.Exec(ctx, `UPDATE processing_jobs j SET provider_session_id=$2,updated_at=now()
+	var retentionException bool
+	err = r.pool.QueryRow(ctx, `UPDATE processing_jobs j SET provider_session_id=$2,updated_at=now()
 		FROM recordings rec
 		WHERE j.id=$1 AND rec.id=j.recording_id AND j.state='cancelled'
 			AND rec.status IN ('deletion_pending','deleted')
-			AND (j.provider_session_id IS NULL OR j.provider_session_id=$2)`, jobID, sessionID)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 1 {
+			AND (j.provider_session_id IS NULL OR j.provider_session_id=$2)
+		RETURNING EXISTS (
+			SELECT 1 FROM recording_retention_exceptions e
+			WHERE e.recording_id=rec.id AND e.released_at IS NULL
+				AND (e.expires_at IS NULL OR e.expires_at>now())
+		)`, jobID, sessionID).Scan(&retentionException)
+	if err == nil {
+		if retentionException {
+			return ErrJobRetentionException
+		}
 		return ErrJobDeletionRequested
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
 	}
 	return ErrLeaseLost
 }
 
 func (r *Repository) CheckDispatchLease(ctx context.Context, jobID, leaseToken string) error {
-	var active, deletionRequested bool
+	var active, deletionRequested, retentionException bool
 	err := r.pool.QueryRow(ctx, `SELECT
 		EXISTS(SELECT 1 FROM processing_jobs WHERE id=$1 AND state IN ('dispatching','processing') AND lease_token=$2),
 		EXISTS(SELECT 1 FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
-			WHERE j.id=$1 AND j.state='cancelled' AND rec.status IN ('deletion_pending','deleted'))`,
-		jobID, leaseToken).Scan(&active, &deletionRequested)
+			WHERE j.id=$1 AND j.state='cancelled' AND rec.status IN ('deletion_pending','deleted')),
+		EXISTS(SELECT 1 FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
+			JOIN recording_retention_exceptions e ON e.recording_id=rec.id
+			WHERE j.id=$1 AND j.state='cancelled' AND rec.status IN ('deletion_pending','deleted')
+				AND e.released_at IS NULL AND (e.expires_at IS NULL OR e.expires_at>now()))`,
+		jobID, leaseToken).Scan(&active, &deletionRequested, &retentionException)
 	if err != nil {
 		return err
 	}
 	if active {
 		return nil
+	}
+	if retentionException {
+		return ErrJobRetentionException
 	}
 	if deletionRequested {
 		return ErrJobDeletionRequested
