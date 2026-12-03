@@ -153,6 +153,10 @@ jobs:
           docker compose -f compose.yaml -f compose.production.yaml config --quiet
           docker compose config | grep -q 'http://127.0.0.1:8080/readyz'
           docker compose --profile processing config | grep -q 'http://127.0.0.1:8081/readyz'
+          if docker compose --profile processing config | grep -q 'type: bind'; then
+            echo "processing profile must not mount the source tree"
+            exit 1
+          fi
       - name: Verify multi-architecture API and worker builds
         run: |
           docker buildx build --platform linux/amd64,linux/arm64 --target api --output=type=oci,dest=/tmp/ghif-api.oci .
@@ -172,9 +176,24 @@ jobs:
           done
           docker compose logs
           exit 1
-      - name: Verify processing profile fails closed without owner credentials
+      - name: Verify processing profile starts a separate worker and fails closed
         run: |
-          if docker compose --profile processing run --rm worker >/tmp/ghif-worker-startup.log 2>&1; then
+          docker compose --profile processing up -d --no-deps --build worker
+          worker_id="$(docker compose ps -q worker)"
+          test -n "$worker_id"
+          test "$(docker inspect "$worker_id" --format '{{.Config.User}}')" = "65532:65532"
+          if docker inspect "$worker_id" --format '{{range .Mounts}}{{if eq .Type "bind"}}bind{{end}}{{end}}' | grep -q bind; then
+            echo "worker unexpectedly has a source bind mount"
+            exit 1
+          fi
+          sleep 3
+          if ! docker compose logs --no-color worker | grep -q "explicit issuer, audience and tenant UUID mapping"; then
+            docker compose logs worker
+            exit 1
+          fi
+          docker compose stop worker
+          docker compose rm -f worker
+          if docker compose --profile processing run --rm --no-deps worker >/tmp/ghif-worker-startup.log 2>&1; then
             echo "worker unexpectedly started without owner-managed VoxPipe credentials"
             exit 1
           fi
