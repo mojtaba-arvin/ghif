@@ -62,6 +62,10 @@ func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore
 	if err = database.MigrateUp(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
+	// The integration suite uses a disposable database and runs serially; reset only cleanup/hold queues between cases.
+	if _, err = pool.Exec(ctx, "TRUNCATE TABLE recording_cleanup_jobs,recording_retention_exceptions CASCADE"); err != nil {
+		t.Fatal(err)
+	}
 	bucketSuffix, err := newUUID()
 	if err != nil {
 		t.Fatal(err)
