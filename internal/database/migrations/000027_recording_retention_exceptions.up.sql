@@ -52,6 +52,13 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'cannot place a retention exception after cleanup has started';
     END IF;
+    IF EXISTS (
+        SELECT 1 FROM recordings rec
+        JOIN account_deletion_requests d ON d.user_id=rec.user_id
+        WHERE rec.id=NEW.recording_id
+    ) THEN
+        RAISE EXCEPTION 'recording legal holds must be recorded before an account deletion request';
+    END IF;
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
