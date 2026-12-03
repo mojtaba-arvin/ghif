@@ -1,6 +1,6 @@
 # Account deletion and privacy lifecycle
 
-Ghif account deletion is an authenticated, idempotent request followed by durable local cleanup. A request revokes all sessions and devices in the same PostgreSQL transaction, removes outstanding OTP challenges, cancels local processing work, and schedules every known recording object and upload-part object through the existing fenced recording cleanup ledger.
+Ghif account deletion is an authenticated, idempotent request followed by durable local cleanup. A request revokes all sessions and devices in the same PostgreSQL transaction, removes outstanding OTP challenges, fences local processing work, and schedules every known recording object and upload-part object through the existing fenced recording cleanup ledger. Processing jobs that may already have reached VoxPipe are retained as provider-erasure dependencies even when the session ID has not yet been persisted.
 
 ## Request and status
 
@@ -28,11 +28,11 @@ The receipt must be 32 random bytes encoded as unpadded base64url. Store it secu
 - `provider_pending`: all known local recording objects and local account identifiers have been removed/anonymized, but one or more VoxPipe ingestion references remain. The phone number is nulled and the account remains unable to authenticate. This is not deletion completion.
 - `completed`: local cleanup is complete and there are no pending provider references.
 
-The status response reports only aggregate counts: local recordings remaining, pending storage cleanup and provider erasure references. It does not expose phone numbers, recording IDs, object keys, provider tokens or raw transcript/audio content.
+The status response reports only aggregate counts: local recordings remaining, pending storage cleanup and provider erasure references. A provider reference may temporarily be keyed by the Ghif processing-job ID while a create request is in flight or its response was lost; the job retains the stable idempotency key needed to reconcile that unknown outcome. It does not expose phone numbers, recording IDs, object keys, provider tokens or raw transcript/audio content.
 
 ## Provider boundary
 
-The current VoxPipe Consumer API can cancel only non-terminal ingestions. It cannot erase completed source assets, transcript revisions, indexes or derived artifacts. Ghif records those provider session references in `account_deletion_provider_refs` and remains in `provider_pending` rather than claiming success. Complete provider erasure and retention exceptions require the public tenant-scoped lifecycle contract tracked by Ghif #68 / VoxPipe #304. Do not treat cancellation as erasure.
+The current VoxPipe Consumer API can cancel only non-terminal ingestions. It cannot erase completed source assets, transcript revisions, indexes or derived artifacts. Ghif records known session references and in-flight job references in `account_deletion_provider_refs`. The worker attaches a late-returned session ID to its pre-created deletion reference and best-effort cancels a still-active provider session instead of uploading/finalizing after its lease was revoked. Unknown create outcomes remain pending and can be reconciled using the original stable idempotency key. Ghif remains in `provider_pending` rather than claiming success. Complete provider erasure and retention exceptions require the public tenant-scoped lifecycle contract tracked by Ghif #68 / VoxPipe #304. Do not treat cancellation as erasure.
 
 ## Operator recovery
 
