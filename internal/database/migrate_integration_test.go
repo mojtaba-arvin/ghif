@@ -3,7 +3,9 @@ package database
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -64,8 +66,18 @@ func TestMigrationsAndObjectMetadata(t *testing.T) {
 	if err = pool.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if count != 25 {
-		t.Fatalf("got %d migrations, want 25", count)
+	entries, err := fs.ReadDir(migrationFiles, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := 0
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".up.sql") {
+			expected++
+		}
+	}
+	if count != expected {
+		t.Fatalf("got %d migrations, want %d embedded up migrations", count, expected)
 	}
 	record := ObjectRecord{Key: "integration/object-1", Size: 4, ContentType: "audio/test", SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", ETag: "etag"}
 	if err = RecordObject(ctx, pool, record); err != nil {
