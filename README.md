@@ -27,10 +27,10 @@ Under implementation:
 - Issue #71 remains open for final exact-head worker-profile/release acceptance; published images and a successful publish workflow do not prove a real deployment.
 
 Not implemented:
-- Verifiable provider-side erasure/retention completion (#68 / VoxPipe #304).
+- Verifiable provider-side erasure receipts and backup-retention guarantees (#68 / VoxPipe #312); VoxPipe #304's local erasure PR #318 remains Draft with failing exact-head integration checks.
 - Independent deletion-tombstone replay for backups restored from a point before a deletion request; backup retention is currently operator-managed and does not prove cryptographic erasure.
 - Additional media containers/codecs, transcoding, speech recognition and forced alignment.
-- Stable Remote Vault v1 compatibility. Issue #2 remains provisional and is not required for local self-hosting.
+- Stable Remote Vault v1 compatibility. PR #82 merged only an internal draft; issue #2 remains open for a separately versioned public contract. It is explicitly not stable/published and is not required for local self-hosting.
 
 The legacy `recordings.duration_ms` remains a client-declared hint. Only `recording_media_validations.verified_duration_ms` is independently derived from accepted media. `uploaded` means object bytes are durably stored, integrity-verified and accepted by the configured media validator; it never means processing succeeded.
 
