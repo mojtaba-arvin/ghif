@@ -15,6 +15,7 @@ class CommitMessageTests(unittest.TestCase):
             "fix(storage): preserve committed object metadata",
             "docs: clarify the repository policy",
             "test(identity): cover expired otp challenges",
+            "style(processing): format worker integration tests",
             "ci(workflows): validate every pull request commit",
             "revert(api): restore previous error response",
         )
