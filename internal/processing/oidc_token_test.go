@@ -25,7 +25,7 @@ func validOIDCClaims() map[string]any {
 		"iss":       testOIDCIssuer,
 		"aud":       testOIDCAudience,
 		"tenant_id": testOIDCTenant,
-		"scope":     "ingestion:read ingestion:write",
+		"scope":     "ingestion:read ingestion:write transcript:result:read",
 		"azp":       testOIDCClientID,
 		"exp":       time.Now().Add(10 * time.Minute).Unix(),
 		"nbf":       time.Now().Add(-time.Minute).Unix(),
@@ -45,7 +45,7 @@ func newTestOIDCTokenSource(t *testing.T, handler http.HandlerFunc) *OIDCTokenSo
 		TokenURL: server.URL + "/oauth/token", ClientID: testOIDCClientID,
 		ClientSecret: "test-client-secret", Issuer: testOIDCIssuer,
 		Audience: testOIDCAudience, TenantID: testOIDCTenant,
-		Scope: "ingestion:write ingestion:read", RequestTimeout: time.Second,
+		Scope: "transcript:result:read ingestion:write ingestion:read", RequestTimeout: time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestOIDCTokenSourceUsesClientCredentialsAndCachesScopedToken(t *testing.T) 
 			r.Form.Get("client_id") != testOIDCClientID ||
 			r.Form.Get("client_secret") != "test-client-secret" ||
 			r.Form.Get("audience") != testOIDCAudience ||
-			r.Form.Get("scope") != "ingestion:read ingestion:write" {
+			r.Form.Get("scope") != "ingestion:read ingestion:write transcript:result:read" {
 			t.Errorf("unexpected client credentials request: %v", r.Form)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -91,10 +91,12 @@ func TestOIDCTokenSourceUsesClientCredentialsAndCachesScopedToken(t *testing.T) 
 
 func TestOIDCTokenSourceRejectsMismatchedClaims(t *testing.T) {
 	tests := map[string]func(map[string]any){
-		"issuer":           func(c map[string]any) { c["iss"] = "https://other.example.invalid/" },
-		"audience":         func(c map[string]any) { c["aud"] = "other-api" },
-		"tenant":           func(c map[string]any) { c["tenant_id"] = "11111111-1111-4111-8111-111111111111" },
-		"scope escalation": func(c map[string]any) { c["scope"] = "ingestion:read ingestion:write transcript:read" },
+		"issuer":   func(c map[string]any) { c["iss"] = "https://other.example.invalid/" },
+		"audience": func(c map[string]any) { c["aud"] = "other-api" },
+		"tenant":   func(c map[string]any) { c["tenant_id"] = "11111111-1111-4111-8111-111111111111" },
+		"scope escalation": func(c map[string]any) {
+			c["scope"] = "ingestion:read ingestion:write transcript:result:read transcript:read"
+		},
 		"missing scope":    func(c map[string]any) { c["scope"] = "ingestion:read" },
 		"authorized party": func(c map[string]any) { c["azp"] = "another-client" },
 		"expired":          func(c map[string]any) { c["exp"] = time.Now().Add(-time.Minute).Unix() },
@@ -122,12 +124,12 @@ func TestOIDCTokenSourceRejectsUnsafeTokenEndpointAndScope(t *testing.T) {
 		"non-loopback http": {
 			TokenURL: "http://identity.example.invalid/token", ClientID: testOIDCClientID,
 			ClientSecret: "secret", Issuer: testOIDCIssuer, Audience: testOIDCAudience,
-			TenantID: testOIDCTenant, Scope: "ingestion:read ingestion:write", RequestTimeout: time.Second,
+			TenantID: testOIDCTenant, Scope: "ingestion:read ingestion:write transcript:result:read", RequestTimeout: time.Second,
 		},
 		"extra scope": {
 			TokenURL: "https://identity.example.invalid/token", ClientID: testOIDCClientID,
 			ClientSecret: "secret", Issuer: testOIDCIssuer, Audience: testOIDCAudience,
-			TenantID: testOIDCTenant, Scope: "ingestion:read ingestion:write transcript:read", RequestTimeout: time.Second,
+			TenantID: testOIDCTenant, Scope: "ingestion:read ingestion:write transcript:result:read transcript:read", RequestTimeout: time.Second,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -225,7 +227,7 @@ func TestOIDCTokenURLRejectsQueryAndUserInfo(t *testing.T) {
 		_, err := NewOIDCTokenSource(OIDCTokenConfig{
 			TokenURL: raw, ClientID: testOIDCClientID, ClientSecret: "secret",
 			Issuer: testOIDCIssuer, Audience: testOIDCAudience, TenantID: testOIDCTenant,
-			Scope: "ingestion:read ingestion:write", RequestTimeout: time.Second,
+			Scope: "ingestion:read ingestion:write transcript:result:read", RequestTimeout: time.Second,
 		})
 		if err == nil {
 			t.Fatalf("unsafe token URL accepted: %s", raw)

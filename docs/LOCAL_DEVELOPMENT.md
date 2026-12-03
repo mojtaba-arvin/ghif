@@ -111,9 +111,9 @@ The separate `ghif-worker` process is available through an opt-in Compose profil
 - `GHIF_VOXPIPE_OIDC_TOKEN_URL`
 - `GHIF_VOXPIPE_OIDC_CLIENT_ID` and `GHIF_VOXPIPE_OIDC_CLIENT_SECRET`
 - `GHIF_VOXPIPE_OIDC_ISSUER`, `GHIF_VOXPIPE_OIDC_AUDIENCE` and `GHIF_VOXPIPE_OIDC_TENANT_ID`
-- Optional `GHIF_VOXPIPE_OIDC_SCOPE` (must remain exactly `ingestion:read ingestion:write`)
+- Optional `GHIF_VOXPIPE_OIDC_SCOPE` (must remain exactly `ingestion:read ingestion:write transcript:result:read`)
 
-The worker fails closed if processing is enabled without PostgreSQL, object storage, an absolute secure token endpoint, the configured tenant mapping or the exact ingestion-only scopes. No Ghif end-user JWT is forwarded. Keep the provider client secret out of Git and logs.
+The worker fails closed if processing is enabled without PostgreSQL, object storage, an absolute secure token endpoint, the configured tenant mapping or the exact ingestion and transcript-result scopes. No Ghif end-user JWT is forwarded. Keep the provider client secret out of Git and logs.
 
 Start only the worker profile:
 

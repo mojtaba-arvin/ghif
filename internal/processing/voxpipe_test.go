@@ -261,3 +261,95 @@ func TestVoxPipeRejectsRemoteHTTPBaseURL(t *testing.T) {
 		t.Fatal("remote VoxPipe API URL must require HTTPS")
 	}
 }
+
+func TestVoxPipeRetrievesPinnedTenantResultPages(t *testing.T) {
+	transcriptID := "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	assetID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	speakerID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+	segmentID := "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/ingestions/"+testSessionID+"/result" {
+			t.Fatalf("unexpected result request: %s %s", r.Method, r.URL.String())
+		}
+		if r.URL.Query().Get("limit") != "100" || r.URL.Query().Get("offset") != "0" ||
+			r.URL.Query().Get("transcript_id") != transcriptID || r.URL.Query().Get("revision") != "2" {
+			t.Fatalf("result selector/pagination missing: %s", r.URL.RawQuery)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Fatal("provider token missing")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"session_id": testSessionID, "state": "completed",
+			"result": map[string]any{
+				"schema_version": "1.0.0", "transcript_id": transcriptID, "revision": 2,
+				"asset_id": assetID, "language": "fa-IR", "text": "سلام",
+				"provider": "fixture-provider", "model": "fixture-model", "model_version": "v1",
+				"audio_sha256": testDigest, "generated_at": "2026-12-03T00:00:00Z",
+				"speakers": []any{map[string]any{"speaker_id": speakerID, "label": "speaker_1", "confidence": 0.99}},
+				"segments": []any{map[string]any{
+					"segment_id": segmentID, "start_ms": 0, "end_ms": 500, "text": "سلام",
+					"speaker_id": speakerID, "confidence": 0.98,
+					"words": []any{map[string]any{"word_index": 0, "start_ms": 0, "end_ms": 300, "text": "سلام"}},
+				}},
+				"total_segments": 1, "offset": 0, "limit": 100,
+			},
+		})
+	}))
+	defer server.Close()
+	client := testClient(t, server, 1<<20, time.Second)
+	result, err := client.GetResult(context.Background(), testSessionID, transcriptID, 2, 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State != "completed" || result.Result == nil || result.Result.Revision != 2 ||
+		result.Result.Text != "سلام" || len(result.Result.Segments) != 1 ||
+		len(result.Result.Segments[0].Words) != 1 {
+		t.Fatalf("unexpected immutable transcript result: %#v", result)
+	}
+}
+
+func TestVoxPipeResultStatesAndUnknownFields(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		body    string
+		want    string
+		wantErr bool
+	}{
+		{name: "not ready", body: `{"session_id":"` + testSessionID + `","state":"not_ready"}`, want: "not_ready"},
+		{name: "pending", body: `{"session_id":"` + testSessionID + `","state":"pending","error_code":"TRANSCRIPT_NOT_READY"}`, want: "pending"},
+		{name: "failed", body: `{"session_id":"` + testSessionID + `","state":"failed","error_code":"STT_FAILED"}`, want: "failed"},
+		{name: "unknown tenant field", body: `{"session_id":"` + testSessionID + `","state":"pending","tenant_id":"secret"}`, wantErr: true},
+		{name: "unknown state", body: `{"session_id":"` + testSessionID + `","state":"ready"}`, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			client := testClient(t, server, 4096, time.Second)
+			got, err := client.GetResult(context.Background(), testSessionID, "", 0, 100, 0)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected result validation error")
+				}
+				return
+			}
+			if err != nil || got.State != tc.want {
+				t.Fatalf("result state=%+v err=%v", got, err)
+			}
+		})
+	}
+}
+
+func TestVoxPipeResultRejectsOversizedResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"session_id": testSessionID, "state": "pending", "padding": strings.Repeat("x", 400),
+		})
+	}))
+	defer server.Close()
+	client := testClient(t, server, 256, time.Second)
+	if _, err := client.GetResult(context.Background(), testSessionID, "", 0, 100, 0); err == nil {
+		t.Fatal("expected oversized provider response to be rejected")
+	}
+}
