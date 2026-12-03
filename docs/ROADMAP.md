@@ -99,7 +99,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - #47 — operator backup/restore runbook; merged (PRs #56/#61).
 - #49 — disposable paired restore drill; merged; CI-only evidence, no production RPO/RTO claim.
 - #67 — VoxPipe Consumer API completed by merged PR #305; Ghif result persistence/client integration is in PR #84, exact-head CI pending.
-- #68 — provider-side erasure and retention guarantees; cross-repository VoxPipe #304 remains open.
+- #68 — provider-side erasure receipts and backup-retention guarantees; cross-repository VoxPipe #312 remains open. VoxPipe #304 is the local erasure lifecycle; it was reopened because Draft PR #318 still fails exact-head Go/Python/PostgreSQL integration.
 - #71 — non-root API/worker images, default self-hosted Compose stack and multi-architecture GHCR/SBOM/provenance merged in PRs #75/#85. API/worker Compose readiness and fail-closed profile verification are in PR #84; actual operator deployment remains unverified.
 - #34 — authorized media delivery; merged.
 - #35 — independent media validation and verified metadata; merged.
