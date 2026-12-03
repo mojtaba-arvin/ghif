@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+	"strings"
 	"time"
 )
 
@@ -164,7 +165,9 @@ func readAndVerify(file *os.File, publicKey ed25519.PublicKey) ([]Event, error) 
 	var previous string
 	for scanner.Scan() {
 		var event Event
-		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil || !validEvent(event) {
+		decoder := json.NewDecoder(strings.NewReader(scanner.Text()))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&event); err != nil || !validEvent(event) {
 			return nil, ErrInvalidRegister
 		}
 		if event.SchemaVersion != SchemaVersion || event.Sequence != uint64(len(events)+1) ||
