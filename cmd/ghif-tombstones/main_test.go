@@ -21,8 +21,8 @@ func TestVerifyCommandReportsOnlyAggregateMetadata(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), "register.jsonl")
 	event := tombstones.Event{
-		EventID:   "delete-account-1",
-		EventType: "account_deleted",
+		EventID:    "delete-account-1",
+		EventType:  "account_deleted",
 		AccountRef: "opaque-account",
 	}
 	if _, err = tombstones.Append(path, event, privateKey); err != nil {
