@@ -323,7 +323,6 @@ func TestOTPAttemptLimitLocksChallenge(t *testing.T) {
 	}
 }
 
-
 func TestAccountDeletionRetainsInFlightProviderCreateReference(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
 	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0176", "192.0.2.176", &DeviceInput{
@@ -402,7 +401,6 @@ func TestAccountDeletionRetainsInFlightProviderCreateReference(t *testing.T) {
 		t.Fatalf("local dispatch not fenced: job=%s outbox=%s", jobState, outboxState)
 	}
 }
-
 
 func TestAccountDeletionReportsLegalHoldAsRetentionException(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)

@@ -24,7 +24,7 @@ type AccountDeletionStatus struct {
 	LocalRecordingsRemaining int        `json:"local_recordings_remaining"`
 	PendingStorageCleanup    int        `json:"pending_storage_cleanup"`
 	ProviderErasurePending   int        `json:"provider_erasure_pending"`
-	RetentionExceptions     int        `json:"retention_exceptions"`
+	RetentionExceptions      int        `json:"retention_exceptions"`
 	CompletedAt              *time.Time `json:"completed_at,omitempty"`
 }
 
@@ -153,8 +153,8 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 		return fmt.Errorf("lock provider references: %w", err)
 	}
 	type providerReference struct {
-		jobID string
-		sessionID string
+		jobID              string
+		sessionID          string
 		retentionException bool
 	}
 	providerRefs := make([]providerReference, 0)

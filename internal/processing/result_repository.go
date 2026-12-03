@@ -16,9 +16,9 @@ import (
 const maxPersistedResultBytes = 15 << 20
 
 var (
-	ErrResultNotPersisted = errors.New("processing job succeeded without a persisted result")
+	ErrResultNotPersisted      = errors.New("processing job succeeded without a persisted result")
 	ErrResultIntegrityMismatch = errors.New("persisted processing result integrity check failed")
-	ErrOutboxEntryMissing = errors.New("processing outbox entry is missing")
+	ErrOutboxEntryMissing      = errors.New("processing outbox entry is missing")
 )
 
 type StoredTranscriptResult struct {

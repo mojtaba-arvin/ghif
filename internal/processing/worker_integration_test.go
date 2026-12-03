@@ -302,7 +302,9 @@ func TestWorkerFetchesAndPersistsEveryTranscriptPage(t *testing.T) {
 		LeaseDuration: time.Minute, PollInterval: time.Second,
 		Retry: RetryPolicy{BaseDelay: time.Second, MaxDelay: time.Minute},
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err = worker.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +312,9 @@ func TestWorkerFetchesAndPersistsEveryTranscriptPage(t *testing.T) {
 	if _, err = pool.Exec(ctx, "UPDATE processing_jobs SET next_attempt_at=now()-interval '1 second' WHERE id=$1", job.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err = worker.RunOnce(ctx); err != nil { t.Fatal(err) }
+	if err = worker.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
 	var state string
 	if err = pool.QueryRow(ctx, "SELECT state FROM processing_jobs WHERE id=$1", job.ID).Scan(&state); err != nil {
 		t.Fatal(err)
@@ -319,7 +323,9 @@ func TestWorkerFetchesAndPersistsEveryTranscriptPage(t *testing.T) {
 		t.Fatalf("paged result was not fully persisted: state=%s calls=%d", state, provider.resultCalls)
 	}
 	stored, err := repository.GetRecordingResult(ctx, recording.ID, recording.UserID, recording.DeviceID)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	var decoded map[string]any
 	if err = json.Unmarshal(stored.Result, &decoded); err != nil {
 		t.Fatal(err)
@@ -329,7 +335,6 @@ func TestWorkerFetchesAndPersistsEveryTranscriptPage(t *testing.T) {
 		t.Fatalf("persisted transcript lost pages: segments=%d", len(segments))
 	}
 }
-
 
 func TestWorkerDeletionRacePersistsLateProviderSessionAndStopsUpload(t *testing.T) {
 	ctx, pool := processingTestDB(t)
@@ -401,7 +406,6 @@ func TestWorkerDeletionRacePersistsLateProviderSessionAndStopsUpload(t *testing.
 	}
 }
 
-
 func TestWorkerStopsStreamingWhenRecordingDeletionWinsDuringUpload(t *testing.T) {
 	ctx, pool := processingTestDB(t)
 	repository, err := NewRepository(pool)
@@ -471,7 +475,6 @@ func TestWorkerStopsStreamingWhenRecordingDeletionWinsDuringUpload(t *testing.T)
 		t.Fatalf("provider erasure reference state=%s, want pending", refState)
 	}
 }
-
 
 func TestWorkerPausesProviderSessionWithoutCancellationUnderLegalHold(t *testing.T) {
 	ctx, pool := processingTestDB(t)

@@ -548,7 +548,6 @@ func TestFinalizeRejectsMalformedMediaAndPersistsRejection(t *testing.T) {
 	}
 }
 
-
 func TestRetentionAndCleanupRespectOperatorLegalHold(t *testing.T) {
 	service, _, store, pool, owner, _, ctx := newRecordingIntegration(t)
 	recordingID, err := newUUID()

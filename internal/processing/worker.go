@@ -18,14 +18,14 @@ type WorkerConfig struct {
 }
 
 type leaseCheckingReader struct {
-	ctx               context.Context
-	repository        *Repository
-	jobID             string
-	leaseToken        string
-	reader            io.Reader
-	checked           bool
-	bytesSinceCheck   int64
-	deletionRequested bool
+	ctx                context.Context
+	repository         *Repository
+	jobID              string
+	leaseToken         string
+	reader             io.Reader
+	checked            bool
+	bytesSinceCheck    int64
+	deletionRequested  bool
 	retentionException bool
 }
 
