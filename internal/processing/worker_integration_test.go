@@ -471,3 +471,84 @@ func TestWorkerStopsStreamingWhenRecordingDeletionWinsDuringUpload(t *testing.T)
 		t.Fatalf("provider erasure reference state=%s, want pending", refState)
 	}
 }
+
+
+func TestWorkerPausesProviderSessionWithoutCancellationUnderLegalHold(t *testing.T) {
+	ctx, pool := processingTestDB(t)
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recording := insertProcessingRecording(t, ctx, pool, "accepted")
+	holdID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO recording_retention_exceptions(
+		id,recording_id,reason_code,reference_hash,created_by,expires_at
+	) VALUES($1,$2,'legal_hold',$3,'operator-test',now()+interval '24 hours')`,
+		holdID, recording.ID, bytes.Repeat([]byte{0x75}, 32)); err != nil {
+		t.Fatal(err)
+	}
+	job, err := recording.enqueue(repository, ctx, "speech-v1", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repository.ClaimNext(ctx, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	provider := &fakeProvider{}
+	provider.beforeUpload = func() error {
+		requestID, idErr := newUUID()
+		if idErr != nil {
+			return idErr
+		}
+		refID, idErr := newUUID()
+		if idErr != nil {
+			return idErr
+		}
+		if _, idErr = pool.Exec(ctx, `INSERT INTO account_deletion_requests(id,user_id,receipt_hash,state)
+			VALUES($1,$2,$3,'retention_exception')`, requestID, recording.UserID, bytes.Repeat([]byte{0x76}, 32)); idErr != nil {
+			return idErr
+		}
+		if _, idErr = pool.Exec(ctx, `INSERT INTO account_deletion_provider_refs(
+			id,request_id,provider_session_id,processing_job_id,state
+		) VALUES($1,$2,'9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01',$3,'retention_exception')`, refID, requestID, job.ID); idErr != nil {
+			return idErr
+		}
+		if _, idErr = pool.Exec(ctx, "UPDATE recordings SET status='deletion_pending' WHERE id=$1", recording.ID); idErr != nil {
+			return idErr
+		}
+		if _, idErr = pool.Exec(ctx, `UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL
+			WHERE id=$1`, job.ID); idErr != nil {
+			return idErr
+		}
+		_, idErr = pool.Exec(ctx, `UPDATE processing_outbox SET state='completed',lease_token=NULL,lease_until=NULL
+			WHERE job_id=$1`, job.ID)
+		return idErr
+	}
+	worker, err := NewWorker(repository, provider, fakeMediaSource{data: []byte("verified-audio")}, WorkerConfig{
+		LeaseDuration: time.Minute,
+		PollInterval:  time.Second,
+		Retry:         RetryPolicy{BaseDelay: time.Second, MaxDelay: time.Minute},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = worker.dispatch(ctx, claimed); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.uploaded) != 0 || provider.finalizeCalls != 0 || provider.cancelCalls != 0 {
+		t.Fatalf("legal hold must pause, not erase, provider data: uploaded=%d finalized=%d cancelled=%d",
+			len(provider.uploaded), provider.finalizeCalls, provider.cancelCalls)
+	}
+	var refState string
+	if err = pool.QueryRow(ctx, "SELECT state FROM account_deletion_provider_refs WHERE processing_job_id=$1", job.ID).Scan(&refState); err != nil {
+		t.Fatal(err)
+	}
+	if refState != "retention_exception" {
+		t.Fatalf("provider reference state=%s, want retention_exception", refState)
+	}
+}
