@@ -262,7 +262,6 @@ func TestVoxPipeRejectsRemoteHTTPBaseURL(t *testing.T) {
 	}
 }
 
-
 func TestVoxPipeRetrievesPinnedTenantResultPages(t *testing.T) {
 	transcriptID := "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 	assetID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -311,16 +310,16 @@ func TestVoxPipeRetrievesPinnedTenantResultPages(t *testing.T) {
 
 func TestVoxPipeResultStatesAndUnknownFields(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		body string
-		want string
+		name    string
+		body    string
+		want    string
 		wantErr bool
 	}{
-		{name: "not ready", body: `{"session_id":"`+testSessionID+`","state":"not_ready"}`, want: "not_ready"},
-		{name: "pending", body: `{"session_id":"`+testSessionID+`","state":"pending","error_code":"TRANSCRIPT_NOT_READY"}`, want: "pending"},
-		{name: "failed", body: `{"session_id":"`+testSessionID+`","state":"failed","error_code":"STT_FAILED"}`, want: "failed"},
-		{name: "unknown tenant field", body: `{"session_id":"`+testSessionID+`","state":"pending","tenant_id":"secret"}`, wantErr: true},
-		{name: "unknown state", body: `{"session_id":"`+testSessionID+`","state":"ready"}`, wantErr: true},
+		{name: "not ready", body: `{"session_id":"` + testSessionID + `","state":"not_ready"}`, want: "not_ready"},
+		{name: "pending", body: `{"session_id":"` + testSessionID + `","state":"pending","error_code":"TRANSCRIPT_NOT_READY"}`, want: "pending"},
+		{name: "failed", body: `{"session_id":"` + testSessionID + `","state":"failed","error_code":"STT_FAILED"}`, want: "failed"},
+		{name: "unknown tenant field", body: `{"session_id":"` + testSessionID + `","state":"pending","tenant_id":"secret"}`, wantErr: true},
+		{name: "unknown state", body: `{"session_id":"` + testSessionID + `","state":"ready"}`, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -330,7 +329,9 @@ func TestVoxPipeResultStatesAndUnknownFields(t *testing.T) {
 			client := testClient(t, server, 4096, time.Second)
 			got, err := client.GetResult(context.Background(), testSessionID, "", 0, 100, 0)
 			if tc.wantErr {
-				if err == nil { t.Fatal("expected result validation error") }
+				if err == nil {
+					t.Fatal("expected result validation error")
+				}
 				return
 			}
 			if err != nil || got.State != tc.want {
