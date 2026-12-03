@@ -57,3 +57,27 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER recording_retention_exception_guard
     BEFORE INSERT ON recording_retention_exceptions
     FOR EACH ROW EXECUTE FUNCTION guard_recording_retention_exception();
+
+CREATE FUNCTION enforce_recording_retention_exception_release() RETURNS trigger AS $$
+BEGIN
+    IF NEW.recording_id IS DISTINCT FROM OLD.recording_id
+        OR NEW.reason_code IS DISTINCT FROM OLD.reason_code
+        OR NEW.reference_hash IS DISTINCT FROM OLD.reference_hash
+        OR NEW.created_by IS DISTINCT FROM OLD.created_by
+        OR NEW.expires_at IS DISTINCT FROM OLD.expires_at
+        OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+        RAISE EXCEPTION 'retention exception evidence is immutable';
+    END IF;
+    IF OLD.released_at IS NOT NULL
+        OR NEW.released_at IS NULL
+        OR NEW.released_by IS NULL
+        OR NEW.release_reason_code IS NULL THEN
+        RAISE EXCEPTION 'retention exception can only be released once';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER recording_retention_exception_release_guard
+    BEFORE UPDATE ON recording_retention_exceptions
+    FOR EACH ROW EXECUTE FUNCTION enforce_recording_retention_exception_release();
