@@ -141,7 +141,10 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 
 	// Lock recording rows before processing jobs, matching the worker's result
 	// commit order. This serializes provider-session persistence with deletion.
-	providerRows, err := tx.Query(ctx, `SELECT j.id::text,COALESCE(j.provider_session_id::text,'')
+	providerRows, err := tx.Query(ctx, `SELECT j.id::text,COALESCE(j.provider_session_id::text,''),
+		EXISTS (SELECT 1 FROM recording_retention_exceptions e
+			WHERE e.recording_id=rec.id AND e.released_at IS NULL
+				AND (e.expires_at IS NULL OR e.expires_at>now()))
 		FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
 		WHERE rec.user_id=$1
 			AND (j.provider_session_id IS NOT NULL OR j.state IN ('dispatching','processing','retryable_failure'))
@@ -149,11 +152,15 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 	if err != nil {
 		return fmt.Errorf("lock provider references: %w", err)
 	}
-	type providerReference struct{ jobID, sessionID string }
+	type providerReference struct {
+		jobID string
+		sessionID string
+		retentionException bool
+	}
 	providerRefs := make([]providerReference, 0)
 	for providerRows.Next() {
 		var ref providerReference
-		if err = providerRows.Scan(&ref.jobID, &ref.sessionID); err != nil {
+		if err = providerRows.Scan(&ref.jobID, &ref.sessionID, &ref.retentionException); err != nil {
 			providerRows.Close()
 			return err
 		}
@@ -170,11 +177,12 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 			return idErr
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO account_deletion_provider_refs(
-			id,request_id,provider_session_id,processing_job_id
-		) VALUES($1,$2,NULLIF($3,'')::uuid,$4)
+			id,request_id,provider_session_id,processing_job_id,state
+		) VALUES($1,$2,NULLIF($3,'')::uuid,$4,CASE WHEN $5 THEN 'retention_exception' ELSE 'pending' END)
 		ON CONFLICT(request_id,processing_job_id) DO UPDATE SET
 			provider_session_id=COALESCE(account_deletion_provider_refs.provider_session_id,EXCLUDED.provider_session_id),
-			updated_at=now()`, refID, requestID, ref.sessionID, ref.jobID); err != nil {
+			state=CASE WHEN EXCLUDED.state='retention_exception' THEN 'retention_exception' ELSE account_deletion_provider_refs.state END,
+			updated_at=now()`, refID, requestID, ref.sessionID, ref.jobID, ref.retentionException); err != nil {
 			return fmt.Errorf("record provider erasure dependency: %w", err)
 		}
 	}
@@ -191,7 +199,12 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 		WHERE o.job_id=j.id AND rec.user_id=$1 AND j.state='cancelled'`, userID); err != nil {
 		return fmt.Errorf("close processing outbox entries: %w", err)
 	}
-	if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE user_id=$1", userID); err != nil {
+	if _, err = tx.Exec(ctx, `DELETE FROM processing_results pr WHERE pr.user_id=$1
+		AND NOT EXISTS (
+			SELECT 1 FROM recording_retention_exceptions e
+			WHERE e.recording_id=pr.recording_id AND e.released_at IS NULL
+				AND (e.expires_at IS NULL OR e.expires_at>now())
+		)`, userID); err != nil {
 		return fmt.Errorf("purge local transcript results: %w", err)
 	}
 
@@ -320,8 +333,15 @@ func refreshAccountDeletionState(ctx context.Context, tx pgx.Tx, userID, request
 					AND (e.expires_at IS NULL OR e.expires_at>now())
 			)),
 		(SELECT count(*) FROM account_deletion_provider_refs WHERE request_id=$2 AND state='pending'),
-		(SELECT count(DISTINCT rec.id) FROM recordings rec JOIN recording_retention_exceptions e ON e.recording_id=rec.id
-			WHERE rec.user_id=$1 AND e.released_at IS NULL AND (e.expires_at IS NULL OR e.expires_at>now()))`,
+		(SELECT count(*) FROM (
+			SELECT DISTINCT rec.id FROM recordings rec JOIN recording_retention_exceptions e ON e.recording_id=rec.id
+			WHERE rec.user_id=$1 AND e.released_at IS NULL AND (e.expires_at IS NULL OR e.expires_at>now())
+			UNION
+			SELECT DISTINCT rec.id FROM account_deletion_provider_refs p
+				JOIN processing_jobs j ON j.id=p.processing_job_id
+				JOIN recordings rec ON rec.id=j.recording_id
+			WHERE p.request_id=$2 AND p.state='retention_exception'
+		) held)`,
 		userID, requestID).Scan(&localPending, &providerPending, &retentionExceptions); err != nil {
 		return err
 	}
@@ -355,8 +375,15 @@ func (r *Repository) AccountDeletionStatus(ctx context.Context, receiptHash []by
 		(SELECT count(*) FROM recording_cleanup_jobs j JOIN recordings rec ON rec.id=j.recording_id
 		 WHERE rec.user_id=d.user_id AND j.state<>'succeeded'),
 		(SELECT count(*) FROM account_deletion_provider_refs p WHERE p.request_id=d.id AND p.state='pending'),
-		(SELECT count(DISTINCT rec.id) FROM recordings rec JOIN recording_retention_exceptions e ON e.recording_id=rec.id
-		 WHERE rec.user_id=d.user_id AND e.released_at IS NULL AND (e.expires_at IS NULL OR e.expires_at>now())),
+		(SELECT count(*) FROM (
+			SELECT DISTINCT rec.id FROM recordings rec JOIN recording_retention_exceptions e ON e.recording_id=rec.id
+			WHERE rec.user_id=d.user_id AND e.released_at IS NULL AND (e.expires_at IS NULL OR e.expires_at>now())
+			UNION
+			SELECT DISTINCT rec.id FROM account_deletion_provider_refs p
+				JOIN processing_jobs j ON j.id=p.processing_job_id
+				JOIN recordings rec ON rec.id=j.recording_id
+			WHERE p.request_id=d.id AND p.state='retention_exception'
+		) held),
 		d.completed_at
 		FROM account_deletion_requests d WHERE d.receipt_hash=$1`, receiptHash).Scan(
 		&status.State, &status.RequestedAt, &status.LocalRecordingsRemaining,
