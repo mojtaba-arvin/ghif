@@ -55,23 +55,23 @@ func (p *composeFakeProvider) GetResult(_ context.Context, sessionID, _ string, 
 	sum := sha256.Sum256(p.uploaded)
 	return processing.IngestionResult{
 		SessionID: sessionID,
-		State: "completed",
+		State:     "completed",
 		Result: &processing.TranscriptResult{
 			SchemaVersion: "1.0.0",
-			TranscriptID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-			Revision: 1,
-			AssetID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-			Language: "en-US",
-			Text: "compose e2e transcript",
-			Provider: "fixture-provider",
-			Model: "fixture-model",
-			AudioSHA256: hex.EncodeToString(sum[:]),
-			GeneratedAt: time.Now().UTC(),
-			Speakers: []processing.TranscriptSpeaker{},
-			Segments: []processing.TranscriptSegment{},
+			TranscriptID:  "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+			Revision:      1,
+			AssetID:       "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+			Language:      "en-US",
+			Text:          "compose e2e transcript",
+			Provider:      "fixture-provider",
+			Model:         "fixture-model",
+			AudioSHA256:   hex.EncodeToString(sum[:]),
+			GeneratedAt:   time.Now().UTC(),
+			Speakers:      []processing.TranscriptSpeaker{},
+			Segments:      []processing.TranscriptSegment{},
 			TotalSegments: 0,
-			Offset: offset,
-			Limit: limit,
+			Offset:        offset,
+			Limit:         limit,
 		},
 	}, nil
 }
@@ -149,8 +149,8 @@ func TestComposeProcessingEndToEnd(t *testing.T) {
 	provider := &composeFakeProvider{}
 	worker, err := processing.NewWorker(repository, provider, source, processing.WorkerConfig{
 		LeaseDuration: time.Minute,
-		PollInterval: time.Second,
-		Retry: processing.RetryPolicy{BaseDelay: time.Second, MaxDelay: time.Minute},
+		PollInterval:  time.Second,
+		Retry:         processing.RetryPolicy{BaseDelay: time.Second, MaxDelay: time.Minute},
 	})
 	if err != nil {
 		t.Fatal(err)
