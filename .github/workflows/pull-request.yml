@@ -7,6 +7,11 @@ on:
     branches-ignore:
       - main
 
+# Keep only the newest run per PR or per pushed branch; push and PR gates remain separate.
+concurrency:
+  group: ghif-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   pull-requests: read
