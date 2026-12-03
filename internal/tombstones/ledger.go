@@ -18,7 +18,7 @@ import (
 
 const (
 	SchemaVersion = 1
-	maxLineBytes = 1 << 20
+	maxLineBytes  = 1 << 20
 )
 
 var ErrInvalidRegister = errors.New("deletion tombstone register is invalid")
