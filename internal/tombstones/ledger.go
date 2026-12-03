@@ -133,20 +133,32 @@ func Verify(path string, publicKey ed25519.PublicKey) ([]Event, error) {
 		return nil, err
 	}
 	defer file.Close()
+	if err = syscall.Flock(int(file.Fd()), syscall.LOCK_SH); err != nil {
+		return nil, fmt.Errorf("lock tombstone register for verification: %w", err)
+	}
+	defer syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
 	return readAndVerify(file, publicKey)
 }
 
 func openRegister(path string) (*os.File, error) {
-	info, err := os.Lstat(path)
-	if err == nil && (info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular()) {
-		return nil, ErrInvalidRegister
+	// O_NOFOLLOW closes the Lstat/OpenFile symlink race for the final path
+	// component. The parent directory must still be operator-controlled.
+	fd, err := syscall.Open(path, syscall.O_CREAT|syscall.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		if errors.Is(err, syscall.ELOOP) {
+			return nil, ErrInvalidRegister
+		}
+		return nil, fmt.Errorf("open tombstone register: %w", err)
 	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	file := os.NewFile(uintptr(fd), path)
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
 		return nil, err
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return nil, fmt.Errorf("open tombstone register: %w", err)
+	if !info.Mode().IsRegular() {
+		file.Close()
+		return nil, ErrInvalidRegister
 	}
 	if err = file.Chmod(0600); err != nil {
 		file.Close()
