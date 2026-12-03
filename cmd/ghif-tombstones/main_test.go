@@ -14,26 +14,61 @@ import (
 )
 
 func TestVerifyCommandReportsOnlyAggregateMetadata(t *testing.T) {
-	publicKey,privateKey,err:=ed25519.GenerateKey(rand.Reader)
-	if err!=nil { t.Fatal(err) }
-	path:=filepath.Join(t.TempDir(),"register.jsonl")
-	if _,err=tombstones.Append(path,tombstones.Event{EventID:"delete-account-1",EventType:"account_deleted",AccountRef:"opaque-account"},privateKey); err!=nil { t.Fatal(err) }
-	env:=map[string]string{"GHIF_TOMBSTONE_REGISTER_PATH":path,"GHIF_TOMBSTONE_PUBLIC_KEY":base64.StdEncoding.EncodeToString(publicKey)}
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(t.TempDir(), "register.jsonl")
+	event := tombstones.Event{
+		EventID:   "delete-account-1",
+		EventType: "account_deleted",
+		AccountRef: "opaque-account",
+	}
+	if _, err = tombstones.Append(path, event, privateKey); err != nil {
+		t.Fatal(err)
+	}
+
+	env := map[string]string{
+		"GHIF_TOMBSTONE_REGISTER_PATH": path,
+		"GHIF_TOMBSTONE_PUBLIC_KEY":    base64.StdEncoding.EncodeToString(publicKey),
+	}
 	var output bytes.Buffer
-	if err=run([]string{"verify"},func(key string)string{return env[key]},&output); err!=nil { t.Fatal(err) }
+	if err = run([]string{"verify"}, func(key string) string { return env[key] }, &output); err != nil {
+		t.Fatal(err)
+	}
+
 	var summary verificationSummary
-	if err=json.Unmarshal(output.Bytes(),&summary); err!=nil { t.Fatal(err) }
-	if !summary.Verified || summary.Sequence!=1 || summary.Events!=1 || summary.ByType["account_deleted"]!=1 { t.Fatalf("unexpected summary: %+v",summary) }
-	if bytes.Contains(output.Bytes(),[]byte("opaque-account")) { t.Fatal("verification output must not disclose opaque identifiers") }
+	if err = json.Unmarshal(output.Bytes(), &summary); err != nil {
+		t.Fatal(err)
+	}
+	if !summary.Verified || summary.Sequence != 1 || summary.Events != 1 || summary.ByType["account_deleted"] != 1 {
+		t.Fatalf("unexpected summary: %+v", summary)
+	}
+	if bytes.Contains(output.Bytes(), []byte("opaque-account")) {
+		t.Fatal("verification output must not disclose opaque identifiers")
+	}
 }
 
 func TestVerifyCommandFailsClosedForMissingSource(t *testing.T) {
-	publicKey,_,err:=ed25519.GenerateKey(rand.Reader)
-	if err!=nil { t.Fatal(err) }
-	path:=filepath.Join(t.TempDir(),"missing.jsonl")
-	env:=map[string]string{"GHIF_TOMBSTONE_REGISTER_PATH":path,"GHIF_TOMBSTONE_PUBLIC_KEY":base64.StdEncoding.EncodeToString(publicKey)}
+	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(t.TempDir(), "missing.jsonl")
+	env := map[string]string{
+		"GHIF_TOMBSTONE_REGISTER_PATH": path,
+		"GHIF_TOMBSTONE_PUBLIC_KEY":    base64.StdEncoding.EncodeToString(publicKey),
+	}
 	var output bytes.Buffer
-	if err=run([]string{"verify"},func(key string)string{return env[key]},&output); err==nil { t.Fatal("missing register must fail closed") }
-	if _,statErr:=os.Stat(path); !os.IsNotExist(statErr) { t.Fatalf("verification must not create missing source: %v",statErr) }
-	if output.Len()!=0 { t.Fatal("failed verification must not emit a success summary") }
+	if err = run([]string{"verify"}, func(key string) string { return env[key] }, &output); err == nil {
+		t.Fatal("missing register must fail closed")
+	}
+	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+		t.Fatalf("verification must not create missing source: %v", statErr)
+	}
+	if output.Len() != 0 {
+		t.Fatal("failed verification must not emit a success summary")
+	}
 }
