@@ -28,8 +28,8 @@ CREATE TABLE processing_result_access_events (
     id UUID PRIMARY KEY,
     result_id UUID REFERENCES processing_results(id) ON DELETE SET NULL,
     recording_id UUID REFERENCES recordings(id) ON DELETE SET NULL,
-    user_id UUID NOT NULL REFERENCES users(id),
-    device_id UUID NOT NULL REFERENCES devices(id),
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    device_id UUID REFERENCES devices(id) ON DELETE SET NULL,
     request_id UUID NOT NULL,
     accessed_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
