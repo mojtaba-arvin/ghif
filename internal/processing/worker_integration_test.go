@@ -334,6 +334,23 @@ func TestWorkerFetchesAndPersistsEveryTranscriptPage(t *testing.T) {
 	if !ok || len(segments) != 101 {
 		t.Fatalf("persisted transcript lost pages: segments=%d", len(segments))
 	}
+	var originalHash string
+	if err = pool.QueryRow(ctx, "SELECT result_sha256 FROM processing_results WHERE job_id=$1", job.ID).Scan(&originalHash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE processing_results SET result_sha256=repeat('0',64) WHERE job_id=$1", job.ID); err == nil {
+		t.Fatal("persisted result revision was mutable")
+	}
+	var unchangedHash string
+	if err = pool.QueryRow(ctx, "SELECT result_sha256 FROM processing_results WHERE job_id=$1", job.ID).Scan(&unchangedHash); err != nil {
+		t.Fatal(err)
+	}
+	if unchangedHash != originalHash {
+		t.Fatalf("immutable result hash changed: before=%s after=%s", originalHash, unchangedHash)
+	}
+	if _, err = repository.GetRecordingResult(ctx, recording.ID, recording.UserID, recording.DeviceID); err != nil {
+		t.Fatalf("result integrity failed after rejected update: %v", err)
+	}
 }
 
 func TestWorkerDeletionRacePersistsLateProviderSessionAndStopsUpload(t *testing.T) {
