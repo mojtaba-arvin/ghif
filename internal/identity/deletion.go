@@ -185,7 +185,6 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 		return fmt.Errorf("purge local transcript results: %w", err)
 	}
 
-
 	for _, rec := range recordings {
 		if rec.state != "deletion_pending" {
 			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deletion_pending',updated_at=now() WHERE id=$1", rec.id); err != nil {
