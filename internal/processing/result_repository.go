@@ -111,6 +111,9 @@ func (r *Repository) SaveResultAndSucceed(
 	if err = tx.QueryRow(ctx, "SELECT $1::jsonb::text", string(encoded)).Scan(&canonicalJSON); err != nil {
 		return fmt.Errorf("canonicalize processing result: %w", err)
 	}
+	if len(canonicalJSON) > maxPersistedResultBytes {
+		return ErrProviderResponseTooLarge
+	}
 	sum := sha256.Sum256([]byte(canonicalJSON))
 	resultHash := hex.EncodeToString(sum[:])
 	resultID, err := newUUID()
