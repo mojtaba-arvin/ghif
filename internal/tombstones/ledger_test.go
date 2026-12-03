@@ -78,7 +78,10 @@ func TestVerifyRejectsTamperingAndWrongKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data = bytes.Replace(data, []byte("opaque-account"), []byte("opaque-accoUnt"), 1)
+	if !bytes.Contains(data, []byte(`"event_id":"e1"`)) {
+		t.Fatal("expected serialized event ID in register")
+	}
+	data = bytes.Replace(data, []byte(`"event_id":"e1"`), []byte(`"event_id":"e2"`), 1)
 	if err = os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
