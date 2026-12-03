@@ -192,8 +192,7 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 
 	if err = w.repository.CheckDispatchLease(ctx, job.ID, job.LeaseToken); err != nil {
 		if errors.Is(err, ErrJobDeletionRequested) {
-			_ = w.provider.Cancel(ctx, session.ID)
-			return nil
+			return w.provider.Cancel(ctx, session.ID)
 		}
 		return err
 	}
@@ -202,8 +201,7 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 	}
 	if err = w.provider.Upload(ctx, session, leaseBody, media.Size); err != nil {
 		if leaseBody.deletionRequested {
-			_ = w.provider.Cancel(ctx, session.ID)
-			return nil
+			return w.provider.Cancel(ctx, session.ID)
 		}
 		if errors.Is(err, ErrVerifiedMediaMismatch) {
 			_ = w.provider.Cancel(ctx, session.ID)
