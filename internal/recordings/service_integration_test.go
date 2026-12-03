@@ -547,3 +547,75 @@ func TestFinalizeRejectsMalformedMediaAndPersistsRejection(t *testing.T) {
 		t.Fatalf("invalid media was not rejected: validation=%s error=%s recording=%s", state, errorCode, recordingStatus)
 	}
 }
+
+
+func TestRetentionAndCleanupRespectOperatorLegalHold(t *testing.T) {
+	service, _, store, pool, owner, _, ctx := newRecordingIntegration(t)
+	recordingID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	objectKey, err := newObjectKey("recordings/legal-hold")
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio := syntheticWAV()
+	hash := digest(audio)
+	if _, err = store.Put(ctx, objectKey, bytes.NewReader(audio), int64(len(audio)), "audio/wav", map[string]string{"sha256": hash}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO recordings(
+		id,user_id,device_id,status,content_type,expected_size,expected_sha256,object_key,uploaded_at
+	) VALUES($1,$2,$3,'uploaded','audio/wav',$4,$5,$6,now()-interval '48 hours')`,
+		recordingID, owner.userID, owner.deviceID, len(audio), hash, objectKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO recording_retention_exceptions(
+		id,recording_id,reason_code,reference_hash,created_by,expires_at
+	) VALUES($1,$2,'legal_hold',$3,'operator-test',now()+interval '24 hours')`,
+		holdID, recordingID, strings.Repeat("d", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.ScheduleRetention(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var cleanupJobs int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1", recordingID).Scan(&cleanupJobs); err != nil {
+		t.Fatal(err)
+	}
+	if cleanupJobs != 0 {
+		t.Fatalf("retention scheduled cleanup for a held recording: %d jobs", cleanupJobs)
+	}
+
+	if err = service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.ProcessCleanup(ctx); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cleanup should remain paused by legal hold, got %v", err)
+	}
+	if _, err = store.Head(ctx, objectKey); err != nil {
+		t.Fatalf("held object was deleted: %v", err)
+	}
+
+	if _, err = pool.Exec(ctx, `UPDATE recording_retention_exceptions SET released_at=now(),
+		released_by='operator-test',release_reason_code='hold_lifted' WHERE id=$1`, holdID); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.ProcessCleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err = pool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", recordingID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "deleted" {
+		t.Fatalf("recording status after hold release=%s, want deleted", status)
+	}
+	if _, err = store.Head(ctx, objectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
+		t.Fatalf("object remains after hold release and cleanup: %v", err)
+	}
+}
