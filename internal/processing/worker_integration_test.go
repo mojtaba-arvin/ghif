@@ -5,8 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"testing"
@@ -18,8 +18,8 @@ type fakeProvider struct {
 	status         Status
 	createKeys     []string
 	uploadFailures int
-	resultCalls int
-	resultPages map[int]TranscriptResult
+	resultCalls    int
+	resultPages    map[int]TranscriptResult
 }
 
 func (p *fakeProvider) Create(_ context.Context, request CreateRequest, idempotencyKey string) (Session, error) {
@@ -69,7 +69,7 @@ func (p *fakeProvider) GetResult(_ context.Context, sessionID, transcriptID stri
 	sum := sha256.Sum256(p.uploaded)
 	return IngestionResult{
 		SessionID: sessionID,
-		State: "completed",
+		State:     "completed",
 		Result: &TranscriptResult{
 			SchemaVersion: "1.0.0", TranscriptID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
 			Revision: 1, AssetID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
@@ -86,7 +86,7 @@ type fakeMediaSource struct {
 }
 
 type fakeVerifiedReader struct {
-	reader *bytes.Reader
+	reader   *bytes.Reader
 	verified bool
 }
 
@@ -97,7 +97,7 @@ func (r *fakeVerifiedReader) Read(buffer []byte) (int, error) {
 	}
 	return n, err
 }
-func (r *fakeVerifiedReader) Close() error { return nil }
+func (r *fakeVerifiedReader) Close() error   { return nil }
 func (r *fakeVerifiedReader) Verified() bool { return r.verified }
 
 func (s fakeMediaSource) OpenVerified(context.Context, string, string, string) (VerifiedMedia, error) {
@@ -233,14 +233,17 @@ func TestWorkerRetryReusesProviderIdempotencyKeyAfterRestart(t *testing.T) {
 	}
 }
 
-
 func TestWorkerFetchesAndPersistsEveryTranscriptPage(t *testing.T) {
 	ctx, pool := processingTestDB(t)
 	repository, err := NewRepository(pool)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	recording := insertProcessingRecording(t, ctx, pool, "accepted")
 	job, err := recording.enqueue(repository, ctx, "speech-v1", 3)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	audio := []byte("verified-audio-for-paged-transcript")
 	sum := sha256.Sum256(audio)
 	audioSHA := hex.EncodeToString(sum[:])
@@ -251,7 +254,7 @@ func TestWorkerFetchesAndPersistsEveryTranscriptPage(t *testing.T) {
 	for i := range all {
 		all[i] = TranscriptSegment{
 			SegmentID: fmt.Sprintf("00000000-0000-4000-8000-%012x", i+1),
-			StartMS: int64(i*1000), EndMS: int64(i*1000+500),
+			StartMS:   int64(i * 1000), EndMS: int64(i*1000 + 500),
 			Text: fmt.Sprintf("segment-%03d", i), Words: []TranscriptWord{},
 		}
 	}
@@ -275,19 +278,27 @@ func TestWorkerFetchesAndPersistsEveryTranscriptPage(t *testing.T) {
 		Retry: RetryPolicy{BaseDelay: time.Second, MaxDelay: time.Minute},
 	})
 	if err != nil { t.Fatal(err) }
-	if err = worker.RunOnce(ctx); err != nil { t.Fatal(err) }
+	if err = worker.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
 	provider.status = Status{SessionID: "9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01", State: "completed"}
-	if _, err = pool.Exec(ctx, "UPDATE processing_jobs SET next_attempt_at=now()-interval '1 second' WHERE id=$1", job.ID); err != nil { t.Fatal(err) }
+	if _, err = pool.Exec(ctx, "UPDATE processing_jobs SET next_attempt_at=now()-interval '1 second' WHERE id=$1", job.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err = worker.RunOnce(ctx); err != nil { t.Fatal(err) }
 	var state string
-	if err = pool.QueryRow(ctx, "SELECT state FROM processing_jobs WHERE id=$1", job.ID).Scan(&state); err != nil { t.Fatal(err) }
+	if err = pool.QueryRow(ctx, "SELECT state FROM processing_jobs WHERE id=$1", job.ID).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
 	if state != "succeeded" || provider.resultCalls != 2 {
 		t.Fatalf("paged result was not fully persisted: state=%s calls=%d", state, provider.resultCalls)
 	}
 	stored, err := repository.GetRecordingResult(ctx, recording.ID, recording.UserID, recording.DeviceID)
 	if err != nil { t.Fatal(err) }
 	var decoded map[string]any
-	if err = json.Unmarshal(stored.Result, &decoded); err != nil { t.Fatal(err) }
+	if err = json.Unmarshal(stored.Result, &decoded); err != nil {
+		t.Fatal(err)
+	}
 	segments, ok := decoded["segments"].([]any)
 	if !ok || len(segments) != 101 {
 		t.Fatalf("persisted transcript lost pages: segments=%d", len(segments))
