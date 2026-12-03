@@ -18,6 +18,7 @@ var (
 	ErrUnsafeUploadURL          = errors.New("unsafe provider upload url")
 	ErrProviderResponseTooLarge = errors.New("provider response too large")
 	ErrNoJob                    = errors.New("no processing job available")
+	ErrJobDeletionRequested     = errors.New("processing job was cancelled for account deletion")
 )
 
 type CreateRequest struct {
