@@ -41,7 +41,7 @@ The integration tests are opt-in outside CI. Provide disposable local services a
 - `GHIF_TEST_S3_SECRET_KEY`
 - `GHIF_TEST_S3_BUCKET`
 
-Then run `go test -race ./...`. The database test creates and drops an isolated schema. The object-store test writes and deletes a uniquely named fixture object.
+Then run `go test -p 1 -race ./...`. The database URL must point to a dedicated disposable test database: integration helpers apply migrations and clear processing-owned tables (including dependent result/provider-reference rows) to isolate queue tests. Do not point `GHIF_TEST_DATABASE_URL` at a development, shared or production database. Tests are serialized because they share this disposable database. Object-store tests write and delete uniquely named fixture objects/buckets.
 
 ## Persistent data and reset warning
 
