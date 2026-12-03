@@ -57,6 +57,27 @@ class PullRequestPaginationTests(unittest.TestCase):
             errors = validate_pull_request("o/r", 9, "token")
         self.assertTrue(any("updates" in error for error in errors))
 
+
+    def test_merge_commits_are_skipped_but_authored_commits_are_validated(self) -> None:
+        pull = FakeResponse({"title": "feat(api): add endpoints", "body": ""})
+        commits = FakeResponse(
+            [
+                {
+                    "sha": "d" * 40,
+                    "parents": [{"sha": "a" * 40}, {"sha": "b" * 40}],
+                    "commit": {"message": "Merge pull request #85 from owner/branch"},
+                },
+                {
+                    "sha": "e" * 40,
+                    "parents": [{"sha": "d" * 40}],
+                    "commit": {"message": "docs(architecture): reflect implemented Ghif boundaries"},
+                },
+            ]
+        )
+        with patch("check_pr_commit_messages.urlopen", side_effect=[pull, commits]):
+            errors = validate_pull_request("o/r", 9, "token")
+        self.assertEqual(errors, [])
+
     def test_api_failure_fails_closed(self) -> None:
         with patch(
             "check_pr_commit_messages.urlopen",
