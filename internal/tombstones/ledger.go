@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"syscall"
 	"strings"
@@ -168,6 +169,10 @@ func readAndVerify(file *os.File, publicKey ed25519.PublicKey) ([]Event, error) 
 		decoder := json.NewDecoder(strings.NewReader(scanner.Text()))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&event); err != nil || !validEvent(event) {
+			return nil, ErrInvalidRegister
+		}
+		var trailing any
+		if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 			return nil, ErrInvalidRegister
 		}
 		if event.SchemaVersion != SchemaVersion || event.Sequence != uint64(len(events)+1) ||
