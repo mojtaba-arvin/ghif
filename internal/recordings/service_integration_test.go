@@ -602,6 +602,9 @@ func TestRetentionAndCleanupRespectOperatorLegalHold(t *testing.T) {
 		released_by='operator-test',release_reason_code='hold_lifted' WHERE id=$1`, holdID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = pool.Exec(ctx, "UPDATE recording_cleanup_jobs SET next_attempt_at='1970-01-01' WHERE recording_id=$1", recordingID); err != nil {
+		t.Fatal(err)
+	}
 	if err = service.ProcessCleanup(ctx); err != nil {
 		t.Fatal(err)
 	}
