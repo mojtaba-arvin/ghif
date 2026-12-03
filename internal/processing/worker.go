@@ -17,6 +17,34 @@ type WorkerConfig struct {
 	ResultMaxBytes int64
 }
 
+type leaseCheckingReader struct {
+	ctx               context.Context
+	repository        *Repository
+	jobID             string
+	leaseToken        string
+	reader            io.Reader
+	checked           bool
+	bytesSinceCheck   int64
+	deletionRequested bool
+}
+
+func (r *leaseCheckingReader) Read(buffer []byte) (int, error) {
+	if !r.checked || r.bytesSinceCheck >= 256*1024 {
+		err := r.repository.CheckDispatchLease(r.ctx, r.jobID, r.leaseToken)
+		if errors.Is(err, ErrJobDeletionRequested) {
+			r.deletionRequested = true
+		}
+		if err != nil {
+			return 0, err
+		}
+		r.checked = true
+		r.bytesSinceCheck = 0
+	}
+	n, err := r.reader.Read(buffer)
+	r.bytesSinceCheck += int64(n)
+	return n, err
+}
+
 type Worker struct {
 	repository     *Repository
 	provider       Provider
@@ -162,11 +190,32 @@ func (w *Worker) dispatch(ctx context.Context, job Job) error {
 		return w.fail(ctx, job, ErrInvalidProviderResponse)
 	}
 
-	if err = w.provider.Upload(ctx, session, media.Body, media.Size); err != nil {
+	if err = w.repository.CheckDispatchLease(ctx, job.ID, job.LeaseToken); err != nil {
+		if errors.Is(err, ErrJobDeletionRequested) {
+			_ = w.provider.Cancel(ctx, session.ID)
+			return nil
+		}
+		return err
+	}
+	leaseBody := &leaseCheckingReader{
+		ctx: ctx, repository: w.repository, jobID: job.ID, leaseToken: job.LeaseToken, reader: media.Body,
+	}
+	if err = w.provider.Upload(ctx, session, leaseBody, media.Size); err != nil {
+		if leaseBody.deletionRequested {
+			_ = w.provider.Cancel(ctx, session.ID)
+			return nil
+		}
 		if errors.Is(err, ErrVerifiedMediaMismatch) {
 			_ = w.provider.Cancel(ctx, session.ID)
 		}
 		return w.fail(ctx, job, err)
+	}
+	if err = w.repository.CheckDispatchLease(ctx, job.ID, job.LeaseToken); err != nil {
+		if errors.Is(err, ErrJobDeletionRequested) {
+			_ = w.provider.Cancel(ctx, session.ID)
+			return nil
+		}
+		return err
 	}
 	if verifier, ok := media.Body.(interface{ Verified() bool }); ok && !verifier.Verified() {
 		_ = w.provider.Cancel(ctx, session.ID)
@@ -235,6 +284,12 @@ func (w *Worker) poll(ctx context.Context, job Job) error {
 }
 
 func (w *Worker) completeWithResult(ctx context.Context, job Job, sessionID string) error {
+	if err := w.repository.CheckDispatchLease(ctx, job.ID, job.LeaseToken); err != nil {
+		if errors.Is(err, ErrJobDeletionRequested) {
+			return nil
+		}
+		return err
+	}
 	if !validUUID(sessionID) {
 		return w.fail(ctx, job, ErrInvalidProviderResponse)
 	}
