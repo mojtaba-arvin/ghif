@@ -45,7 +45,7 @@ type testPrincipal struct {
 	token    string
 }
 
-func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore.MinIO, *pgxpool.Pool, testPrincipal, testPrincipal, context.Context) {
+func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore.MinIO, *pgxpool.Pool, testPrincipal, testPrincipal, context.Context, *identity.Service) {
 	t.Helper()
 	databaseURL := os.Getenv("GHIF_TEST_DATABASE_URL")
 	endpoint := os.Getenv("GHIF_TEST_S3_ENDPOINT")
@@ -100,7 +100,7 @@ func newRecordingIntegration(t *testing.T) (*Service, http.Handler, *objectstore
 	}
 	first := insertRecordingPrincipal(t, ctx, pool, tokenManager)
 	second := insertRecordingPrincipal(t, ctx, pool, tokenManager)
-	return service, NewHTTPHandler(service, authService), store, pool, first, second, ctx
+	return service, NewHTTPHandler(service, authService), store, pool, first, second, ctx, authService
 }
 
 func insertRecordingPrincipal(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tokens *identity.TokenManager) testPrincipal {
@@ -178,7 +178,7 @@ func performRecordingRequest(handler http.Handler, method, path, token string, b
 }
 
 func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
-	service, handler, store, pool, owner, other, ctx := newRecordingIntegration(t)
+	service, handler, store, pool, owner, other, ctx, _ := newRecordingIntegration(t)
 	audio := syntheticWAV()
 	fullHashBytes := sha256.Sum256(audio)
 	fullHash := hex.EncodeToString(fullHashBytes[:])
