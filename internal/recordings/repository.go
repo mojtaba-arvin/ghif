@@ -683,7 +683,12 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 		FROM processing_jobs j WHERE o.job_id=j.id AND j.recording_id=$1 AND j.state='cancelled'`, recordingID); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE recording_id=$1", recordingID); err != nil {
+	if _, err = tx.Exec(ctx, `DELETE FROM processing_results WHERE recording_id=$1
+		AND NOT EXISTS (
+			SELECT 1 FROM recording_retention_exceptions e
+			WHERE e.recording_id=$1 AND e.released_at IS NULL
+				AND (e.expires_at IS NULL OR e.expires_at>now())
+		)`, recordingID); err != nil {
 		return err
 	}
 	if currentStatus == "deletion_pending" {
@@ -886,6 +891,19 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 			return err
 		}
 		if pending == 0 && recordingStatus == "deletion_pending" {
+			if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE recording_id=$1", recordingID); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `UPDATE account_deletion_provider_refs p SET state='pending',updated_at=now()
+				FROM processing_jobs j
+				WHERE p.processing_job_id=j.id AND j.recording_id=$1 AND p.state='retention_exception'
+					AND NOT EXISTS (
+						SELECT 1 FROM recording_retention_exceptions e
+						WHERE e.recording_id=$1 AND e.released_at IS NULL
+							AND (e.expires_at IS NULL OR e.expires_at>now())
+					)`, recordingID); err != nil {
+				return err
+			}
 			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID); err != nil {
 				return err
 			}
