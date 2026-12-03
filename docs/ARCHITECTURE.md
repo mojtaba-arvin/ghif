@@ -4,13 +4,13 @@
 
 ## System boundary
 
-Ghif is a Go modular monolith that exposes product APIs and exposes its Ghif-owned product APIs. The separate Remote Vault contract draft remains provisional and is not a stable or required v1 dependency. It owns user identity, device ownership, recording lifecycle, object storage orchestration, processing jobs and user-facing API projections.
+Ghif is a Go modular monolith that exposes Ghif-owned product APIs. The optional Remote Vault contract draft remains provisional and is not a stable or required v1 dependency. Ghif owns user identity, device ownership, recording lifecycle, object storage orchestration, processing jobs and user-facing API projections.
 
-Android and iOS are independent OSS clients. They know the Remote Vault Contract, not Ghif's internal modules. VoxPipe is an independent OSS processing engine and is called through a provider-neutral adapter.
+Android and iOS are independent OSS clients that consume Ghif's versioned public APIs, not its internal modules. The Remote Vault v1 draft is not yet a stable published contract. VoxPipe is an independent OSS processing engine and is called only through its versioned public Consumer API.
 
 ```text
 Android app / SDK ─┐
-                   ├── Ghif API (optional provisional client contract) ── Ghif API / modular monolith
+                   ├── Versioned Ghif API ── Ghif API / modular monolith
 iOS app / Swift ───┘                                  │
                                                      ├── Identity & Sessions
                                                      ├── Device Registry
