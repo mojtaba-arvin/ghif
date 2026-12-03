@@ -111,6 +111,10 @@ def validate_pull_request(repo: str, number: int, token: str, opener=None) -> li
 
     commits = fetch_pull_request_commits(repo, number, token, opener)
     for index, item in enumerate(commits, start=1):
+        parents = item.get("parents")
+        if isinstance(parents, list) and len(parents) > 1:
+            # Merge commits preserve shared history and are not authored messages.
+            continue
         message = item["commit"]["message"]
         diagnostic = validate_commit_message(message)
         if diagnostic:
