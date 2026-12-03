@@ -315,7 +315,7 @@ func (r *Repository) SaveProviderSession(ctx context.Context, jobID, leaseToken,
 func (r *Repository) CheckDispatchLease(ctx context.Context, jobID, leaseToken string) error {
 	var active, deletionRequested bool
 	err := r.pool.QueryRow(ctx, `SELECT
-		EXISTS(SELECT 1 FROM processing_jobs WHERE id=$1 AND state='dispatching' AND lease_token=$2),
+		EXISTS(SELECT 1 FROM processing_jobs WHERE id=$1 AND state IN ('dispatching','processing') AND lease_token=$2),
 		EXISTS(SELECT 1 FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
 			WHERE j.id=$1 AND j.state='cancelled' AND rec.status IN ('deletion_pending','deleted'))`,
 		jobID, leaseToken).Scan(&active, &deletionRequested)
