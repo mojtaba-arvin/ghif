@@ -559,12 +559,10 @@ func TestRetentionAndCleanupRespectOperatorLegalHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	objectKey, err := newObjectKey("recordings/legal-hold")
-	if err != nil {
-		t.Fatal(err)
-	}
+	objectKey := "recordings/legal-hold-" + recordingID + ".wav"
 	audio := syntheticWAV()
-	hash := digest(audio)
+	digest := sha256.Sum256(audio)
+	hash := hex.EncodeToString(digest[:])
 	if _, err = store.Put(ctx, objectKey, bytes.NewReader(audio), int64(len(audio)), "audio/wav", map[string]string{"sha256": hash}); err != nil {
 		t.Fatal(err)
 	}
