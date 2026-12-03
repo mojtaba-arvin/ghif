@@ -80,7 +80,7 @@ func (p *composeFakeProvider) GetResult(_ context.Context, sessionID, _ string, 
 // MinIO services started by compose.e2e.yaml. The HTTP handlers and worker
 // use their production constructors; only the external VoxPipe provider is fake.
 func TestComposeProcessingEndToEnd(t *testing.T) {
-	_, recordingsAPI, store, pool, owner, other, ctx, authService := newRecordingIntegration(t)
+	_, recordingsAPI, store, pool, owner, other, ctx, authService := newRecordingIntegrationWithAuth(t)
 	audio := syntheticWAV()
 	audioHash := sha256.Sum256(audio)
 	hash := hex.EncodeToString(audioHash[:])
