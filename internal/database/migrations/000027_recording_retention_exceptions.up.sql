@@ -83,3 +83,13 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER recording_retention_exception_release_guard
     BEFORE UPDATE ON recording_retention_exceptions
     FOR EACH ROW EXECUTE FUNCTION enforce_recording_retention_exception_release();
+
+CREATE FUNCTION prevent_recording_retention_exception_delete() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'retention exception evidence is append-only; release it instead of deleting it';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER recording_retention_exception_delete_guard
+    BEFORE DELETE ON recording_retention_exceptions
+    FOR EACH ROW EXECUTE FUNCTION prevent_recording_retention_exception_delete();
