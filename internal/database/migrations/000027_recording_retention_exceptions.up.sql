@@ -18,8 +18,8 @@ CREATE TABLE recording_retention_exceptions (
     expires_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     released_at TIMESTAMPTZ,
-    released_by TEXT,
-    release_reason_code TEXT,
+    released_by TEXT CHECK (released_by IS NULL OR length(btrim(released_by)) BETWEEN 1 AND 128),
+    release_reason_code TEXT CHECK (release_reason_code IS NULL OR release_reason_code IN ('hold_lifted','expiry_confirmed','superseded','other')),
     CHECK (
         (released_at IS NULL AND released_by IS NULL AND release_reason_code IS NULL)
         OR
