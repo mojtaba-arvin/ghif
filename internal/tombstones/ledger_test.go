@@ -1,9 +1,9 @@
 package tombstones
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
-	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
