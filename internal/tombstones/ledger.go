@@ -24,19 +24,19 @@ const (
 var ErrInvalidRegister = errors.New("deletion tombstone register is invalid")
 
 type Event struct {
-	SchemaVersion int       `json:"schema_version"`
-	Sequence      uint64    `json:"sequence"`
-	EventID       string    `json:"event_id"`
-	PreviousHash  string    `json:"previous_event_hash"`
-	EventHash     string    `json:"event_hash"`
-	CreatedAt     time.Time `json:"created_at"`
-	EventType     string    `json:"event_type"`
-	AccountRef    string    `json:"account_ref,omitempty"`
-	RecordingRef  string    `json:"recording_ref,omitempty"`
-	HoldRef       string    `json:"hold_ref,omitempty"`
-	ReasonCode    string    `json:"reason_code,omitempty"`
+	SchemaVersion int        `json:"schema_version"`
+	Sequence      uint64     `json:"sequence"`
+	EventID       string     `json:"event_id"`
+	PreviousHash  string     `json:"previous_event_hash"`
+	EventHash     string     `json:"event_hash"`
+	CreatedAt     time.Time  `json:"created_at"`
+	EventType     string     `json:"event_type"`
+	AccountRef    string     `json:"account_ref,omitempty"`
+	RecordingRef  string     `json:"recording_ref,omitempty"`
+	HoldRef       string     `json:"hold_ref,omitempty"`
+	ReasonCode    string     `json:"reason_code,omitempty"`
 	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
-	Signature     string    `json:"signature"`
+	Signature     string     `json:"signature"`
 }
 
 type unsignedEvent struct {
