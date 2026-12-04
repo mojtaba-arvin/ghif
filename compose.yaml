@@ -114,6 +114,7 @@ services:
       GHIF_S3_REGION: ${GHIF_S3_REGION:-us-east-1}
       GHIF_S3_USE_SSL: "false"
       GHIF_AUTH_ENABLED: "false"
+      GHIF_REMOTE_VAULT_API_ENABLED: ${GHIF_REMOTE_VAULT_API_ENABLED:-false}
       GHIF_PROCESSING_ENABLED: "false"
     depends_on:
       postgres:
