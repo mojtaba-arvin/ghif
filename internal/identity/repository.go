@@ -418,7 +418,7 @@ func (r *Repository) RegisterRemoteVaultDevice(
 		}
 		var device Device
 		err = tx.QueryRow(ctx, `SELECT id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at
-			FROM devices WHERE id=$1 AND user_id=$2`, storedDeviceID, userID).
+			FROM devices WHERE id=$1 AND user_id=$2 FOR UPDATE`, storedDeviceID, userID).
 			Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform,
 				&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
 		if err != nil {
