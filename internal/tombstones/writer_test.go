@@ -171,3 +171,33 @@ func TestWriterRejectsRetentionHoldReplayWithChangedExpiry(t *testing.T) {
 		t.Fatal("replaying a hold with a changed expiry must fail closed")
 	}
 }
+
+
+func TestWriterRejectsHoldReleaseWithoutMatchingPriorCreate(t *testing.T) {
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := NewWriter(filepath.Join(t.TempDir(), "register.jsonl"), privateKey, bytes.Repeat([]byte{0x2a}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRetentionHoldReleased("user-3", "recording-3", "hold-3", "hold_lifted"); err == nil {
+		t.Fatal("release without a prior create must fail closed")
+	}
+	if err = writer.AppendRetentionHoldCreated("user-3", "recording-3", "hold-3", "legal_hold", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRetentionHoldReleased("another-user", "recording-3", "hold-3", "hold_lifted"); err == nil {
+		t.Fatal("hold release by a different account must fail closed")
+	}
+	if err = writer.AppendRetentionHoldReleased("user-3", "another-recording", "hold-3", "hold_lifted"); err == nil {
+		t.Fatal("hold release for a different recording must fail closed")
+	}
+	if err = writer.AppendRetentionHoldReleased("user-3", "recording-3", "hold-3", "hold_lifted"); err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRetentionHoldReleased("user-3", "recording-3", "hold-3", "hold_lifted"); err != nil {
+		t.Fatal("identical release replay must be idempotent:", err)
+	}
+}
