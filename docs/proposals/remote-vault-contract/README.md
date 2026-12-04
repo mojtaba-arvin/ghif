@@ -25,6 +25,16 @@ Ghif keeps its existing self-hosted `/v1` routes unchanged. The draft adapter is
 
 The current implementation slices expose the session projection and a read-only device-list projection. The flag must remain disabled in default Compose and production configurations until the full public conformance suite passes.
 
+## Device write projection
+
+The optional adapter exposes these device operations under `/remote-vault/v1`:
+
+- `GET /devices`: list only devices owned by the authenticated subject, including their revoked state.
+- `POST /devices`: require `Idempotency-Key` (16–128 characters). The key is scoped to the authenticated subject and `device.create` operation. The first creation returns `201`; a replay returns the same device with `200`; reusing the key with a different normalized request returns `409 IDEMPOTENCY_CONFLICT`.
+- `DELETE /devices/{device_id}`: revoke the subject-owned device and its bound sessions. Repeated revocation remains `204`; unknown or cross-subject IDs return `404 NOT_FOUND`.
+
+The idempotency ledger stores keyed hashes and the resulting device reference in the same database transaction as registration. Raw idempotency keys are not persisted. Error responses use the contract envelope and include an opaque `request_id`. These routes do not change Ghif's core `/v1` API.
+
 ## Review boundary
 
 The draft intentionally keeps authentication credential issuance outside the contract. The service validates a bearer credential and derives the subject from its verified claims. It also excludes Ghif database models, VoxPipe identifiers, storage keys, model outputs and mobile-specific implementation details.

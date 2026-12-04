@@ -3,11 +3,14 @@ package identity
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -176,6 +179,34 @@ func (s *Service) RegisterDevice(ctx context.Context, userID string, input Devic
 		return Device{}, err
 	}
 	return s.repository.RegisterDevice(ctx, userID, input)
+}
+
+func (s *Service) RegisterRemoteVaultDevice(ctx context.Context, userID string, input DeviceInput, idempotencyKey string) (Device, int, error) {
+	if !validRemoteVaultIdempotencyKey(idempotencyKey) {
+		return Device{}, 0, ErrInvalidInput
+	}
+	if err := normalizeDeviceInput(&input); err != nil {
+		return Device{}, 0, err
+	}
+	canonicalRequest, err := json.Marshal(struct {
+		ClientDeviceID string `json:"client_device_id"`
+		DisplayName    string `json:"display_name"`
+		Platform       string `json:"platform"`
+	}{
+		ClientDeviceID: input.ClientDeviceID,
+		DisplayName:    input.DisplayName,
+		Platform:       input.Platform,
+	})
+	if err != nil {
+		return Device{}, 0, fmt.Errorf("encode remote vault device request: %w", err)
+	}
+	requestHash := sha256.Sum256(canonicalRequest)
+	keyHash := keyedDigest(s.otpPepper, "remote-vault:device.create:"+idempotencyKey)
+	return s.repository.RegisterRemoteVaultDevice(ctx, userID, input, keyHash, requestHash[:])
+}
+
+func validRemoteVaultIdempotencyKey(key string) bool {
+	return strings.TrimSpace(key) == key && utf8.RuneCountInString(key) >= 16 && utf8.RuneCountInString(key) <= 128
 }
 
 func (s *Service) ListDevices(ctx context.Context, userID string) ([]Device, error) {
