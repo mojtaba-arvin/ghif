@@ -104,8 +104,8 @@ func TestRemoteVaultDeviceWritesAreIdempotentAndUserScoped(t *testing.T) {
 	if err := json.Unmarshal(otherKey.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
-	if updated.DeviceID != created.DeviceID || updated.DisplayName != "Different name" {
-		t.Fatalf("client device identity was not stable: created=%+v updated=%+v", created, updated)
+	if updated.DeviceID != created.DeviceID || updated.DisplayName != "Primary phone" {
+		t.Fatalf("client device identity or descriptive metadata changed on duplicate registration: created=%+v updated=%+v", created, updated)
 	}
 
 	// The same idempotency key is independent for another authenticated subject.
