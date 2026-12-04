@@ -35,9 +35,9 @@ type Config struct {
 	KavenegarAPIKey       string
 	KavenegarTemplate     string
 
-	TombstoneRegisterPath        string
-	TombstoneSigningPrivateKey   []byte
-	TombstoneIdentifierHMACKey   []byte
+	TombstoneRegisterPath      string
+	TombstoneSigningPrivateKey []byte
+	TombstoneIdentifierHMACKey []byte
 
 	RecordingMaxBytes    int64
 	RecordingPartBytes   int64
