@@ -76,7 +76,6 @@ func TestWriterRejectsInvalidConfigurationAndReason(t *testing.T) {
 	}
 }
 
-
 func TestWriterAppendsRetentionHoldLifecycleWithoutContent(t *testing.T) {
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -152,7 +151,6 @@ func TestWriterRejectsInvalidRetentionHoldEvents(t *testing.T) {
 	}
 }
 
-
 func TestWriterRejectsRetentionHoldReplayWithChangedExpiry(t *testing.T) {
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -171,7 +169,6 @@ func TestWriterRejectsRetentionHoldReplayWithChangedExpiry(t *testing.T) {
 		t.Fatal("replaying a hold with a changed expiry must fail closed")
 	}
 }
-
 
 func TestWriterRejectsHoldReleaseWithoutMatchingPriorCreate(t *testing.T) {
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
