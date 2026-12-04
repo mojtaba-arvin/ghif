@@ -31,6 +31,24 @@ The receipt must be 32 random bytes encoded as unpadded base64url. Store it secu
 
 The status response reports aggregate counts: local recordings remaining, pending storage cleanup, provider erasure references and active retention exceptions. A provider reference may temporarily be keyed by the Ghif processing-job ID while a create request is in flight or its response was lost; the job retains the stable idempotency key needed to reconcile that unknown outcome. It does not expose phone numbers, recording IDs, object keys, provider tokens, legal case references or raw transcript/audio content.
 
+## Independent tombstone register (opt-in)
+
+For deployments that need deletion intent to survive a restore of an older PostgreSQL/object-store pair, configure the independent signed register:
+
+```sh
+GHIF_TOMBSTONE_REGISTER_PATH=/var/lib/ghif-independent/tombstones.jsonl
+GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY=<base64 Ed25519 seed (32 bytes) or private key (64 bytes)>
+GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY=<base64 secret with at least 32 random bytes>
+```
+
+All three settings are required together. Keep both keys in the deployment secret manager. The register directory must be operator-owned, private, durable, outside the database/object-store backup failure domain, and on a filesystem with working POSIX advisory locks and `fsync` semantics. Do not place it inside the paired backup directory or the media bucket.
+
+When configured, account deletion, direct recording deletion and scheduled retention append a signed, hash-linked event and sync it to disk before changing the corresponding database state. Account and recording references are HMAC-derived opaque values; the register does not contain raw IDs, phone numbers, object keys, media, transcripts or receipt secrets. Repeating the same intent is idempotent. If the register cannot be opened, verified or synced, the database transaction is rolled back and the destructive operation fails closed.
+
+A tombstone can remain in the independent register if a later database transaction fails. This is intentional: it preserves the user's deletion intent across a subsequent restore; retrying the same request reuses the same event. Protect and back up the register and signing/HMAC keys independently.
+
+The runtime writer is an opt-in write-before-delete primitive, not a completed restore replay service. Until Ghif #88 delivers and verifies the isolated plan/apply reconciliation command and signed receipt, operators must keep restored ingress and workers disabled and follow the manual reconciliation procedure in [BACKUP_RESTORE.md](BACKUP_RESTORE.md). Without these settings, the legacy local deletion workflow does not provide automatic protection against resurrection from an older backup.
+
 ## Provider boundary
 
 The current VoxPipe Consumer API can cancel only non-terminal ingestions. It cannot erase completed source assets, transcript revisions, indexes or derived artifacts. Ghif records known session references and in-flight job references in `account_deletion_provider_refs`. The worker attaches a late-returned session ID to its pre-created deletion reference. It checks the dispatch lease before upload and while streaming (at bounded 256 KiB intervals); once it observes a deletion fence it stops reading/sending further media, skips finalization and best-effort cancels the provider session. A chunk already in flight may have reached the provider before the next check, so this is not provider-side erasure proof. Unknown create outcomes remain pending and can be reconciled using the original stable idempotency key. Ghif remains in `provider_pending` rather than claiming success. VoxPipe #304 local tenant-scoped erasure API is merged and verified; it proves absence from VoxPipe active local storage/database only, not provider-side deletion or backup expiry. Provider-side deletion receipts, backup expiry and retention exceptions remain tracked by VoxPipe #312 and coordinated through Ghif #68. Do not treat cancellation or a local cleanup receipt as provider/backup erasure.
