@@ -10,7 +10,7 @@ This package is being prepared in Ghif only as a review artifact for Issue #2. I
 - License: **not selected**. MIT and Apache-2.0 are candidates; no license file is supplied pending explicit owner approval.
 - Contract identifier: `remote-vault`.
 - First contract version: `1.0.0-draft.1`.
-- API base path: `/v1`.
+- API base path: `/v1` relative to the optional Ghif mount prefix `/remote-vault`.
 
 ## Contents
 
@@ -18,6 +18,12 @@ This package is being prepared in Ghif only as a review artifact for Issue #2. I
 - [OpenAPI draft](openapi/v1.yaml)
 - [Language-neutral fixtures](fixtures/)
 - [Conformance cases](conformance/CASES.md)
+
+## Ghif opt-in mount
+
+Ghif keeps its existing self-hosted `/v1` routes unchanged. The draft adapter is mounted separately at `/remote-vault/v1` only when `GHIF_REMOTE_VAULT_API_ENABLED=true`; the flag defaults to `false` and requires `GHIF_AUTH_ENABLED=true` plus the existing owner-supplied identity configuration. Contract clients should use the Ghif base URL ending in `/remote-vault`, so their normative `/v1/...` paths resolve without colliding with Ghif's core API.
+
+The current implementation slice exposes only the session projection. The flag must remain disabled in default Compose and production configurations until the full public conformance suite passes.
 
 ## Review boundary
 
