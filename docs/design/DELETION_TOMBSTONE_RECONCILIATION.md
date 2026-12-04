@@ -1,6 +1,6 @@
 # Deletion tombstone reconciliation after restore
 
-Status: design proposal for Ghif #88. This document does not claim that automatic tombstone replay is implemented.
+Status: partial implementation for Ghif #88. The signed append-only register, opaque HMAC references, verification CLI and opt-in write-before-delete hooks for account deletion, recording deletion and scheduled retention are implemented. Automatic restore plan/apply replay, legal-hold event integration and signed reconciliation receipts remain outstanding; this document does not claim that automatic tombstone replay is implemented.
 
 ## Problem and safety boundary
 
