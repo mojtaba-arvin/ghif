@@ -386,7 +386,6 @@ func (r *Repository) RevokeDevice(ctx context.Context, userID, deviceID string) 
 	return tx.Commit(ctx)
 }
 
-
 // RegisterRemoteVaultDevice creates or replays a contract-scoped device registration.
 // The advisory lock serializes the same subject/operation/key while the unique
 // device constraint handles concurrent registrations using different keys.
