@@ -88,6 +88,15 @@ func Append(path string, event Event, privateKey ed25519.PrivateKey) (Event, err
 			return Event{}, ErrInvalidRegister
 		}
 	}
+	holdState := make(map[string]holdLifecycle)
+	for _, existing := range events {
+		if err = applyHoldLifecycle(holdState, existing); err != nil {
+			return Event{}, err
+		}
+	}
+	if err = applyHoldLifecycle(holdState, event); err != nil {
+		return Event{}, err
+	}
 	event.SchemaVersion = SchemaVersion
 	event.Sequence = uint64(len(events) + 1)
 	event.PreviousHash = ""
@@ -179,6 +188,7 @@ func readAndVerify(file *os.File, publicKey ed25519.PublicKey) ([]Event, error) 
 	scanner.Buffer(make([]byte, 4096), maxLineBytes)
 	events := make([]Event, 0)
 	seen := make(map[string]struct{})
+	holdState := make(map[string]holdLifecycle)
 	var previous string
 	for scanner.Scan() {
 		var event Event
@@ -210,6 +220,9 @@ func readAndVerify(file *os.File, publicKey ed25519.PublicKey) ([]Event, error) 
 		if err != nil || !ed25519.Verify(publicKey, append(unsigned, sum[:]...), signature) {
 			return nil, ErrInvalidRegister
 		}
+		if err = applyHoldLifecycle(holdState, event); err != nil {
+			return nil, err
+		}
 		previous = event.EventHash
 		seen[event.EventID] = struct{}{}
 		events = append(events, event)
@@ -229,8 +242,13 @@ func validEvent(event Event) bool {
 		return event.AccountRef != ""
 	case "recording_deleted":
 		return event.AccountRef != "" && event.RecordingRef != ""
-	case "retention_hold_created", "retention_hold_released":
-		return event.AccountRef != "" && event.HoldRef != ""
+	case "retention_hold_created":
+		return event.AccountRef != "" && event.RecordingRef != "" && event.HoldRef != "" &&
+			(event.ReasonCode == "legal_hold" || event.ReasonCode == "regulatory_retention" || event.ReasonCode == "investigation")
+	case "retention_hold_released":
+		return event.AccountRef != "" && event.RecordingRef != "" && event.HoldRef != "" &&
+			(event.ReasonCode == "hold_lifted" || event.ReasonCode == "expiry_confirmed" ||
+				event.ReasonCode == "superseded" || event.ReasonCode == "other")
 	default:
 		return false
 	}
@@ -246,7 +264,40 @@ func toUnsigned(event Event) unsignedEvent {
 }
 
 func sameIntent(a, b Event) bool {
-	return a.EventType == b.EventType && a.AccountRef == b.AccountRef &&
-		a.RecordingRef == b.RecordingRef && a.HoldRef == b.HoldRef &&
-		a.ReasonCode == b.ReasonCode
+	if a.EventType != b.EventType || a.AccountRef != b.AccountRef ||
+		a.RecordingRef != b.RecordingRef || a.HoldRef != b.HoldRef ||
+		a.ReasonCode != b.ReasonCode {
+		return false
+	}
+	if a.ExpiresAt == nil || b.ExpiresAt == nil {
+		return a.ExpiresAt == nil && b.ExpiresAt == nil
+	}
+	return a.ExpiresAt.Equal(*b.ExpiresAt)
+}
+
+type holdLifecycle struct {
+	accountRef   string
+	recordingRef string
+	released     bool
+}
+
+func applyHoldLifecycle(state map[string]holdLifecycle, event Event) error {
+	switch event.EventType {
+	case "retention_hold_created":
+		if _, exists := state[event.HoldRef]; exists {
+			return ErrInvalidRegister
+		}
+		state[event.HoldRef] = holdLifecycle{
+			accountRef: event.AccountRef, recordingRef: event.RecordingRef,
+		}
+	case "retention_hold_released":
+		hold, exists := state[event.HoldRef]
+		if !exists || hold.released || hold.accountRef != event.AccountRef ||
+			hold.recordingRef != event.RecordingRef {
+			return ErrInvalidRegister
+		}
+		hold.released = true
+		state[event.HoldRef] = hold
+	}
+	return nil
 }
