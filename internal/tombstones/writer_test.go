@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWriterAppendsOpaqueAccountAndRecordingEventsIdempotently(t *testing.T) {
