@@ -275,7 +275,6 @@ func sameIntent(a, b Event) bool {
 	return a.ExpiresAt.Equal(*b.ExpiresAt)
 }
 
-
 type holdLifecycle struct {
 	accountRef   string
 	recordingRef string
