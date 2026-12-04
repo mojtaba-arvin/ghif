@@ -23,6 +23,7 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/observability"
 	"github.com/mojtaba-arvin/ghif/internal/processing"
 	"github.com/mojtaba-arvin/ghif/internal/recordings"
+	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 )
 
 func main() {
@@ -32,6 +33,17 @@ func main() {
 		os.Exit(2)
 	}
 	logger := observability.NewLogger(os.Stderr, cfg.LogLevel)
+	var deletionTombstoneWriter *tombstones.Writer
+	if cfg.TombstoneRegisterPath != "" {
+		deletionTombstoneWriter, err = tombstones.NewWriter(
+			cfg.TombstoneRegisterPath, cfg.TombstoneSigningPrivateKey, cfg.TombstoneIdentifierHMACKey,
+		)
+		if err != nil {
+			logger.Error("deletion tombstone writer initialization failed", "error", err)
+			os.Exit(2)
+		}
+		logger.Info("independent deletion tombstone register configured")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	readiness := httpapi.NewReadiness()
@@ -82,8 +94,12 @@ func main() {
 			logger.Error("identity delivery configuration failed", "error", deliveryErr)
 			os.Exit(2)
 		}
+		identityRepository := identity.NewRepository(dbPool)
+		if deletionTombstoneWriter != nil {
+			identityRepository.SetAccountDeletionTombstoneWriter(deletionTombstoneWriter)
+		}
 		identityService, serviceErr := identity.NewService(
-			identity.NewRepository(dbPool), delivery, tokenManager, cfg.OTPPepper, cfg.RefreshTokenPepper,
+			identityRepository, delivery, tokenManager, cfg.OTPPepper, cfg.RefreshTokenPepper,
 		)
 		if serviceErr != nil {
 			logger.Error("identity service initialization failed", "error", serviceErr)
@@ -110,6 +126,9 @@ func main() {
 			if serviceErr != nil {
 				logger.Error("recording service initialization failed", "error", serviceErr)
 				os.Exit(2)
+			}
+			if deletionTombstoneWriter != nil {
+				recordingService.SetRecordingDeletionTombstoneWriter(deletionTombstoneWriter)
 			}
 			recordingRoutes := recordings.NewHTTPHandler(recordingService, identityService)
 			v1Routes.Handle("/v1/recordings", recordingRoutes)
