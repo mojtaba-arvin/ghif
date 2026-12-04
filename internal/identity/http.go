@@ -44,13 +44,19 @@ func NewHTTPHandler(service *Service) http.Handler {
 	mux.HandleFunc("POST /v1/auth/otp/verify", service.handleVerifyOTP)
 	mux.HandleFunc("POST /v1/auth/refresh", service.handleRefresh)
 	mux.Handle("POST /v1/auth/logout", service.requireAuth(http.HandlerFunc(service.handleLogout)))
-	mux.Handle("GET /v1/session", service.requireAuth(http.HandlerFunc(service.handleGetSession)))
-	mux.Handle("DELETE /v1/session", service.requireAuth(http.HandlerFunc(service.handleLogout)))
 	mux.Handle("DELETE /v1/account", service.requireAuth(http.HandlerFunc(service.handleDeleteAccount)))
 	mux.HandleFunc("GET /v1/account/deletion", service.handleGetAccountDeletionStatus)
 	mux.Handle("POST /v1/devices", service.requireAuth(http.HandlerFunc(service.handleRegisterDevice)))
 	mux.Handle("GET /v1/devices", service.requireAuth(http.HandlerFunc(service.handleListDevices)))
 	mux.Handle("DELETE /v1/devices/{deviceID}", service.requireAuth(http.HandlerFunc(service.handleRevokeDevice)))
+	return mux
+}
+
+// NewSessionProjectionHandler exposes only the optional Remote Vault session projection.
+func NewSessionProjectionHandler(service *Service) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /v1/session", service.requireAuth(http.HandlerFunc(service.handleGetSession)))
+	mux.Handle("DELETE /v1/session", service.requireAuth(http.HandlerFunc(service.handleLogout)))
 	return mux
 }
 
