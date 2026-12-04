@@ -674,6 +674,11 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 	if currentStatus != "uploaded" && currentStatus != "deletion_pending" {
 		return ErrNotFound
 	}
+	if s.tombstoneWriter != nil {
+		if err = s.tombstoneWriter.AppendRecordingDeleted(userID, recordingID, "user_requested"); err != nil {
+			return fmt.Errorf("append external recording deletion tombstone: %w", err)
+		}
+	}
 	if _, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL,
 		completed_at=COALESCE(completed_at,now()),updated_at=now()
 		WHERE recording_id=$1 AND state IN ('queued','dispatching','processing','retryable_failure')`, recordingID); err != nil {
@@ -750,6 +755,11 @@ func (s *Service) ScheduleRetention(ctx context.Context) error {
 	}
 	rows.Close()
 	for _, item := range expired {
+		if s.tombstoneWriter != nil {
+			if err = s.tombstoneWriter.AppendRecordingDeleted(item.userID, item.id, "retention_expired"); err != nil {
+				return fmt.Errorf("append external retention tombstone: %w", err)
+			}
+		}
 		if _, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL,
 			completed_at=COALESCE(completed_at,now()),updated_at=now()
 			WHERE recording_id=$1 AND state IN ('queued','dispatching','processing','retryable_failure')`, item.id); err != nil {
