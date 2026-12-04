@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mojtaba-arvin/ghif/internal/database"
+	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 )
 
 func newIntegrationIdentity(t *testing.T) (*Service, *FakeDelivery, context.Context) {
@@ -118,6 +119,76 @@ func TestAccountDeletionRevokesIdentityAndReturnsReceiptStatus(t *testing.T) {
 	lookedUp, err := service.GetAccountDeletionStatus(ctx, receipt)
 	if err != nil || lookedUp.State != "completed" {
 		t.Fatalf("receipt status lookup: status=%+v err=%v", lookedUp, err)
+	}
+}
+
+func TestAccountDeletionAppendsOpaqueExternalTombstone(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0187", "192.0.2.87", nil)
+	principal, err := service.Authenticate(ctx, tokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerPath := t.TempDir() + "/tombstones.jsonl"
+	writer, err := tombstones.NewWriter(registerPath, privateKey, bytes.Repeat([]byte{0x71}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.repository.SetAccountDeletionTombstoneWriter(writer)
+	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x72}, 32))
+	if _, err = service.RequestAccountDeletion(ctx, principal.UserID, receipt); err != nil {
+		t.Fatal(err)
+	}
+	events, err := tombstones.Verify(registerPath, publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].EventType != "account_deleted" || events[0].AccountRef == principal.UserID {
+		t.Fatalf("account deletion tombstone was not opaque and durable: %+v", events)
+	}
+	if _, err = service.RequestAccountDeletion(ctx, principal.UserID, receipt); err != nil {
+		t.Fatalf("same-receipt retry should verify/replay the existing tombstone: %v", err)
+	}
+	events, err = tombstones.Verify(registerPath, publicKey)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("same-receipt retry duplicated tombstone: events=%d err=%v", len(events), err)
+	}
+}
+
+func TestAccountDeletionFailsClosedWhenExternalTombstoneRegisterUnavailable(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0186", "192.0.2.86", nil)
+	principal, err := service.Authenticate(ctx, tokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := tombstones.NewWriter(t.TempDir()+"/missing/register.jsonl", privateKey, bytes.Repeat([]byte{0x73}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.repository.SetAccountDeletionTombstoneWriter(writer)
+	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x74}, 32))
+	if _, err = service.RequestAccountDeletion(ctx, principal.UserID, receipt); err == nil {
+		t.Fatal("account deletion must fail closed when the independent register is unavailable")
+	}
+	var deletionState string
+	var requestCount int
+	if err = service.repository.pool.QueryRow(ctx, "SELECT deletion_state FROM users WHERE id=$1", principal.UserID).Scan(&deletionState); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM account_deletion_requests WHERE user_id=$1", principal.UserID).Scan(&requestCount); err != nil {
+		t.Fatal(err)
+	}
+	if deletionState != "active" || requestCount != 0 {
+		t.Fatalf("database mutation occurred despite failed tombstone append: state=%s requests=%d", deletionState, requestCount)
 	}
 }
 
