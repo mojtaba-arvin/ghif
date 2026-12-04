@@ -72,6 +72,11 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 		return fmt.Errorf("load account for deletion: %w", err)
 	}
 
+	if r.tombstoneWriter != nil {
+		if err = r.tombstoneWriter.AppendAccountDeleted(userID); err != nil {
+			return fmt.Errorf("append external account deletion tombstone: %w", err)
+		}
+	}
 	var requestID string
 	var storedHash []byte
 	err = tx.QueryRow(ctx, "SELECT id::text,receipt_hash FROM account_deletion_requests WHERE user_id=$1 FOR UPDATE", userID).Scan(&requestID, &storedHash)
@@ -86,11 +91,6 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 	}
 	if deletionState != "active" {
 		return ErrDeletionConflict
-	}
-	if r.tombstoneWriter != nil {
-		if err = r.tombstoneWriter.AppendAccountDeleted(userID); err != nil {
-			return fmt.Errorf("append external account deletion tombstone: %w", err)
-		}
 	}
 
 	requestID, err = newID()
