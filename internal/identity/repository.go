@@ -303,6 +303,20 @@ func (r *Repository) SessionPrincipal(ctx context.Context, sessionID, userID str
 	return deviceID, err == nil && active
 }
 
+func (r *Repository) SessionDetails(ctx context.Context, sessionID, userID string) (string, time.Time, bool) {
+	var deviceID string
+	var expiresAt time.Time
+	var active bool
+	err := r.pool.QueryRow(ctx, `SELECT COALESCE(s.device_id::text,''), s.expires_at,
+		(s.revoked_at IS NULL AND s.expires_at>now()
+			AND (s.device_id IS NULL OR d.revoked_at IS NULL)
+			AND u.deletion_state='active')
+		FROM sessions s JOIN users u ON u.id=s.user_id
+		LEFT JOIN devices d ON d.id=s.device_id
+		WHERE s.id=$1 AND s.user_id=$2`, sessionID, userID).Scan(&deviceID, &expiresAt, &active)
+	return deviceID, expiresAt, err == nil && active
+}
+
 func (r *Repository) SessionActive(ctx context.Context, sessionID, userID string) bool {
 	_, active := r.SessionPrincipal(ctx, sessionID, userID)
 	return active
