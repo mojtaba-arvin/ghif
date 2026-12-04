@@ -38,6 +38,15 @@ type deviceRequest struct {
 	Platform       string `json:"platform"`
 }
 
+type remoteVaultDevice struct {
+	DeviceID       string    `json:"device_id"`
+	ClientDeviceID string    `json:"client_device_id"`
+	DisplayName    string    `json:"display_name,omitempty"`
+	Platform       string    `json:"platform"`
+	CreatedAt      time.Time `json:"created_at"`
+	Revoked        bool      `json:"revoked"`
+}
+
 func NewHTTPHandler(service *Service) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/auth/otp/challenges", service.handleRequestOTP)
@@ -52,11 +61,12 @@ func NewHTTPHandler(service *Service) http.Handler {
 	return mux
 }
 
-// NewSessionProjectionHandler exposes only the optional Remote Vault session projection.
-func NewSessionProjectionHandler(service *Service) http.Handler {
+// NewRemoteVaultProjectionHandler exposes the implemented optional Remote Vault projections only.
+func NewRemoteVaultProjectionHandler(service *Service) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /v1/session", service.requireAuth(http.HandlerFunc(service.handleGetSession)))
 	mux.Handle("DELETE /v1/session", service.requireAuth(http.HandlerFunc(service.handleLogout)))
+	mux.Handle("GET /v1/devices", service.requireAuth(http.HandlerFunc(service.handleRemoteVaultListDevices)))
 	return mux
 }
 
@@ -183,6 +193,25 @@ func (s *Service) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeAuthJSON(w, http.StatusOK, device)
+}
+
+func (s *Service) handleRemoteVaultListDevices(w http.ResponseWriter, r *http.Request) {
+	devices, err := s.ListDevices(r.Context(), principalFromRequest(r).UserID)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	items := make([]remoteVaultDevice, 0, len(devices))
+	for _, device := range devices {
+		items = append(items, remoteVaultDevice{
+			DeviceID: device.ID, ClientDeviceID: device.ClientDeviceID,
+			DisplayName: device.DisplayName, Platform: device.Platform,
+			CreatedAt: device.CreatedAt, Revoked: device.RevokedAt != nil,
+		})
+	}
+	writeAuthJSON(w, http.StatusOK, struct {
+		Items []remoteVaultDevice `json:"items"`
+	}{Items: items})
 }
 
 func (s *Service) handleListDevices(w http.ResponseWriter, r *http.Request) {
