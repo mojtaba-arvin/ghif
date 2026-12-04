@@ -150,3 +150,23 @@ func TestWriterRejectsInvalidRetentionHoldEvents(t *testing.T) {
 		t.Fatal("reusing a hold event ID with different intent must fail closed")
 	}
 }
+
+
+func TestWriterRejectsRetentionHoldReplayWithChangedExpiry(t *testing.T) {
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := NewWriter(filepath.Join(t.TempDir(), "register.jsonl"), privateKey, bytes.Repeat([]byte{0x7e}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstExpiry := time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)
+	secondExpiry := firstExpiry.Add(24 * time.Hour)
+	if err = writer.AppendRetentionHoldCreated("user-2", "recording-2", "hold-2", "legal_hold", &firstExpiry); err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRetentionHoldCreated("user-2", "recording-2", "hold-2", "legal_hold", &secondExpiry); err == nil {
+		t.Fatal("replaying a hold with a changed expiry must fail closed")
+	}
+}
