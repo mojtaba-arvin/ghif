@@ -385,3 +385,118 @@ func (r *Repository) RevokeDevice(ctx context.Context, userID, deviceID string) 
 	}
 	return tx.Commit(ctx)
 }
+
+
+// RegisterRemoteVaultDevice creates or replays a contract-scoped device registration.
+// The advisory lock serializes the same subject/operation/key while the unique
+// device constraint handles concurrent registrations using different keys.
+func (r *Repository) RegisterRemoteVaultDevice(
+	ctx context.Context,
+	userID string,
+	input DeviceInput,
+	keyHash, requestHash []byte,
+) (Device, int, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return Device{}, 0, fmt.Errorf("begin remote vault device registration: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", userID, fmt.Sprintf("%x", keyHash)); err != nil {
+		return Device{}, 0, fmt.Errorf("lock remote vault idempotency key: %w", err)
+	}
+
+	var storedHash []byte
+	var storedDeviceID string
+	err = tx.QueryRow(ctx, `SELECT request_hash,device_id::text
+		FROM remote_vault_idempotency
+		WHERE user_id=$1 AND operation='device.create' AND key_hash=$2
+		FOR UPDATE`, userID, keyHash).Scan(&storedHash, &storedDeviceID)
+	if err == nil {
+		if subtle.ConstantTimeCompare(storedHash, requestHash) != 1 {
+			return Device{}, 0, ErrIdempotencyConflict
+		}
+		var device Device
+		err = tx.QueryRow(ctx, `SELECT id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at
+			FROM devices WHERE id=$1 AND user_id=$2`, storedDeviceID, userID).
+			Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform,
+				&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
+		if err != nil {
+			return Device{}, 0, fmt.Errorf("load idempotent remote vault device: %w", err)
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return Device{}, 0, fmt.Errorf("commit remote vault device replay: %w", err)
+		}
+		return device, 200, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Device{}, 0, fmt.Errorf("load remote vault idempotency record: %w", err)
+	}
+
+	var device Device
+	status := 201
+	err = tx.QueryRow(ctx, `SELECT id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at
+		FROM devices WHERE user_id=$1 AND client_device_id=$2 FOR UPDATE`,
+		userID, input.ClientDeviceID).
+		Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform,
+			&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
+	if err == nil {
+		status = 200
+		err = tx.QueryRow(ctx, `UPDATE devices
+			SET display_name=$2,platform=$3,last_seen_at=now(),revoked_at=NULL
+			WHERE id=$1
+			RETURNING id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at`,
+			device.ID, input.DisplayName, input.Platform).
+			Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform,
+				&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
+		if err != nil {
+			return Device{}, 0, fmt.Errorf("refresh existing remote vault device: %w", err)
+		}
+	} else if errors.Is(err, pgx.ErrNoRows) {
+		generatedID, idErr := newID()
+		if idErr != nil {
+			return Device{}, 0, idErr
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO devices(id,user_id,client_device_id,display_name,platform)
+			VALUES($1,$2,$3,$4,$5)
+			ON CONFLICT(user_id,client_device_id) DO NOTHING
+			RETURNING id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at`,
+			generatedID, userID, input.ClientDeviceID, input.DisplayName, input.Platform).
+			Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform,
+				&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// A different idempotency key registered this client device concurrently.
+			status = 200
+			err = tx.QueryRow(ctx, `SELECT id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at
+				FROM devices WHERE user_id=$1 AND client_device_id=$2 FOR UPDATE`,
+				userID, input.ClientDeviceID).
+				Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform,
+					&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
+			if err != nil {
+				return Device{}, 0, fmt.Errorf("load concurrently registered remote vault device: %w", err)
+			}
+			err = tx.QueryRow(ctx, `UPDATE devices
+				SET display_name=$2,platform=$3,last_seen_at=now(),revoked_at=NULL
+				WHERE id=$1
+				RETURNING id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at`,
+				device.ID, input.DisplayName, input.Platform).
+				Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform,
+					&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
+		}
+		if err != nil {
+			return Device{}, 0, fmt.Errorf("create remote vault device: %w", err)
+		}
+	} else {
+		return Device{}, 0, fmt.Errorf("find existing remote vault device: %w", err)
+	}
+
+	_, err = tx.Exec(ctx, `INSERT INTO remote_vault_idempotency(user_id,operation,key_hash,request_hash,device_id)
+		VALUES($1,'device.create',$2,$3,$4)`, userID, keyHash, requestHash, device.ID)
+	if err != nil {
+		return Device{}, 0, fmt.Errorf("store remote vault idempotency result: %w", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Device{}, 0, fmt.Errorf("commit remote vault device registration: %w", err)
+	}
+	return device, status, nil
+}
