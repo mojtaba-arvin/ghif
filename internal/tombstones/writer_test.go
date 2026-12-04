@@ -56,12 +56,15 @@ func TestWriterAppendsOpaqueAccountAndRecordingEventsIdempotently(t *testing.T) 
 }
 
 func TestWriterRejectsInvalidConfigurationAndReason(t *testing.T) {
-	if _, err := NewWriter("register.jsonl", []byte("short"), bytes.Repeat([]byte{1}, 32)); err == nil {
-		t.Fatal("invalid signing key must be rejected")
-	}
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err = NewWriter(filepath.Join(t.TempDir(), "invalid-key.jsonl"), []byte("short"), bytes.Repeat([]byte{1}, 32)); err == nil {
+		t.Fatal("invalid signing key must be rejected")
+	}
+	if _, err = NewWriter("relative-register.jsonl", privateKey, bytes.Repeat([]byte{1}, 32)); err == nil {
+		t.Fatal("relative register path must be rejected")
 	}
 	writer, err := NewWriter(filepath.Join(t.TempDir(), "register.jsonl"), privateKey, bytes.Repeat([]byte{2}, 32))
 	if err != nil {
