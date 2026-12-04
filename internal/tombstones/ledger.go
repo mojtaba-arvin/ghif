@@ -229,8 +229,13 @@ func validEvent(event Event) bool {
 		return event.AccountRef != ""
 	case "recording_deleted":
 		return event.AccountRef != "" && event.RecordingRef != ""
-	case "retention_hold_created", "retention_hold_released":
-		return event.AccountRef != "" && event.HoldRef != ""
+	case "retention_hold_created":
+		return event.AccountRef != "" && event.RecordingRef != "" && event.HoldRef != "" &&
+			(event.ReasonCode == "legal_hold" || event.ReasonCode == "regulatory_retention" || event.ReasonCode == "investigation")
+	case "retention_hold_released":
+		return event.AccountRef != "" && event.RecordingRef != "" && event.HoldRef != "" &&
+			(event.ReasonCode == "hold_lifted" || event.ReasonCode == "expiry_confirmed" ||
+				event.ReasonCode == "superseded" || event.ReasonCode == "other")
 	default:
 		return false
 	}
