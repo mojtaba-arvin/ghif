@@ -11,8 +11,17 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type AccountDeletionTombstoneWriter interface {
+	AppendAccountDeleted(userID string) error
+}
+
 type Repository struct {
-	pool *pgxpool.Pool
+	pool            *pgxpool.Pool
+	tombstoneWriter AccountDeletionTombstoneWriter
+}
+
+func (r *Repository) SetAccountDeletionTombstoneWriter(writer AccountDeletionTombstoneWriter) {
+	r.tombstoneWriter = writer
 }
 
 type ChallengeInput struct {
