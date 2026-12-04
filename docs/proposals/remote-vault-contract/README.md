@@ -23,7 +23,7 @@ This package is being prepared in Ghif only as a review artifact for Issue #2. I
 
 Ghif keeps its existing self-hosted `/v1` routes unchanged. The draft adapter is mounted separately at `/remote-vault/v1` only when `GHIF_REMOTE_VAULT_API_ENABLED=true`; the flag defaults to `false` and requires `GHIF_AUTH_ENABLED=true` plus the existing owner-supplied identity configuration. Contract clients should use the Ghif base URL ending in `/remote-vault`, so their normative `/v1/...` paths resolve without colliding with Ghif's core API.
 
-The current implementation slice exposes only the session projection. The flag must remain disabled in default Compose and production configurations until the full public conformance suite passes.
+The current implementation slices expose the session projection and a read-only device-list projection. The flag must remain disabled in default Compose and production configurations until the full public conformance suite passes.
 
 ## Review boundary
 
