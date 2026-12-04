@@ -99,10 +99,19 @@ type PartReceipt struct {
 	Status     string `json:"status"`
 }
 
+type RecordingDeletionTombstoneWriter interface {
+	AppendRecordingDeleted(userID, recordingID, reasonCode string) error
+}
+
 type Service struct {
-	pool   *pgxpool.Pool
-	store  objectstore.Store
-	limits Limits
+	pool            *pgxpool.Pool
+	store           objectstore.Store
+	limits          Limits
+	tombstoneWriter RecordingDeletionTombstoneWriter
+}
+
+func (s *Service) SetRecordingDeletionTombstoneWriter(writer RecordingDeletionTombstoneWriter) {
+	s.tombstoneWriter = writer
 }
 
 func NewService(pool *pgxpool.Pool, store objectstore.Store, limits Limits) (*Service, error) {
