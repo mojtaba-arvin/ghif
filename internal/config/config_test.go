@@ -82,7 +82,7 @@ func TestTombstoneRegisterRequiresCompleteOwnerConfiguration(t *testing.T) {
 
 func TestTombstoneRegisterLoadsOwnerProvidedKeys(t *testing.T) {
 	values := map[string]string{
-		"GHIF_TOMBSTONE_REGISTER_PATH":      " /var/lib/ghif/tombstones.jsonl ",
+		"GHIF_TOMBSTONE_REGISTER_PATH":       " /var/lib/ghif/tombstones.jsonl ",
 		"GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
 	}
