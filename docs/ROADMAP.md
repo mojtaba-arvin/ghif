@@ -35,7 +35,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - [x] EdDSA access-token validation, opaque refresh-token rotation/reuse detection and session/device registry.
 - [x] Device registration, ownership and revocation.
 - [x] Merge Ghif PR #78: receipt-based account deletion, immediate session/device revocation, local cleanup scheduling and truthful provider-pending state.
-- [ ] Complete Ghif PR #84 privacy follow-up: in-flight provider-reference fencing, operator-managed legal holds, explicit retention-exception state, held-result preservation and restart/retry/cross-tenant tests. Provider-side erasure remains tracked by #68 / VoxPipe #304; backup deletion-tombstone replay remains an operator limitation.
+- [x] Merge Ghif PR #84 privacy follow-up: in-flight provider-reference fencing, operator-managed legal holds, explicit retention-exception state, held-result preservation and restart/retry/cross-tenant tests. Provider-side erasure remains tracked by #68 / VoxPipe #312; restore-time tombstone replay remains open in #88.
 
 ## G2 — Recording ingestion, validation and media delivery
 
@@ -59,8 +59,8 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - [x] Add an explicitly managed worker process with bounded concurrency, graceful shutdown, health/readiness and opt-in processing Compose profile (PR #73). Processing remains disabled by default.
 - [x] Add authenticated owner/device-scoped local processing status API (PR #70).
 - [x] Merge VoxPipe PR #305: tenant-scoped versioned result endpoint, immutable revision pinning, bounded pagination and dedicated `transcript:result:read` scope; exact-head API/PostgreSQL, storage and backup/restore checks passed.
-- [ ] Complete Ghif PR #84: result paging/revision pinning, immutable normalized result persistence, canonical hash verification, authenticated owner/device result API and success only after durable persistence (#45 / #67). Implementation is present on the branch; exact-head CI remains pending.
-- [ ] Complete Ghif PR #84 Compose acceptance: API/worker readiness health checks, default-profile isolation, processing-profile fail-closed behavior, restart/lease recovery, retries, cancellation and cross-user denial.
+- [x] Merge Ghif PR #84: result paging/revision pinning, immutable normalized result persistence, canonical hash verification, authenticated owner/device result API and success only after durable persistence (#45 / #67).
+- [x] Merge Ghif PR #84 Compose acceptance: API/worker readiness health checks, default-profile isolation, processing-profile fail-closed behavior, restart/lease recovery, retries, cancellation and cross-user denial.
 - [ ] Configure real VoxPipe credentials/tenant mapping only in an operator environment; never commit or fabricate credentials.
 
 **Exit:** a self-hosted operator can explicitly enable a managed worker, dispatch accepted recordings to a configured VoxPipe endpoint, recover/retry safely and retrieve authorized results. The current implementation does not yet meet this exit.
@@ -94,7 +94,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 ## Issue map
 
 - #1 — project foundation and modular-monolith delivery.
-- #2 — standalone Remote Vault contract; internal provisional draft merged in PR #82. Standalone repository name/license and conformance require owner approval; no stable/published v1.
+- #2 — standalone Remote Vault contract; a public MIT draft (`1.0.0-draft.1`) is published in [remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract). Mock-server, language adapters, conformance and security gates remain in that repository; no stable v1 claim.
 - #3 — MIT license; unchanged.
 - #11 — required CI policy gate on protected main; live ruleset configured, enforcement evidence still tracked.
 - #14 — HTTP foundation; merged.
@@ -102,12 +102,12 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - #17 — identity, OTP, sessions and device registry; merged.
 - #18 — recording ingestion; merged.
 - #19 — durable processing and VoxPipe adapter; scaffold PR #44 merged, end-to-end completion tracked by #45.
-- #45 — verified media enqueue merged in PR #62; managed worker runtime merged in PR #73; result integration and Compose acceptance are in Ghif PR #84, exact-head CI pending.
-- #46 — local revocation/cleanup merged in PR #78; operator legal holds and in-flight deletion fencing are in PR #84. Provider erasure and backup deletion-tombstone replay remain unresolved.
+- #45 — verified media enqueue (#62), managed worker runtime (#73), result integration and Compose acceptance (#84) are merged. Real provider dispatch is separately gated by #91.
+- #46 — local revocation/cleanup (#78), operator legal holds and in-flight deletion fencing (#84) are merged. Provider erasure remains #68; local restore-time replay remains #88.
 - #47 — operator backup/restore runbook; merged (PRs #56/#61).
 - #49 — disposable paired restore drill; merged; CI-only evidence, no production RPO/RTO claim.
-- #67 — VoxPipe Consumer API completed by merged PR #305; Ghif result persistence/client integration is in PR #84, exact-head CI pending.
-- #68 — provider-side erasure receipts and backup-retention guarantees; cross-repository VoxPipe #312 remains open. VoxPipe #304 is the local erasure lifecycle; it was reopened because Draft PR #318 still fails exact-head Go/Python/PostgreSQL integration.
-- #71 — non-root API/worker images, default self-hosted Compose stack and multi-architecture GHCR/SBOM/provenance merged in PRs #75/#85. API/worker Compose readiness and fail-closed profile verification are in PR #84; actual operator deployment remains unverified.
+- #67 — VoxPipe Consumer API (#305) and Ghif result persistence/client integration (#84) are merged.
+- #68 — provider-side erasure receipts and backup-retention guarantees remain open across Ghif and VoxPipe #312. VoxPipe #304 local erasure is merged, but local completion, Deepgram MIP opt-out, and test evidence are not provider deletion receipts. Backup expiry and legal-hold evidence remain separately unresolved (#327/#328).
+- #71 — non-root API/worker images, default self-hosted Compose stack, multi-architecture GHCR/SBOM/provenance and API/worker Compose readiness/fail-closed profile verification (#84) are merged. Real deployment acceptance is separate in #91.
 - #34 — authorized media delivery; merged.
 - #35 — independent media validation and verified metadata; merged.
