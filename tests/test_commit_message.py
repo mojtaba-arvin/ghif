@@ -21,6 +21,7 @@ class CommitMessageTests(unittest.TestCase):
             "fix(privacy): retain in-flight VoxPipe deletion references",
             "ci(go): run gofmt once for PR formatting",
             "ci(workflows): validate every pull request commit",
+            "docs: document Remote Vault adapter boundary",
             "revert(api): restore previous error response",
         )
         for message in messages:
