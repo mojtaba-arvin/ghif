@@ -74,3 +74,79 @@ func TestWriterRejectsInvalidConfigurationAndReason(t *testing.T) {
 		t.Fatal("unbounded deletion reason must be rejected")
 	}
 }
+
+
+func TestWriterAppendsRetentionHoldLifecycleWithoutContent(t *testing.T) {
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "register.jsonl")
+	identifierKey := bytes.Repeat([]byte{0x5c}, 32)
+	writer, err := NewWriter(path, privateKey, identifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiry := time.Date(2030, 1, 2, 3, 4, 5, 0, time.FixedZone("test", 3600))
+	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "legal_hold", &expiry); err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "legal_hold", &expiry); err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRetentionHoldReleased("user-1", "recording-1", "hold-1", "hold_lifted"); err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRetentionHoldReleased("user-1", "recording-1", "hold-1", "hold_lifted"); err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := Verify(path, publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].EventType != "retention_hold_created" ||
+		events[1].EventType != "retention_hold_released" {
+		t.Fatalf("unexpected hold lifecycle events: %+v", events)
+	}
+	if events[0].AccountRef == "" || events[0].RecordingRef == "" ||
+		events[0].HoldRef == "" || events[0].ExpiresAt == nil ||
+		events[0].ExpiresAt.Location() != time.UTC {
+		t.Fatalf("hold event lacks normalized opaque references or UTC expiry: %+v", events[0])
+	}
+	if events[0].HoldRef != events[1].HoldRef || events[0].RecordingRef != events[1].RecordingRef {
+		t.Fatal("hold release must reference the same opaque hold and recording")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"user-1", "recording-1", "hold-1"} {
+		if strings.Contains(string(raw), secret) {
+			t.Fatalf("tombstone register disclosed canonical identifier %q", secret)
+		}
+	}
+}
+
+func TestWriterRejectsInvalidRetentionHoldEvents(t *testing.T) {
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := NewWriter(filepath.Join(t.TempDir(), "register.jsonl"), privateKey, bytes.Repeat([]byte{0x6d}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "free-form", nil); err == nil {
+		t.Fatal("unknown hold reason must be rejected")
+	}
+	if err = writer.AppendRetentionHoldReleased("user-1", "recording-1", "hold-1", "free-form"); err == nil {
+		t.Fatal("unknown release reason must be rejected")
+	}
+	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "legal_hold", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "investigation", nil); err == nil {
+		t.Fatal("reusing a hold event ID with different intent must fail closed")
+	}
+}
