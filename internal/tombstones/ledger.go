@@ -80,6 +80,14 @@ func Append(path string, event Event, privateKey ed25519.PrivateKey) (Event, err
 	if err != nil {
 		return Event{}, err
 	}
+	for _, existing := range events {
+		if existing.EventID == event.EventID {
+			if sameIntent(existing, event) {
+				return existing, nil
+			}
+			return Event{}, ErrInvalidRegister
+		}
+	}
 	holdState := make(map[string]holdLifecycle)
 	for _, existing := range events {
 		if err = applyHoldLifecycle(holdState, existing); err != nil {
@@ -88,14 +96,6 @@ func Append(path string, event Event, privateKey ed25519.PrivateKey) (Event, err
 	}
 	if err = applyHoldLifecycle(holdState, event); err != nil {
 		return Event{}, err
-	}
-	for _, existing := range events {
-		if existing.EventID == event.EventID {
-			if sameIntent(existing, event) {
-				return existing, nil
-			}
-			return Event{}, ErrInvalidRegister
-		}
 	}
 	event.SchemaVersion = SchemaVersion
 	event.Sequence = uint64(len(events) + 1)
