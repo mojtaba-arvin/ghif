@@ -92,11 +92,15 @@ func main() {
 		v1Routes := http.NewServeMux()
 		identityRoutes := identity.NewHTTPHandler(identityService)
 		v1Routes.Handle("/v1/auth/", identityRoutes)
-		v1Routes.Handle("/v1/session", identityRoutes)
 		v1Routes.Handle("/v1/devices", identityRoutes)
 		v1Routes.Handle("/v1/devices/", identityRoutes)
 		v1Routes.Handle("/v1/account", identityRoutes)
 		v1Routes.Handle("/v1/account/", identityRoutes)
+		if cfg.RemoteVaultAPIEnabled {
+			sessionProjection := identity.NewSessionProjectionHandler(identityService)
+			v1Routes.Handle("/remote-vault/", http.StripPrefix("/remote-vault", sessionProjection))
+			logger.Info("Remote Vault draft session projection enabled", "base_path", "/remote-vault")
+		}
 
 		if storage != nil {
 			recordingService, serviceErr = recordings.NewService(dbPool, storage, recordings.Limits{
