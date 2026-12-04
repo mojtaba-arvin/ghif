@@ -36,6 +36,7 @@ type Principal struct {
 	UserID    string
 	SessionID string
 	DeviceID  string
+	ExpiresAt time.Time
 }
 
 func NewService(repository *Repository, delivery OTPDelivery, tokens *TokenManager, otpPepper, refreshPepper []byte) (*Service, error) {
@@ -159,11 +160,11 @@ func (s *Service) Authenticate(ctx context.Context, rawAccessToken string) (Prin
 	if err != nil {
 		return Principal{}, ErrUnauthorized
 	}
-	deviceID, active := s.repository.SessionPrincipal(ctx, claims.SessionID, claims.Subject)
+	deviceID, expiresAt, active := s.repository.SessionDetails(ctx, claims.SessionID, claims.Subject)
 	if !active {
 		return Principal{}, ErrUnauthorized
 	}
-	return Principal{UserID: claims.Subject, SessionID: claims.SessionID, DeviceID: deviceID}, nil
+	return Principal{UserID: claims.Subject, SessionID: claims.SessionID, DeviceID: deviceID, ExpiresAt: expiresAt}, nil
 }
 
 func (s *Service) Logout(ctx context.Context, principal Principal) error {
