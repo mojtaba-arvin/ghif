@@ -674,6 +674,9 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 	if currentStatus != "uploaded" && currentStatus != "deletion_pending" {
 		return ErrNotFound
 	}
+	if currentStatus == "uploaded" && objectKey == "" {
+		return ErrConflict
+	}
 	if s.tombstoneWriter != nil {
 		if err = s.tombstoneWriter.AppendRecordingDeleted(userID, recordingID, "user_requested"); err != nil {
 			return fmt.Errorf("append external recording deletion tombstone: %w", err)
