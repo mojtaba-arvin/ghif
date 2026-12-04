@@ -20,18 +20,13 @@ Merged on `main`:
 - Non-root API/worker images, default local Compose stack, multi-architecture `linux/amd64` and `linux/arm64` GHCR publication, SBOM and provenance attestations (PRs #75/#85; publish workflow #47000160336 succeeded).
 - Paired disposable PostgreSQL/object-store backup/restore drill and operator runbook (#49/#47).
 
-Under implementation:
-- Tenant-safe transcript result retrieval and immutable result persistence is implemented in [PR #84](https://github.com/mojtaba-arvin/ghif/pull/84), using VoxPipe PR #305's versioned Consumer API and `transcript:result:read` capability. Exact-head acceptance is pending; provider completion alone never means Ghif processing succeeded.
-- PR #84 adds in-flight provider-reference fencing, operator-managed legal holds, explicit `retention_exception` status and deferred result erasure, plus exact-head Go/race/integration coverage for result integrity, cross-tenant access, deletion races and legal holds. API/worker Compose readiness and fail-closed profile checks are also included; final exact-head CI is pending. Real provider dispatch still requires owner-managed OIDC credentials and a verified tenant mapping; CI uses deterministic fake providers.
-- Provider-side erasure and retention remain pending Ghif #68 / VoxPipe #304. Ghif preserves unknown in-flight provider outcomes and legal-hold references, but accounts remain `provider_pending` or `retention_exception` until a verifiable provider receipt exists.
-- Issue #71 remains open for final exact-head worker-profile/release acceptance; published images and a successful publish workflow do not prove a real deployment.
+Outstanding acceptance gates (tracked on GitHub):
+- **Deletion recovery (#88):** the signed append-only tombstone register and read-only verification CLI are merged. Write-before-delete integration, restore-time replay, legal-hold preservation, signed reconciliation outcomes and disposable PostgreSQL/MinIO restore tests are still required. A verified register is not proof that restore replay is complete.
+- **Provider retention/deletion (#68):** Ghif preserves provider references and reports `provider_pending` / `retention_exception`. VoxPipe local erasure and Deepgram retention opt-out are not provider deletion receipts; backup expiry and legal-hold evidence remain unverified.
+- **Real provider acceptance (#91):** the secret-safe credential preflight and operator runbook are merged. A real synthetic-WAV dispatch/retrieval/restart/revocation smoke still requires an operator-controlled Ghif/VoxPipe deployment, owner-managed credentials and a dedicated test-tenant mapping. No deployment or paid provider call is fabricated.
+- **Remote Vault contract (#2):** the draft package has moved to the independent [remote-vault-contract repository](https://github.com/mojtaba-arvin/remote-vault-contract). Its draft status and conformance/security work are tracked there; Ghif does not depend on adopting it.
 
-Not implemented:
-- Verifiable provider-side erasure receipts and backup-retention guarantees (#68 / VoxPipe #312); VoxPipe #304's local erasure PR #318 remains Draft with failing exact-head integration checks.
-- Independent deletion-tombstone replay for backups restored from a point before a deletion request; backup retention is currently operator-managed and does not prove cryptographic erasure.
-- Additional media containers/codecs, transcoding, speech recognition and forced alignment.
-- Stable Remote Vault v1 compatibility. PR #82 merged only an internal draft; issue #2 remains open for a separately versioned public contract. It is explicitly not stable/published and is not required for local self-hosting.
-
+The deterministic fake-provider Compose path, result persistence/API, optional worker runtime, non-root multi-architecture images, SBOM/provenance publication and paired disposable backup/restore drill are merged. These prove local reproducible capabilities, not a production deployment or measured production RPO/RTO.
 The legacy `recordings.duration_ms` remains a client-declared hint. Only `recording_media_validations.verified_duration_ms` is independently derived from accepted media. `uploaded` means object bytes are durably stored, integrity-verified and accepted by the configured media validator; it never means processing succeeded.
 
 ## Local self-hosted development
