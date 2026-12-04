@@ -67,6 +67,35 @@ func TestLoadStorageConfiguration(t *testing.T) {
 	}
 }
 
+func TestTombstoneRegisterRequiresCompleteOwnerConfiguration(t *testing.T) {
+	values := map[string]string{
+		"GHIF_TOMBSTONE_REGISTER_PATH": "/var/lib/ghif/tombstones.jsonl",
+	}
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("tombstone register path without signing and identifier keys must be rejected")
+	}
+	values["GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY"] = base64.StdEncoding.EncodeToString(make([]byte, 32))
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("missing identifier HMAC key must be rejected")
+	}
+}
+
+func TestTombstoneRegisterLoadsOwnerProvidedKeys(t *testing.T) {
+	values := map[string]string{
+		"GHIF_TOMBSTONE_REGISTER_PATH":      " /var/lib/ghif/tombstones.jsonl ",
+		"GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	}
+	cfg, err := Load(func(key string) string { return values[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TombstoneRegisterPath != "/var/lib/ghif/tombstones.jsonl" ||
+		len(cfg.TombstoneSigningPrivateKey) != 32 || len(cfg.TombstoneIdentifierHMACKey) != 32 {
+		t.Fatal("owner-provided tombstone register configuration was not loaded")
+	}
+}
+
 func TestAuthIsDisabledByDefault(t *testing.T) {
 	cfg, err := Load(func(string) string { return "" })
 	if err != nil {
