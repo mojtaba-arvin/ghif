@@ -59,8 +59,7 @@ func TestWriterRejectsInvalidConfigurationAndReason(t *testing.T) {
 	if _, err := NewWriter("register.jsonl", []byte("short"), bytes.Repeat([]byte{1}, 32)); err == nil {
 		t.Fatal("invalid signing key must be rejected")
 	}
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	_ = publicKey
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
