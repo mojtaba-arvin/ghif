@@ -63,7 +63,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - [x] Merge Ghif PR #84 Compose acceptance: API/worker readiness health checks, default-profile isolation, processing-profile fail-closed behavior, restart/lease recovery, retries, cancellation and cross-user denial.
 - [ ] Configure real VoxPipe credentials/tenant mapping only in an operator environment; never commit or fabricate credentials.
 
-**Exit:** a self-hosted operator can explicitly enable a managed worker, dispatch accepted recordings to a configured VoxPipe endpoint, recover/retry safely and retrieve authorized results. The current implementation does not yet meet this exit.
+**Exit:** the deterministic self-hosted Compose path now exercises upload-to-result, worker recovery/retry and authorized result retrieval with a fake provider. Real credentialed provider dispatch/revocation remains an operator-controlled acceptance gate in #91; do not conflate the two.
 
 ## G4 — Product APIs and operational completeness (later)
 
