@@ -97,9 +97,9 @@ func main() {
 		v1Routes.Handle("/v1/account", identityRoutes)
 		v1Routes.Handle("/v1/account/", identityRoutes)
 		if cfg.RemoteVaultAPIEnabled {
-			sessionProjection := identity.NewSessionProjectionHandler(identityService)
+			sessionProjection := identity.NewRemoteVaultProjectionHandler(identityService)
 			v1Routes.Handle("/remote-vault/", http.StripPrefix("/remote-vault", sessionProjection))
-			logger.Info("Remote Vault draft session projection enabled", "base_path", "/remote-vault")
+			logger.Info("Remote Vault draft projections enabled", "base_path", "/remote-vault")
 		}
 
 		if storage != nil {
