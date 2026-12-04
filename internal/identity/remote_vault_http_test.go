@@ -12,7 +12,15 @@ func TestRemoteVaultSessionProjectionAndRevocation(t *testing.T) {
 	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0177", "192.0.2.177", &DeviceInput{
 		ClientDeviceID: "remote-vault-session-device", DisplayName: "Test device", Platform: "ios",
 	})
-	handler := NewHTTPHandler(service)
+	handler := NewSessionProjectionHandler(service)
+
+	coreRequest := httptest.NewRequest(http.MethodGet, "/v1/session", nil)
+	coreRequest.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+	coreResponse := httptest.NewRecorder()
+	NewHTTPHandler(service).ServeHTTP(coreResponse, coreRequest)
+	if coreResponse.Code != http.StatusNotFound {
+		t.Fatalf("core API unexpectedly exposes the optional Remote Vault route: status=%d body=%s", coreResponse.Code, coreResponse.Body.String())
+	}
 
 	request := httptest.NewRequest(http.MethodGet, "/v1/session", nil)
 	request.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
