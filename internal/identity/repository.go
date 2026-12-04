@@ -442,15 +442,17 @@ func (r *Repository) RegisterRemoteVaultDevice(
 			&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
 	if err == nil {
 		status = 200
-		err = tx.QueryRow(ctx, `UPDATE devices
-			SET display_name=$2,platform=$3,last_seen_at=now(),revoked_at=NULL
-			WHERE id=$1
-			RETURNING id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at`,
-			device.ID, input.DisplayName, input.Platform).
-			Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform,
-				&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
-		if err != nil {
-			return Device{}, 0, fmt.Errorf("refresh existing remote vault device: %w", err)
+		if device.RevokedAt != nil {
+			err = tx.QueryRow(ctx, `UPDATE devices
+				SET last_seen_at=now(),revoked_at=NULL
+				WHERE id=$1
+				RETURNING id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at`,
+				device.ID).
+				Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform,
+					&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
+			if err != nil {
+				return Device{}, 0, fmt.Errorf("reactivate remote vault device: %w", err)
+			}
 		}
 	} else if errors.Is(err, pgx.ErrNoRows) {
 		generatedID, idErr := newID()
@@ -475,13 +477,15 @@ func (r *Repository) RegisterRemoteVaultDevice(
 			if err != nil {
 				return Device{}, 0, fmt.Errorf("load concurrently registered remote vault device: %w", err)
 			}
-			err = tx.QueryRow(ctx, `UPDATE devices
-				SET display_name=$2,platform=$3,last_seen_at=now(),revoked_at=NULL
-				WHERE id=$1
-				RETURNING id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at`,
-				device.ID, input.DisplayName, input.Platform).
-				Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform,
-					&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
+			if device.RevokedAt != nil {
+				err = tx.QueryRow(ctx, `UPDATE devices
+					SET last_seen_at=now(),revoked_at=NULL
+					WHERE id=$1
+					RETURNING id,client_device_id,display_name,platform,created_at,last_seen_at,revoked_at`,
+					device.ID).
+					Scan(&device.ID, &device.ClientDeviceID, &device.DisplayName, &device.Platform,
+						&device.CreatedAt, &device.LastSeenAt, &device.RevokedAt)
+			}
 		}
 		if err != nil {
 			return Device{}, 0, fmt.Errorf("create remote vault device: %w", err)
