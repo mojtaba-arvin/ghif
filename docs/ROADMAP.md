@@ -1,6 +1,14 @@
 # Ghif roadmap (2026-12)
 
-**Live status (2026-12-03):** The identity/device, recording ingestion/validation/media delivery, durable processing/outbox, verified media enqueue, managed optional worker/OIDC runtime, local account revocation/cleanup, backup/restore drill and runbook are merged. VoxPipe PR #305 adds the versioned tenant-safe result endpoint. Ghif PR #84 implements result paging, source re-verification, immutable persistence and the owner/device result API; exact-head acceptance is still pending. PR #85 published multi-architecture API/worker images with SBOM and provenance attestations; the publish workflow succeeded. Local deletion remains distinct from provider erasure: Ghif #68 / VoxPipe #312 remains open; VoxPipe #304 is the local erasure API and Draft PR #318 still fails exact-head integration. Accounts with unresolved provider references remain `provider_pending` or `retention_exception`. Remote Vault PR #82 merged an internal provisional draft only; #2 remains open and no stable/published v1 is claimed. MIT is unchanged.
+**Live status (2026-12-04):** The core self-hosted modular-monolith path is merged: identity/device lifecycle, resumable recording ingestion, validated and authorized media, durable processing/outbox, optional managed worker and VoxPipe OIDC adapter, tenant-safe transcript result persistence/API, account-local cleanup, non-root multi-architecture container images with SBOM/provenance, and paired disposable PostgreSQL/object-store restore tests. The latest `main` is `884619c232b517540c5a983b3e265f69ddc0910b`. There are no open pull requests. The remaining Ghif acceptance gates are #88 (restore-time tombstone replay), #68 (provider-side deletion/backup retention evidence), and #91 (real credentialed dispatch in an operator-controlled deployment). The standalone Remote Vault draft and its conformance work belong to [remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), not Ghif runtime scope. Local/fake-provider tests are not production deployment evidence; no provider erasure, paid execution, or production RPO/RTO is claimed.
+
+## Execution waves (2026-12-04)
+
+- **Wave A — independent external acceptance:** #68 (VoxPipe provider-retention/receipt contract) and #91 (operator-controlled real dispatch smoke) can progress independently. Both require evidence from separately operated systems; Ghif code must fail closed and retain truthful pending/exception states until that evidence exists.
+- **Wave B — local privacy recovery:** #88 is the next Ghif implementation priority. Its merged signed register and verification CLI are prerequisites, not completion. Implement write-before-delete integration, restore plan/apply replay, legal-hold-aware reconciliation receipts, and disposable PostgreSQL/MinIO recovery tests.
+- **Wave C — project umbrella and contract handoff:** #1 tracks the above gates; #2's standalone contract draft is already published externally and remaining conformance/security tasks are owned by that repository. Do not block Ghif local self-hosting on Remote Vault stable-v1 approval.
+
+
 
 ## Product goal
 
