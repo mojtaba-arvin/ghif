@@ -64,9 +64,12 @@ func NewHTTPHandler(service *Service) http.Handler {
 // NewRemoteVaultProjectionHandler exposes the implemented optional Remote Vault projections only.
 func NewRemoteVaultProjectionHandler(service *Service) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /v1/session", service.requireAuth(http.HandlerFunc(service.handleGetSession)))
-	mux.Handle("DELETE /v1/session", service.requireAuth(http.HandlerFunc(service.handleLogout)))
-	mux.Handle("GET /v1/devices", service.requireAuth(http.HandlerFunc(service.handleRemoteVaultListDevices)))
+	auth := service.requireRemoteVaultAuth
+	mux.Handle("GET /v1/session", auth(http.HandlerFunc(service.handleGetSession)))
+	mux.Handle("DELETE /v1/session", auth(http.HandlerFunc(service.handleRemoteVaultLogout)))
+	mux.Handle("GET /v1/devices", auth(http.HandlerFunc(service.handleRemoteVaultListDevices)))
+	mux.Handle("POST /v1/devices", auth(http.HandlerFunc(service.handleRemoteVaultRegisterDevice)))
+	mux.Handle("DELETE /v1/devices/{deviceID}", auth(http.HandlerFunc(service.handleRemoteVaultRevokeDevice)))
 	return mux
 }
 
@@ -195,10 +198,108 @@ func (s *Service) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
 	writeAuthJSON(w, http.StatusOK, device)
 }
 
+func (s *Service) handleRemoteVaultLogout(w http.ResponseWriter, r *http.Request) {
+	if err := s.Logout(r.Context(), principalFromRequest(r)); err != nil {
+		writeRemoteVaultError(w, http.StatusInternalServerError, "INTERNAL_ERROR", true)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) handleRemoteVaultRegisterDevice(w http.ResponseWriter, r *http.Request) {
+	var request deviceRequest
+	if err := decodeAuthJSON(w, r, &request); err != nil {
+		writeRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
+		return
+	}
+	device, status, err := s.RegisterRemoteVaultDevice(r.Context(), principalFromRequest(r).UserID, DeviceInput{
+		ClientDeviceID: request.ClientDeviceID,
+		DisplayName:    request.DisplayName,
+		Platform:       request.Platform,
+	}, r.Header.Get("Idempotency-Key"))
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidInput):
+			writeRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
+		case errors.Is(err, ErrIdempotencyConflict):
+			writeRemoteVaultError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", false)
+		default:
+			writeRemoteVaultError(w, http.StatusInternalServerError, "INTERNAL_ERROR", true)
+		}
+		return
+	}
+	writeAuthJSON(w, status, remoteVaultDevice{
+		DeviceID: device.ID, ClientDeviceID: device.ClientDeviceID,
+		DisplayName: device.DisplayName, Platform: device.Platform,
+		CreatedAt: device.CreatedAt, Revoked: device.RevokedAt != nil,
+	})
+}
+
+func (s *Service) handleRemoteVaultRevokeDevice(w http.ResponseWriter, r *http.Request) {
+	if err := s.RevokeDevice(r.Context(), principalFromRequest(r).UserID, r.PathValue("deviceID")); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writeRemoteVaultError(w, http.StatusNotFound, "NOT_FOUND", false)
+		} else {
+			writeRemoteVaultError(w, http.StatusInternalServerError, "INTERNAL_ERROR", true)
+		}
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) requireRemoteVaultAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := strings.TrimSpace(r.Header.Get("Authorization"))
+		if !strings.HasPrefix(header, "Bearer ") {
+			writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+			return
+		}
+		principal, err := s.Authenticate(r.Context(), strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
+		if err != nil {
+			writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+			return
+		}
+		ctx := context.WithValue(r.Context(), principalKey{}, principal)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func writeRemoteVaultError(w http.ResponseWriter, status int, code string, retryable bool) {
+	requestID, err := newID()
+	if err != nil {
+		requestID = "request-id-unavailable"
+	}
+	message := "The request could not be completed."
+	switch code {
+	case "INVALID_REQUEST":
+		message = "The request is invalid."
+	case "UNAUTHENTICATED":
+		message = "Authentication is required."
+	case "NOT_FOUND":
+		message = "The resource was not found."
+	case "IDEMPOTENCY_CONFLICT":
+		message = "The idempotency key was already used with different request data."
+	}
+	w.Header().Set("X-Request-Id", requestID)
+	writeAuthJSON(w, status, struct {
+		Error struct {
+			Code      string `json:"code"`
+			Message   string `json:"message"`
+			Retryable bool   `json:"retryable"`
+			RequestID string `json:"request_id"`
+		} `json:"error"`
+	}{Error: struct {
+		Code      string `json:"code"`
+		Message   string `json:"message"`
+		Retryable bool   `json:"retryable"`
+		RequestID string `json:"request_id"`
+	}{Code: code, Message: message, Retryable: retryable, RequestID: requestID}})
+}
+
 func (s *Service) handleRemoteVaultListDevices(w http.ResponseWriter, r *http.Request) {
 	devices, err := s.ListDevices(r.Context(), principalFromRequest(r).UserID)
 	if err != nil {
-		writeAuthError(w, err)
+		writeRemoteVaultError(w, http.StatusInternalServerError, "INTERNAL_ERROR", true)
 		return
 	}
 	items := make([]remoteVaultDevice, 0, len(devices))
