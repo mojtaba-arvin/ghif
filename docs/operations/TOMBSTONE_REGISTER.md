@@ -2,6 +2,18 @@
 
 The signed tombstone register is an independent recovery input. It must be stored outside the PostgreSQL and object-store backup failure domains. Do not place the register, signing private key, or HMAC key in a database dump, MinIO bucket, Git repository, CI artifact, or application log.
 
+## Runtime write-before-delete integration
+
+The application can append account-deletion, direct-recording-deletion and scheduled-retention events before the corresponding PostgreSQL transaction mutates local state. Enable this opt-in path by setting all three runtime variables:
+
+- `GHIF_TOMBSTONE_REGISTER_PATH`: durable local path to the register file. The parent directory must already exist and be operator-controlled.
+- `GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY`: base64-encoded 32-byte Ed25519 seed or 64-byte Ed25519 private key.
+- `GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY`: base64-encoded random key of at least 32 bytes.
+
+All three variables are required together. If append, chain verification, file locking or `fsync` fails, the database transaction is rolled back and the destructive operation fails closed. Repeating the same intent is idempotent. The register contains only signed events and HMAC-derived opaque identifiers; it never stores canonical account/recording IDs or content.
+
+This write hook is not a restore apply engine. Legal-hold create/release events, isolated plan/apply replay, target backup checkpoint validation and signed reconciliation receipts remain outstanding under #88. Do not treat a successful append or verify as proof that an older restore has been reconciled.
+
 ## Verify before restore
 
 The verification command is intentionally read-only. It validates the complete append-only sequence, event hashes, Ed25519 signatures, and event schema, then prints aggregate counts only.
