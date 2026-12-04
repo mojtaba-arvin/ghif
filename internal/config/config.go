@@ -35,6 +35,10 @@ type Config struct {
 	KavenegarAPIKey       string
 	KavenegarTemplate     string
 
+	TombstoneRegisterPath        string
+	TombstoneSigningPrivateKey   []byte
+	TombstoneIdentifierHMACKey   []byte
+
 	RecordingMaxBytes    int64
 	RecordingPartBytes   int64
 	RecordingMaxParts    int
@@ -299,6 +303,23 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.RemoteVaultAPIEnabled = remoteVaultEnabled
 	if cfg.RemoteVaultAPIEnabled && !cfg.AuthEnabled {
 		return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_API_ENABLED requires GHIF_AUTH_ENABLED=true")
+	}
+
+	cfg.TombstoneRegisterPath = strings.TrimSpace(getenv("GHIF_TOMBSTONE_REGISTER_PATH"))
+	tombstoneSigningKey := strings.TrimSpace(getenv("GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY"))
+	tombstoneIdentifierKey := strings.TrimSpace(getenv("GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY"))
+	if cfg.TombstoneRegisterPath != "" || tombstoneSigningKey != "" || tombstoneIdentifierKey != "" {
+		if cfg.TombstoneRegisterPath == "" || tombstoneSigningKey == "" || tombstoneIdentifierKey == "" {
+			return Config{}, fmt.Errorf("GHIF_TOMBSTONE_REGISTER_PATH, GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY and GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY must be configured together")
+		}
+		cfg.TombstoneSigningPrivateKey, err = decodeSecret(tombstoneSigningKey, 32)
+		if err != nil || (len(cfg.TombstoneSigningPrivateKey) != ed25519.SeedSize && len(cfg.TombstoneSigningPrivateKey) != ed25519.PrivateKeySize) {
+			return Config{}, fmt.Errorf("GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY must decode to a 32-byte seed or 64-byte Ed25519 private key")
+		}
+		cfg.TombstoneIdentifierHMACKey, err = decodeSecret(tombstoneIdentifierKey, 32)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY must decode to at least 32 bytes")
+		}
 	}
 	return cfg, nil
 }
