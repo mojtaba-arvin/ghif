@@ -15,6 +15,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.HTTPAddr != ":8080" || cfg.ShutdownTimeout != 10*time.Second || cfg.LogLevel != slog.LevelInfo {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
+	if cfg.RemoteVaultAPIEnabled {
+		t.Fatal("Remote Vault API must be disabled by default")
+	}
 	if cfg.DatabaseConfigured() || cfg.StorageConfigured() {
 		t.Fatal("unset dependencies must remain optional")
 	}
@@ -74,6 +77,17 @@ func TestAuthIsDisabledByDefault(t *testing.T) {
 	}
 }
 
+func TestRemoteVaultAPIRequiresAuth(t *testing.T) {
+	values := map[string]string{"GHIF_REMOTE_VAULT_API_ENABLED": "true"}
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("Remote Vault adapter must require explicit authentication configuration")
+	}
+	values["GHIF_REMOTE_VAULT_API_ENABLED"] = "sometimes"
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("invalid Remote Vault opt-in value must be rejected")
+	}
+}
+
 func TestAuthRequiresOwnerConfiguration(t *testing.T) {
 	values := map[string]string{"GHIF_AUTH_ENABLED": "true"}
 	if _, err := Load(func(key string) string { return values[key] }); err == nil {
@@ -88,6 +102,7 @@ func TestAuthRequiresOwnerConfiguration(t *testing.T) {
 func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	values := map[string]string{
 		"GHIF_AUTH_ENABLED":                  "true",
+		"GHIF_REMOTE_VAULT_API_ENABLED":      "true",
 		"GHIF_DATABASE_URL":                  "postgres://test:test@localhost:5432/ghif?sslmode=disable",
 		"GHIF_AUTH_OTP_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_AUTH_REFRESH_PEPPER":           base64.StdEncoding.EncodeToString(make([]byte, 32)),
@@ -103,7 +118,7 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.AuthEnabled || len(cfg.OTPPepper) != 32 || len(cfg.RefreshTokenPepper) != 32 || len(cfg.AccessTokenPrivateKey) != 64 {
+	if !cfg.AuthEnabled || !cfg.RemoteVaultAPIEnabled || len(cfg.OTPPepper) != 32 || len(cfg.RefreshTokenPepper) != 32 || len(cfg.AccessTokenPrivateKey) != 64 {
 		t.Fatalf("identity configuration was not loaded: %+v", cfg)
 	}
 }
