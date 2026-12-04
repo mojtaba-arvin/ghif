@@ -1,8 +1,10 @@
 package tombstones
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"errors"
+	"path/filepath"
 	"strings"
 )
 
@@ -19,7 +21,7 @@ type Writer struct {
 
 func NewWriter(path string, privateKey, identifierKey []byte) (*Writer, error) {
 	path = strings.TrimSpace(path)
-	if path == "" || len(identifierKey) < 32 {
+	if path == "" || !filepath.IsAbs(path) || len(identifierKey) < 32 {
 		return nil, ErrInvalidWriter
 	}
 	var signingKey ed25519.PrivateKey
@@ -27,7 +29,10 @@ func NewWriter(path string, privateKey, identifierKey []byte) (*Writer, error) {
 	case ed25519.SeedSize:
 		signingKey = ed25519.NewKeyFromSeed(privateKey)
 	case ed25519.PrivateKeySize:
-		signingKey = append(ed25519.PrivateKey(nil), privateKey...)
+		signingKey = ed25519.NewKeyFromSeed(privateKey[:ed25519.SeedSize])
+		if !bytes.Equal(signingKey, privateKey) {
+			return nil, ErrInvalidWriter
+		}
 	default:
 		return nil, ErrInvalidWriter
 	}
