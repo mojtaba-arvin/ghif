@@ -251,7 +251,13 @@ func toUnsigned(event Event) unsignedEvent {
 }
 
 func sameIntent(a, b Event) bool {
-	return a.EventType == b.EventType && a.AccountRef == b.AccountRef &&
-		a.RecordingRef == b.RecordingRef && a.HoldRef == b.HoldRef &&
-		a.ReasonCode == b.ReasonCode
+	if a.EventType != b.EventType || a.AccountRef != b.AccountRef ||
+		a.RecordingRef != b.RecordingRef || a.HoldRef != b.HoldRef ||
+		a.ReasonCode != b.ReasonCode {
+		return false
+	}
+	if a.ExpiresAt == nil || b.ExpiresAt == nil {
+		return a.ExpiresAt == nil && b.ExpiresAt == nil
+	}
+	return a.ExpiresAt.Equal(*b.ExpiresAt)
 }
