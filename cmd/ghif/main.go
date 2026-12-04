@@ -92,6 +92,7 @@ func main() {
 		v1Routes := http.NewServeMux()
 		identityRoutes := identity.NewHTTPHandler(identityService)
 		v1Routes.Handle("/v1/auth/", identityRoutes)
+		v1Routes.Handle("/v1/session", identityRoutes)
 		v1Routes.Handle("/v1/devices", identityRoutes)
 		v1Routes.Handle("/v1/devices/", identityRoutes)
 		v1Routes.Handle("/v1/account", identityRoutes)
