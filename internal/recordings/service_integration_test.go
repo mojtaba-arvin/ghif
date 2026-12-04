@@ -24,6 +24,7 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/identity"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 	"github.com/mojtaba-arvin/ghif/internal/processing"
+	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 )
 
 type failDeleteOnceStore struct {
@@ -184,6 +185,16 @@ func performRecordingRequest(handler http.Handler, method, path, token string, b
 
 func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	service, handler, store, pool, owner, other, ctx, _ := newRecordingIntegrationWithAuth(t)
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerPath := t.TempDir() + "/tombstones.jsonl"
+	writer, err := tombstones.NewWriter(registerPath, privateKey, bytes.Repeat([]byte{0x75}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetRecordingDeletionTombstoneWriter(writer)
 	audio := syntheticWAV()
 	fullHashBytes := sha256.Sum256(audio)
 	fullHash := hex.EncodeToString(fullHashBytes[:])
@@ -370,6 +381,14 @@ func TestAuthenticatedResumableRecordingLifecycle(t *testing.T) {
 	deleted := performRecordingRequest(handler, http.MethodDelete, "/v1/recordings/"+recording.ID, owner.token, nil, nil)
 	if deleted.Code != http.StatusAccepted {
 		t.Fatalf("delete status=%d body=%s", deleted.Code, deleted.Body.String())
+	}
+	tombstoneEvents, err := tombstones.Verify(registerPath, publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tombstoneEvents) != 2 || tombstoneEvents[0].ReasonCode != "retention_expired" ||
+		tombstoneEvents[1].ReasonCode != "user_requested" || tombstoneEvents[0].RecordingRef == recording.ID {
+		t.Fatalf("retention and user deletion intents were not durably recorded opaquely: %+v", tombstoneEvents)
 	}
 	service.store = &failDeleteOnceStore{Store: store, fail: true}
 	if err := service.ProcessCleanup(ctx); !errors.Is(err, ErrStorageUnavailable) {
