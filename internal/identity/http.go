@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 )
 
 const maxAuthBody = 16 * 1024
@@ -43,6 +44,8 @@ func NewHTTPHandler(service *Service) http.Handler {
 	mux.HandleFunc("POST /v1/auth/otp/verify", service.handleVerifyOTP)
 	mux.HandleFunc("POST /v1/auth/refresh", service.handleRefresh)
 	mux.Handle("POST /v1/auth/logout", service.requireAuth(http.HandlerFunc(service.handleLogout)))
+	mux.Handle("GET /v1/session", service.requireAuth(http.HandlerFunc(service.handleGetSession)))
+	mux.Handle("DELETE /v1/session", service.requireAuth(http.HandlerFunc(service.handleLogout)))
 	mux.Handle("DELETE /v1/account", service.requireAuth(http.HandlerFunc(service.handleDeleteAccount)))
 	mux.HandleFunc("GET /v1/account/deletion", service.handleGetAccountDeletionStatus)
 	mux.Handle("POST /v1/devices", service.requireAuth(http.HandlerFunc(service.handleRegisterDevice)))
@@ -129,6 +132,26 @@ func PrincipalFromContext(ctx context.Context) (Principal, bool) {
 func principalFromRequest(r *http.Request) Principal {
 	principal, _ := PrincipalFromContext(r.Context())
 	return principal
+}
+
+func (s *Service) handleGetSession(w http.ResponseWriter, r *http.Request) {
+	principal := principalFromRequest(r)
+	var deviceID *string
+	if principal.DeviceID != "" {
+		value := principal.DeviceID
+		deviceID = &value
+	}
+	writeAuthJSON(w, http.StatusOK, struct {
+		SessionID string    `json:"session_id"`
+		DeviceID  *string   `json:"device_id"`
+		ExpiresAt time.Time `json:"expires_at"`
+		Active    bool      `json:"active"`
+	}{
+		SessionID: principal.SessionID,
+		DeviceID:  deviceID,
+		ExpiresAt: principal.ExpiresAt,
+		Active:    true,
+	})
 }
 
 func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {
