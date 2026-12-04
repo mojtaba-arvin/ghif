@@ -424,16 +424,17 @@ func TestAccountDeletionRetainsInFlightProviderCreateReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	leaseUntil := time.Now().Add(5 * time.Minute)
+	objectKey := "recordings/" + recordingID + "/deletion-race.wav"
 	if _, err = service.repository.pool.Exec(ctx, `INSERT INTO recordings(
 		id,user_id,device_id,status,content_type,expected_size,expected_sha256,object_key,uploaded_at
-	) VALUES($1,$2,$3,'uploaded','audio/wav',16,repeat('a',64),'recordings/deletion-race.wav',now())`,
-		recordingID, principal.UserID, deviceID); err != nil {
+	) VALUES($1,$2,$3,'uploaded','audio/wav',16,repeat('a',64),$4,now())`,
+		recordingID, principal.UserID, deviceID, objectKey); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = service.repository.pool.Exec(ctx, `INSERT INTO processing_jobs(
 		id,recording_id,workflow_version,provider,state,attempts,max_attempts,lease_token,lease_until,idempotency_key
-	) VALUES($1,$2,'speech-v1','voxpipe','dispatching',1,3,$3,$4,'deletion-race-idempotency-key')`,
-		jobID, recordingID, leaseToken, leaseUntil); err != nil {
+	) VALUES($1,$2,'speech-v1','voxpipe','dispatching',1,3,$3,$4,$5)`,
+		jobID, recordingID, leaseToken, leaseUntil, "deletion-race-"+jobID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = service.repository.pool.Exec(ctx, `INSERT INTO processing_outbox(
@@ -442,7 +443,11 @@ func TestAccountDeletionRetainsInFlightProviderCreateReference(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x72}, 32))
+	receiptBytes := make([]byte, 32)
+	if _, err = rand.Read(receiptBytes); err != nil {
+		t.Fatal(err)
+	}
+	receipt := base64.RawURLEncoding.EncodeToString(receiptBytes)
 	status, err := service.RequestAccountDeletion(ctx, principal.UserID, receipt)
 	if err != nil {
 		t.Fatal(err)
