@@ -24,6 +24,7 @@ type Config struct {
 	S3UseSSL        bool
 
 	AuthEnabled           bool
+	RemoteVaultAPIEnabled bool
 	OTPProvider           string
 	OTPPepper             []byte
 	RefreshTokenPepper    []byte
@@ -290,6 +291,14 @@ func Load(getenv func(string) string) (Config, error) {
 		if cfg.OTPProvider != "kavenegar" || cfg.KavenegarAPIKey == "" || cfg.KavenegarTemplate == "" {
 			return Config{}, fmt.Errorf("auth requires GHIF_OTP_PROVIDER=kavenegar and owner-provided GHIF_KAVENEGAR_API_KEY and GHIF_KAVENEGAR_TEMPLATE")
 		}
+	}
+	remoteVaultEnabled, err := parseBool(getenv("GHIF_REMOTE_VAULT_API_ENABLED"), false)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_API_ENABLED: %w", err)
+	}
+	cfg.RemoteVaultAPIEnabled = remoteVaultEnabled
+	if cfg.RemoteVaultAPIEnabled && !cfg.AuthEnabled {
+		return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_API_ENABLED requires GHIF_AUTH_ENABLED=true")
 	}
 	return cfg, nil
 }
