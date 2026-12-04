@@ -234,3 +234,27 @@ func TestRemoteVaultDeviceRegistrationConcurrentReplayIsDurable(t *testing.T) {
 		t.Fatal(fmt.Sprintf("no device id returned"))
 	}
 }
+
+func TestRemoteVaultIdempotencyKeyValidation(t *testing.T) {
+	tests := []struct {
+		name string
+		key  string
+		want bool
+	}{
+		{name: "minimum length", key: strings.Repeat("a", 16), want: true},
+		{name: "maximum length", key: strings.Repeat("b", 128), want: true},
+		{name: "unicode counts characters", key: strings.Repeat("é", 16), want: true},
+		{name: "empty", key: "", want: false},
+		{name: "too short", key: strings.Repeat("c", 15), want: false},
+		{name: "too long", key: strings.Repeat("d", 129), want: false},
+		{name: "leading whitespace", key: " " + strings.Repeat("e", 16), want: false},
+		{name: "trailing whitespace", key: strings.Repeat("f", 16) + " ", want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := validRemoteVaultIdempotencyKey(test.key); got != test.want {
+				t.Fatalf("validRemoteVaultIdempotencyKey(%q)=%t, want %t", test.key, got, test.want)
+			}
+		})
+	}
+}
