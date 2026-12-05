@@ -57,7 +57,7 @@ func TestBuildReadOnlyPlanIsDeterministicAndFencesDeletedAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID}, snapshot, now)
+	second, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""), snapshot, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestBuildReadOnlyPlanPreservesActiveHold(t *testing.T) {
 			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), ReasonCode: "user_requested"},
 	)
 	snapshot := baseSnapshot(0, "")
-	plan, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID}, snapshot,
+	plan, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""), snapshot,
 		time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestBuildReadOnlyPlanAllowsCleanupAfterSignedHoldRelease(t *testing.T) {
 			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), ReasonCode: "user_requested"},
 	)
 	snapshot := baseSnapshot(0, "")
-	plan, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID}, snapshot,
+	plan, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""), snapshot,
 		time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +135,7 @@ func TestBuildReadOnlyPlanRejectsInvalidSignature(t *testing.T) {
 	})
 	events[0].Signature = strings.Repeat("0", 128)
 	snapshot := baseSnapshot(0, "")
-	if _, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID}, snapshot,
+	if _, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""), snapshot,
 		time.Now().UTC()); err == nil {
 		t.Fatal("invalid register signature must fail closed")
 	}
@@ -150,7 +150,7 @@ func TestBuildReadOnlyPlanRequiresManualRecoveryForLegacyActiveHold(t *testing.T
 			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), ReasonCode: "user_requested"},
 	)
 	snapshot := baseSnapshot(0, "")
-	plan, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID}, snapshot,
+	plan, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""), snapshot,
 		time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestBuildReadOnlyPlanAllowsCleanupAfterHoldExpiry(t *testing.T) {
 		},
 	)
 	snapshot := baseSnapshot(0, "")
-	plan, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID}, snapshot, evaluatedAt)
+	plan, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""), snapshot, evaluatedAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestBuildReadOnlyPlanDeduplicatesAccountAndRecordingDeletion(t *testing.T) 
 			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), ReasonCode: "user_requested"},
 	)
 	snapshot := baseSnapshot(0, "")
-	plan, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID},
+	plan, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""),
 		snapshot, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +262,7 @@ func TestBuildReadOnlyPlanSchedulesCleanupAfterHoldRelease(t *testing.T) {
 			ReasonCode: "hold_lifted", ActorRole: "security-operator"},
 	)
 	snapshot := baseSnapshot(0, "")
-	plan, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID},
+	plan, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""),
 		snapshot, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
@@ -344,5 +344,29 @@ func TestBuildReadOnlyPlanDoesNotMutateSnapshotInput(t *testing.T) {
 		if snapshot.Recordings[0].Holds[i] != before[i] {
 			t.Fatalf("planner mutated caller snapshot at index %d", i)
 		}
+	}
+}
+
+func TestBuildReadOnlyPlanRejectsMissingSourceFingerprint(t *testing.T) {
+	publicKey, events := signedPlanEvents(t, Event{
+		EventID: strings.Repeat("f", 64), EventType: "account_deleted", AccountRef: strings.Repeat("a", 64),
+	})
+	snapshot := baseSnapshot(0, "")
+	checkpoint := checkpointForPlan(publicKey, snapshot, 0, "")
+	checkpoint.SourceKeyFingerprint = ""
+	if _, err := BuildReadOnlyPlan(events, publicKey, checkpoint, snapshot, time.Now().UTC()); err == nil {
+		t.Fatal("missing register source identity must fail closed")
+	}
+}
+
+func TestBuildReadOnlyPlanRejectsUnknownEventType(t *testing.T) {
+	publicKey, events := signedPlanEvents(t, Event{
+		EventID: strings.Repeat("f", 64), EventType: "account_deleted", AccountRef: strings.Repeat("a", 64),
+	})
+	events[0].EventType = "unknown_event"
+	snapshot := baseSnapshot(0, "")
+	if _, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""),
+		snapshot, time.Now().UTC()); err == nil {
+		t.Fatal("unknown event type must fail closed")
 	}
 }

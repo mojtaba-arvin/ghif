@@ -92,7 +92,7 @@ type ReadOnlyPlan struct {
 	CheckpointSequence uint64         `json:"checkpoint_sequence"`
 	EventFrom          uint64         `json:"event_from_sequence"`
 	EventThrough       uint64         `json:"event_through_sequence"`
-	RegisterHeadHash   string         `json:"register_head_hash"`
+	RegisterHeadHash    string         `json:"register_head_hash"`
 	SourceKeyFingerprint string        `json:"source_key_fingerprint"`
 	EvaluatedAt        time.Time      `json:"evaluated_at"`
 	Summary            PlanSummary    `json:"summary"`
@@ -113,7 +113,7 @@ type planDigest struct {
 	CheckpointSequence uint64
 	EventFrom          uint64
 	EventThrough       uint64
-	RegisterHeadHash   string
+	RegisterHeadHash    string
 	SourceKeyFingerprint string
 	EvaluatedAt        time.Time
 	Summary            PlanSummary
@@ -251,8 +251,9 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 		CheckpointSequence: checkpoint.Sequence,
 		EventFrom:          checkpoint.Sequence + 1,
 		EventThrough:       uint64(len(events)),
-		RegisterHeadHash:   checkpoint.EventHash,
-		EvaluatedAt:        evaluatedAt.UTC(),
+		RegisterHeadHash:    checkpoint.EventHash,
+		SourceKeyFingerprint: checkpoint.SourceKeyFingerprint,
+		EvaluatedAt:         evaluatedAt.UTC(),
 		Actions:            make([]PlanAction, 0),
 		Conflicts:          conflicts,
 	}
@@ -378,7 +379,7 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 	payload, err := json.Marshal(planDigest{
 		Version: plan.Version, BackupID: plan.BackupID, CheckpointSequence: plan.CheckpointSequence,
 		EventFrom: plan.EventFrom, EventThrough: plan.EventThrough, RegisterHeadHash: plan.RegisterHeadHash,
-		EvaluatedAt: plan.EvaluatedAt, Summary: plan.Summary, Actions: plan.Actions, Conflicts: plan.Conflicts,
+		SourceKeyFingerprint: plan.SourceKeyFingerprint, EvaluatedAt: plan.EvaluatedAt, Summary: plan.Summary, Actions: plan.Actions, Conflicts: plan.Conflicts,
 	})
 	if err != nil {
 		return ReadOnlyPlan{}, fmt.Errorf("%w: encode plan", ErrInvalidRestorePlan)
