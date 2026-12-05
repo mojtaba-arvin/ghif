@@ -245,19 +245,19 @@ func supportedSchemaVersion(version int) bool {
 }
 
 func validEvent(event Event) bool {
-	if event.EventID == "" || !supportedSchemaVersion(event.SchemaVersion) {
+	if !validReferenceHash(event.EventID) || !supportedSchemaVersion(event.SchemaVersion) {
 		return false
 	}
 	switch event.EventType {
 	case "account_deleted":
-		return event.AccountRef != "" && event.RecordingRef == "" && event.HoldRef == "" &&
+		return validReferenceHash(event.AccountRef) && event.RecordingRef == "" && event.HoldRef == "" &&
 			event.ReferenceHash == "" && event.ActorRole == ""
 	case "recording_deleted":
-		return event.AccountRef != "" && event.RecordingRef != "" && event.HoldRef == "" &&
+		return validReferenceHash(event.AccountRef) && validReferenceHash(event.RecordingRef) && event.HoldRef == "" &&
 			event.ReferenceHash == "" && event.ActorRole == "" &&
 			(event.ReasonCode == "user_requested" || event.ReasonCode == "retention_expired")
 	case "retention_hold_created":
-		if event.AccountRef == "" || event.RecordingRef == "" || event.HoldRef == "" ||
+		if !validReferenceHash(event.AccountRef) || !validReferenceHash(event.RecordingRef) || !validReferenceHash(event.HoldRef) ||
 			(event.ReasonCode != "legal_hold" && event.ReasonCode != "regulatory_retention" && event.ReasonCode != "investigation") {
 			return false
 		}
