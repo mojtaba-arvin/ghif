@@ -268,11 +268,11 @@ func TestV2HoldEventsRejectInvalidEvidenceMetadata(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "invalid-v2.jsonl")
 	for _, event := range []Event{
-		{SchemaVersion: SchemaVersion, EventID: "bad-hash", EventType: "retention_hold_created",
-			AccountRef: "account-ref", RecordingRef: "recording-ref", HoldRef: "hold-ref",
+		{SchemaVersion: SchemaVersion, EventID: strings.Repeat("1", 64), EventType: "retention_hold_created",
+			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), HoldRef: strings.Repeat("c", 64),
 			ReasonCode: "legal_hold", ReferenceHash: "not-a-hash", ActorRole: "privacy-operator"},
-		{SchemaVersion: SchemaVersion, EventID: "bad-role", EventType: "retention_hold_created",
-			AccountRef: "account-ref", RecordingRef: "recording-ref", HoldRef: "hold-ref",
+		{SchemaVersion: SchemaVersion, EventID: strings.Repeat("2", 64), EventType: "retention_hold_created",
+			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), HoldRef: strings.Repeat("c", 64),
 			ReasonCode: "legal_hold", ReferenceHash: strings.Repeat("a", 64), ActorRole: "root"},
 	} {
 		if _, err = Append(path, event, privateKey); err == nil {
