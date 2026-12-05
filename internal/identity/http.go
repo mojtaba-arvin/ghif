@@ -247,6 +247,11 @@ func (s *Service) handleRemoteVaultRevokeDevice(w http.ResponseWriter, r *http.R
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// RequireRemoteVaultAuth applies the Remote Vault bearer-session authentication middleware.
+func (s *Service) RequireRemoteVaultAuth(next http.Handler) http.Handler {
+	return s.requireRemoteVaultAuth(next)
+}
+
 func (s *Service) requireRemoteVaultAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -264,6 +269,11 @@ func (s *Service) requireRemoteVaultAuth(next http.Handler) http.Handler {
 	})
 }
 
+// WriteRemoteVaultError writes the standard Remote Vault error envelope.
+func WriteRemoteVaultError(w http.ResponseWriter, status int, code string, retryable bool) {
+	writeRemoteVaultError(w, status, code, retryable)
+}
+
 func writeRemoteVaultError(w http.ResponseWriter, status int, code string, retryable bool) {
 	requestID, err := newID()
 	if err != nil {
@@ -277,6 +287,8 @@ func writeRemoteVaultError(w http.ResponseWriter, status int, code string, retry
 		message = "Authentication is required."
 	case "NOT_FOUND":
 		message = "The resource was not found."
+	case "FORBIDDEN":
+		message = "The authenticated principal is not permitted to perform this operation."
 	case "IDEMPOTENCY_CONFLICT":
 		message = "The idempotency key was already used with different request data."
 	}
