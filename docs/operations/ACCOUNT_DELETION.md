@@ -64,29 +64,76 @@ The current VoxPipe Consumer API can cancel only non-terminal ingestions. It can
 
 ## Operator-managed legal holds
 
-Ghif has no public legal-hold API or dashboard. A database operator may create a retention exception before cleanup starts. The table stores only a reason code, a SHA-256 hash of the external case/reference, a non-personal operator role and an optional expiry; do not store case documents or personal details in Ghif.
+Use the shipped `/ghif-tombstones` operator command; do not write directly to `recording_retention_exceptions` with SQL. The command appends the independent signed register event first, then commits the database mutation. It requires the API container's database URL and all three register settings:
 
-```sql
-INSERT INTO recording_retention_exceptions (
-  id, recording_id, reason_code, reference_hash, created_by, expires_at
-) VALUES (
-  '<new-uuid>', '<recording-uuid>', 'legal_hold',
-  '<64-character-lowercase-sha256>', 'privacy-operator', NULL
-);
+```sh
+GHIF_TOMBSTONE_REGISTER_DIR=/srv/ghif-independent
+GHIF_TOMBSTONE_REGISTER_PATH=/var/lib/ghif-independent/tombstones.jsonl
+GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY=<base64 Ed25519 seed or private key>
+GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY=<base64 secret with at least 32 random bytes>
+GHIF_TOMBSTONE_PUBLIC_KEY=<base64 Ed25519 public key>
 ```
 
-Allowed reason codes are `legal_hold`, `regulatory_retention` and `investigation`. A null expiry is indefinite. To release a hold:
+Set `GHIF_TOMBSTONE_REGISTER_DIR` to a durable filesystem outside the PostgreSQL and MinIO backup failure domain. The Compose API service mounts this directory at `/var/lib/ghif-independent`; the container runs as UID/GID 65532, so the mounted directory must be writable by that identity. Keep the private signing and HMAC keys in the deployment secret manager (or a mode-0600 local environment file), never in the register directory or source control. The public key is safe to retain separately for verification.
 
-```sql
-UPDATE recording_retention_exceptions
-SET released_at = now(),
-    released_by = 'privacy-operator',
-    release_reason_code = 'hold_lifted'
-WHERE id = '<retention-exception-uuid>'
-  AND released_at IS NULL;
+For a dedicated production register disk, create and permission the directory before starting Compose, then use the optional volume override. The default named volume remains suitable for local development.
+
+```sh
+mkdir -p "$GHIF_TOMBSTONE_REGISTER_DIR"
+# On Linux, grant the container identity write access:
+sudo chown 65532:65532 "$GHIF_TOMBSTONE_REGISTER_DIR"
+docker compose -f compose.yaml -f compose.tombstone-volume.yaml up -d --build api
 ```
 
-The database guard requires a stored recording and rejects a new hold after an account deletion request, after cleanup has started, or after cleanup has completed. Active holds pause scheduled retention and cleanup, preserve derived transcript results, and mark associated provider references `retention_exception`; the worker stops further upload/finalization without cancelling provider data protected by the hold. Account deletion reports `retention_exception` and a count instead of success. Expiry or release makes pending cleanup eligible again; local cleanup then removes the held result and moves provider references to `pending` for erasure reconciliation. This is an operator-controlled exception, not provider-side erasure or a legal opinion.
+After configuring the secrets, start/recreate the API image so it contains the operator binary and receives the environment:
+
+```sh
+docker compose up -d --build api
+docker compose exec -T api /ghif-tombstones public-key
+```
+
+The public-key command prints the base64 Ed25519 public key derived from the configured private key. Store that value as `GHIF_TOMBSTONE_PUBLIC_KEY` and recreate the API service before using `verify`.
+
+Create a hold only for an existing uploaded recording, before account deletion or cleanup has started. The command validates ownership/state, reason code, operator role, reference hash and optional future expiry; the database trigger remains the final guard.
+
+```sh
+RECORDING_ID="<recording-uuid>"
+HOLD_ID="$(uuidgen | tr '[:upper:]' '[:lower:]')"
+CASE_REFERENCE="<external-case-reference>"
+REFERENCE_HASH="$(printf '%s' "$CASE_REFERENCE" | shasum -a 256 | awk '{print $1}')"
+
+docker compose exec -T api /ghif-tombstones hold-create \
+  --recording-id "$RECORDING_ID" \
+  --hold-id "$HOLD_ID" \
+  --reason-code legal_hold \
+  --reference-hash "$REFERENCE_HASH" \
+  --created-by privacy-operator
+```
+
+Allowed create reasons are `legal_hold`, `regulatory_retention` and `investigation`. Allowed operator roles are `privacy-operator`, `security-operator`, `compliance-operator` and `system-operator`. To set a finite expiry, add `--expires-at '2027-01-01T00:00:00Z'` (RFC3339 with an explicit timezone). Do not pass the raw external reference, case documents or personal information to Ghif; only its lowercase SHA-256 digest is stored.
+
+Release a hold exactly once with an explicit reason:
+
+```sh
+docker compose exec -T api /ghif-tombstones hold-release \
+  --hold-id "$HOLD_ID" \
+  --released-by privacy-operator \
+  --release-reason-code hold_lifted
+```
+
+Allowed release reasons are `hold_lifted`, `expiry_confirmed`, `superseded` and `other`. Repeating the identical create/release command is idempotent. Reusing an ID with different details or attempting a conflicting second release is rejected.
+
+Verify the external register independently:
+
+```sh
+docker compose exec -T api /ghif-tombstones verify
+```
+
+The command emits only aggregate event counts and the latest verified sequence. It never prints canonical account, recording or hold IDs.
+
+**Crash and failure semantics:** the signed event is appended and fsynced before the database transaction commits. If the register is unavailable or invalid, the database mutation is not committed. If the database commit fails after the external append, the register intentionally retains the deletion/hold intent; retry the exact same command with the same IDs and values. Do not edit or remove the signed event. The database row and external event are therefore recoverable across the append/commit crash window, but the register is not a distributed transaction.
+
+This operator lifecycle is distinct from restore-time tombstone replay. The signed register and hold create/release integration do not by themselves prove that an older backup has been reconciled; keep restored ingress and workers disabled until the plan/apply replay and signed reconciliation receipt tracked by #88 are complete.
 
 ## Operator recovery
 
