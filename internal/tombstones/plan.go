@@ -17,8 +17,8 @@ var ErrInvalidRestorePlan = errors.New("restore reconciliation plan input is inv
 // RestoreCheckpoint binds a plan to one paired database/object-store backup and
 // the exact signed-register prefix known to be represented by that backup.
 type RestoreCheckpoint struct {
-	BackupID string
-	Sequence uint64
+	BackupID  string
+	Sequence  uint64
 	EventHash string
 }
 
@@ -27,95 +27,95 @@ type SnapshotAccount struct {
 }
 
 type SnapshotHold struct {
-	Ref string
-	ReasonCode string
-	ReferenceHash string
-	ActorRole string
-	ExpiresAt *time.Time
-	ReleasedAt *time.Time
-	ReleasedBy string
+	Ref               string
+	ReasonCode        string
+	ReferenceHash     string
+	ActorRole         string
+	ExpiresAt         *time.Time
+	ReleasedAt        *time.Time
+	ReleasedBy        string
 	ReleaseReasonCode string
 }
 
 type SnapshotRecording struct {
-	Ref string
-	AccountRef string
-	ObjectPresent bool
-	ResultRows int
+	Ref                string
+	AccountRef         string
+	ObjectPresent      bool
+	ResultRows         int
 	ProviderReferences int
-	Holds []SnapshotHold
+	Holds              []SnapshotHold
 }
 
 // RestoreSnapshot contains only opaque references and aggregate state. The
 // database/object-store reader that builds it must use a read-only transaction.
 type RestoreSnapshot struct {
-	BackupID string
+	BackupID         string
 	RegisterSequence uint64
-	RegisterHash string
-	Accounts []SnapshotAccount
-	Recordings []SnapshotRecording
+	RegisterHash     string
+	Accounts         []SnapshotAccount
+	Recordings       []SnapshotRecording
 }
 
 type PlanAction struct {
-	Sequence uint64 `json:"sequence"`
-	EventID string `json:"event_id"`
-	Operation string `json:"operation"`
-	Outcome string `json:"outcome"`
-	AccountRef string `json:"account_ref,omitempty"`
-	RecordingRef string `json:"recording_ref,omitempty"`
-	HoldRef string `json:"hold_ref,omitempty"`
-	ObjectPresent bool `json:"object_present,omitempty"`
-	ResultRows int `json:"result_rows,omitempty"`
-	ProviderReferences int `json:"provider_references,omitempty"`
+	Sequence           uint64 `json:"sequence"`
+	EventID            string `json:"event_id"`
+	Operation          string `json:"operation"`
+	Outcome            string `json:"outcome"`
+	AccountRef         string `json:"account_ref,omitempty"`
+	RecordingRef       string `json:"recording_ref,omitempty"`
+	HoldRef            string `json:"hold_ref,omitempty"`
+	ObjectPresent      bool   `json:"object_present,omitempty"`
+	ResultRows         int    `json:"result_rows,omitempty"`
+	ProviderReferences int    `json:"provider_references,omitempty"`
 }
 
 type PlanConflict struct {
 	Sequence uint64 `json:"sequence"`
-	Code string `json:"code"`
-	Scope string `json:"scope"`
+	Code     string `json:"code"`
+	Scope    string `json:"scope"`
 }
 
 type PlanSummary struct {
-	EventsToReplay int `json:"events_to_replay"`
-	Actions int `json:"actions"`
-	Conflicts int `json:"conflicts"`
-	AccountsToFence int `json:"accounts_to_fence"`
-	RecordingsToClean int `json:"recordings_to_clean"`
-	HoldsToRestore int `json:"holds_to_restore"`
+	EventsToReplay      int `json:"events_to_replay"`
+	Actions             int `json:"actions"`
+	Conflicts           int `json:"conflicts"`
+	AccountsToFence     int `json:"accounts_to_fence"`
+	RecordingsToClean   int `json:"recordings_to_clean"`
+	HoldsToRestore      int `json:"holds_to_restore"`
 	RetentionExceptions int `json:"retention_exceptions"`
 }
 
 type ReadOnlyPlan struct {
-	Version int `json:"version"`
-	BackupID string `json:"backup_id"`
-	CheckpointSequence uint64 `json:"checkpoint_sequence"`
-	EventFrom uint64 `json:"event_from_sequence"`
-	EventThrough uint64 `json:"event_through_sequence"`
-	RegisterHeadHash string `json:"register_head_hash"`
-	EvaluatedAt time.Time `json:"evaluated_at"`
-	Summary PlanSummary `json:"summary"`
-	Actions []PlanAction `json:"actions"`
-	Conflicts []PlanConflict `json:"conflicts"`
-	PlanID string `json:"plan_id"`
-	PlanHash string `json:"plan_hash"`
+	Version            int            `json:"version"`
+	BackupID           string         `json:"backup_id"`
+	CheckpointSequence uint64         `json:"checkpoint_sequence"`
+	EventFrom          uint64         `json:"event_from_sequence"`
+	EventThrough       uint64         `json:"event_through_sequence"`
+	RegisterHeadHash   string         `json:"register_head_hash"`
+	EvaluatedAt        time.Time      `json:"evaluated_at"`
+	Summary            PlanSummary    `json:"summary"`
+	Actions            []PlanAction   `json:"actions"`
+	Conflicts          []PlanConflict `json:"conflicts"`
+	PlanID             string         `json:"plan_id"`
+	PlanHash           string         `json:"plan_hash"`
 }
 
 type planHold struct {
-	created Event
+	created  Event
 	released bool
 }
 
 type planDigest struct {
-	Version int
-	BackupID string
+	Version            int
+	BackupID           string
 	CheckpointSequence uint64
-	EventFrom uint64
-	EventThrough uint64
-	RegisterHeadHash string
-	EvaluatedAt time.Time
-	Summary PlanSummary
-	Actions []PlanAction
-	Conflicts []PlanConflict
+	EventFrom          uint64
+	EventThrough       uint64
+	RegisterHeadHash   string
+	EvaluatedAt        time.Time
+	Summary            PlanSummary
+	Actions            []PlanAction
+	Conflicts          []PlanConflict
 }
 
 // BuildReadOnlyPlan accepts the complete event stream and verifies every
@@ -234,15 +234,15 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 	}
 
 	plan := ReadOnlyPlan{
-		Version: 1,
-		BackupID: checkpoint.BackupID,
+		Version:            1,
+		BackupID:           checkpoint.BackupID,
 		CheckpointSequence: checkpoint.Sequence,
-		EventFrom: checkpoint.Sequence + 1,
-		EventThrough: uint64(len(events)),
-		RegisterHeadHash: checkpoint.EventHash,
-		EvaluatedAt: evaluatedAt.UTC(),
-		Actions: make([]PlanAction, 0),
-		Conflicts: conflicts,
+		EventFrom:          checkpoint.Sequence + 1,
+		EventThrough:       uint64(len(events)),
+		RegisterHeadHash:   checkpoint.EventHash,
+		EvaluatedAt:        evaluatedAt.UTC(),
+		Actions:            make([]PlanAction, 0),
+		Conflicts:          conflicts,
 	}
 	if len(events) > 0 {
 		plan.RegisterHeadHash = events[len(events)-1].EventHash
