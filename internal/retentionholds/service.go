@@ -183,7 +183,7 @@ func (s *Service) Release(ctx context.Context, request ReleaseRequest) error {
 
 	var releasedAt, expiresAt *time.Time
 	var releasedBy, releaseReason string
-	if err = tx.QueryRow(ctx, "SELECT released_at,released_by,release_reason_code,expires_at FROM recording_retention_exceptions WHERE id=$1 AND recording_id=$2 FOR UPDATE",
+	if err = tx.QueryRow(ctx, "SELECT released_at,COALESCE(released_by,''),COALESCE(release_reason_code,''),expires_at FROM recording_retention_exceptions WHERE id=$1 AND recording_id=$2 FOR UPDATE",
 		request.HoldID, recordingID).Scan(&releasedAt, &releasedBy, &releaseReason, &expiresAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
