@@ -381,7 +381,7 @@ func run(ctx context.Context) error {
 	if runID == "" {
 		runID = "local"
 	}
-	fmt.Printf("backup/restore pre-replay fixture passed: commit=%s run=%s tombstone_events=%d source_deleted=true pre_replay_resurrection=confirmed replay=not_yet_available restored_users=1 restored_devices=1 restored_recordings=1 object_size=%d sha256=%s restore_duration=%s total_duration=%s\\n",
+	fmt.Printf("backup/restore pre-replay fixture passed: commit=%s run=%s tombstone_events=%d source_deleted=true pre_replay_resurrection=confirmed replay=not_yet_available restored_users=1 restored_devices=1 restored_recordings=1 object_size=%d sha256=%s restore_duration=%s total_duration=%s\n",
 		commit, runID, len(events), len(restoredBytes), expectedHash, restoreDuration, time.Since(started).Round(time.Millisecond))
 	return nil
 }
