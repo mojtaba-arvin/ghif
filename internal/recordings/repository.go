@@ -615,7 +615,7 @@ type queryRower interface {
 
 func getRecordingTx(ctx context.Context, tx queryRower, id, userID, deviceID string) (Recording, error) {
 	var recording Recording
-	err := tx.QueryRow(ctx, `SELECT id,status,content_type,COALESCE(actual_size,expected_size),COALESCE(sha256_hex,''),
+	err := tx.QueryRow(ctx, `SELECT id,status,COALESCE(content_type,''),COALESCE(actual_size,expected_size,0),COALESCE(sha256_hex,''),
 		COALESCE(duration_ms,0),created_at,uploaded_at,deleted_at FROM recordings
 		WHERE id=$1 AND user_id=$2 AND device_id=$3`, id, userID, deviceID).
 		Scan(&recording.ID, &recording.Status, &recording.ContentType, &recording.Size, &recording.SHA256,
@@ -634,7 +634,7 @@ func (s *Service) GetRecording(ctx context.Context, id, userID, deviceID string)
 }
 
 func (s *Service) ListRecordings(ctx context.Context, userID, deviceID string) ([]Recording, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id,status,content_type,COALESCE(actual_size,expected_size),COALESCE(sha256_hex,''),
+	rows, err := s.pool.Query(ctx, `SELECT id,status,COALESCE(content_type,''),COALESCE(actual_size,expected_size,0),COALESCE(sha256_hex,''),
 		COALESCE(duration_ms,0),created_at,uploaded_at,deleted_at FROM recordings
 		WHERE user_id=$1 AND device_id=$2 ORDER BY created_at DESC LIMIT 100`, userID, deviceID)
 	if err != nil {

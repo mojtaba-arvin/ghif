@@ -115,6 +115,14 @@ func main() {
 		if cfg.RemoteVaultAPIEnabled {
 			sessionProjection := identity.NewRemoteVaultProjectionHandler(identityService)
 			v1Routes.Handle("/remote-vault/", http.StripPrefix("/remote-vault", sessionProjection))
+			metadataService, metadataErr := recordings.NewMetadataService(dbPool, cfg.RecordingMaxDuration)
+			if metadataErr != nil {
+				logger.Error("recording metadata service initialization failed", "error", metadataErr)
+				os.Exit(2)
+			}
+			metadataProjection := recordings.NewRemoteVaultRecordingHandler(metadataService, identityService)
+			v1Routes.Handle("/remote-vault/v1/recordings", http.StripPrefix("/remote-vault", metadataProjection))
+			v1Routes.Handle("/remote-vault/v1/recordings/", http.StripPrefix("/remote-vault", metadataProjection))
 			logger.Info("Remote Vault draft projections enabled", "base_path", "/remote-vault")
 		}
 

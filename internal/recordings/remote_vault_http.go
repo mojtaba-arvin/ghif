@@ -1,0 +1,186 @@
+package recordings
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/mojtaba-arvin/ghif/internal/identity"
+)
+
+type remoteVaultRecordingResponse struct {
+	RecordingID       string     "json:\"recording_id\""
+	State             string     "json:\"state\""
+	CreatedAt         time.Time  "json:\"created_at\""
+	RecordedAt        *time.Time "json:\"recorded_at,omitempty\""
+	ExpectedSizeBytes *int64     "json:\"expected_size_bytes\""
+	SizeBytes         *int64     "json:\"size_bytes\""
+	SHA256            *string    "json:\"sha256\""
+	ContentType       *string    "json:\"content_type\""
+	DurationMS        *int64     "json:\"duration_ms,omitempty\""
+	ErrorCode         *string    "json:\"error_code,omitempty\""
+}
+
+type remoteVaultRecordingPageResponse struct {
+	Items      []remoteVaultRecordingResponse "json:\"items\""
+	NextCursor *string                        "json:\"next_cursor\""
+	Limit      int                            "json:\"limit\""
+}
+
+// NewRemoteVaultRecordingHandler exposes the opt-in Remote Vault recording projection.
+func NewRemoteVaultRecordingHandler(service *MetadataService, authentication *identity.Service) http.Handler {
+	mux := http.NewServeMux()
+	authenticated := func(handler http.Handler) http.Handler {
+		return authentication.RequireRemoteVaultAuth(handler)
+	}
+	mux.Handle("POST /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultCreate)))
+	mux.Handle("GET /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultList)))
+	mux.Handle("GET /v1/recordings/{recordingID}", authenticated(http.HandlerFunc(service.handleRemoteVaultGet)))
+	return mux
+}
+
+func (s *MetadataService) handleRemoteVaultCreate(w http.ResponseWriter, r *http.Request) {
+	principal, ok := identity.PrincipalFromContext(r.Context())
+	if !ok {
+		identity.WriteRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+		return
+	}
+	if principal.DeviceID == "" {
+		identity.WriteRemoteVaultError(w, http.StatusForbidden, "FORBIDDEN", false)
+		return
+	}
+
+	var request MetadataCreateRequest
+	if err := decodeRecordingJSON(w, r, &request); err != nil {
+		identity.WriteRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
+		return
+	}
+	recording, replayed, err := s.Create(
+		r.Context(),
+		principal.UserID,
+		principal.DeviceID,
+		r.Header.Get("Idempotency-Key"),
+		request,
+	)
+	if err != nil {
+		writeRemoteVaultRecordingError(w, err)
+		return
+	}
+	response, err := projectRemoteVaultRecording(recording)
+	if err != nil {
+		writeRemoteVaultRecordingError(w, err)
+		return
+	}
+	status := http.StatusCreated
+	if replayed {
+		status = http.StatusOK
+	}
+	writeRemoteVaultRecordingJSON(w, status, response)
+}
+
+func (s *MetadataService) handleRemoteVaultList(w http.ResponseWriter, r *http.Request) {
+	principal, ok := identity.PrincipalFromContext(r.Context())
+	if !ok {
+		identity.WriteRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+		return
+	}
+	limit := 0
+	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
+		parsedLimit, err := strconv.Atoi(rawLimit)
+		if err != nil {
+			identity.WriteRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
+			return
+		}
+		limit = parsedLimit
+	}
+	page, err := s.List(r.Context(), principal.UserID, r.URL.Query().Get("cursor"), limit)
+	if err != nil {
+		writeRemoteVaultRecordingError(w, err)
+		return
+	}
+	items := make([]remoteVaultRecordingResponse, 0, len(page.Items))
+	for _, recording := range page.Items {
+		response, projectErr := projectRemoteVaultRecording(recording)
+		if projectErr != nil {
+			writeRemoteVaultRecordingError(w, projectErr)
+			return
+		}
+		items = append(items, response)
+	}
+	writeRemoteVaultRecordingJSON(w, http.StatusOK, remoteVaultRecordingPageResponse{
+		Items:      items,
+		NextCursor: page.NextCursor,
+		Limit:      page.Limit,
+	})
+}
+
+func (s *MetadataService) handleRemoteVaultGet(w http.ResponseWriter, r *http.Request) {
+	principal, ok := identity.PrincipalFromContext(r.Context())
+	if !ok {
+		identity.WriteRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+		return
+	}
+	recording, err := s.Get(r.Context(), principal.UserID, r.PathValue("recordingID"))
+	if err != nil {
+		writeRemoteVaultRecordingError(w, err)
+		return
+	}
+	response, err := projectRemoteVaultRecording(recording)
+	if err != nil {
+		writeRemoteVaultRecordingError(w, err)
+		return
+	}
+	writeRemoteVaultRecordingJSON(w, http.StatusOK, response)
+}
+
+func projectRemoteVaultRecording(recording MetadataRecording) (remoteVaultRecordingResponse, error) {
+	state := recording.Status
+	errorCode := recording.ErrorCode
+	switch recording.Status {
+	case "created", "uploading", "finalizing", "deletion_pending", "deleted", "failed", "expired":
+	case "uploaded":
+		state = "available"
+	case "cancelled":
+		state = "failed"
+		if errorCode == nil {
+			cancelledCode := "UPLOAD_CANCELLED"
+			errorCode = &cancelledCode
+		}
+	default:
+		return remoteVaultRecordingResponse{}, ErrInvalidInput
+	}
+	return remoteVaultRecordingResponse{
+		RecordingID:       recording.ID,
+		State:             state,
+		CreatedAt:         recording.CreatedAt,
+		RecordedAt:        recording.RecordedAt,
+		ExpectedSizeBytes: recording.ExpectedSizeBytes,
+		SizeBytes:         recording.SizeBytes,
+		SHA256:            recording.SHA256,
+		ContentType:       recording.VerifiedContentType,
+		DurationMS:        recording.DurationMS,
+		ErrorCode:         errorCode,
+	}, nil
+}
+
+func writeRemoteVaultRecordingError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrInvalidInput):
+		identity.WriteRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
+	case errors.Is(err, ErrNotFound):
+		identity.WriteRemoteVaultError(w, http.StatusNotFound, "NOT_FOUND", false)
+	case errors.Is(err, ErrConflict):
+		identity.WriteRemoteVaultError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", false)
+	default:
+		identity.WriteRemoteVaultError(w, http.StatusInternalServerError, "INTERNAL_ERROR", true)
+	}
+}
+
+func writeRemoteVaultRecordingJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
