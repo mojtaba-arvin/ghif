@@ -219,7 +219,7 @@ func TestVerifySupportsLegacyV1AndCurrentV2HoldEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	holdRef, err := OpaqueRef(identifierKey, "hold", "recording-legacy\\x00hold-legacy")
+	holdRef, err := OpaqueRef(identifierKey, "hold", "recording-legacy\x00hold-legacy")
 	if err != nil {
 		t.Fatal(err)
 	}
