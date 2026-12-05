@@ -104,7 +104,8 @@ func (w *Writer) RetentionHoldRef(recordingID, holdID string) (string, error) {
 // AppendRetentionHoldCreated records a content-free, independently verifiable
 // hold event before the corresponding database transaction commits.
 func (w *Writer) AppendRetentionHoldCreated(userID, recordingID, holdID, reasonCode, referenceHash, actorRole string, expiresAt *time.Time) error {
-	if w == nil || userID == "" || recordingID == "" || holdID == "" ||
+	if w == nil || w.path == "" || userID == "" || recordingID == "" || holdID == "" ||
+		len(w.privateKey) != ed25519.PrivateKeySize || len(w.identifierKey) < 32 ||
 		(reasonCode != "legal_hold" && reasonCode != "regulatory_retention" && reasonCode != "investigation") ||
 		!validReferenceHash(referenceHash) || !validActorRole(actorRole) {
 		return ErrInvalidWriter
@@ -121,7 +122,7 @@ func (w *Writer) AppendRetentionHoldCreated(userID, recordingID, holdID, reasonC
 	if err != nil {
 		return err
 	}
-	eventID, err := OpaqueRef(w.identifierKey, "event:retention_hold_created", holdID)
+	eventID, err := OpaqueRef(w.identifierKey, "event:retention_hold_created", holdRef)
 	if err != nil {
 		return err
 	}
@@ -130,14 +131,34 @@ func (w *Writer) AppendRetentionHoldCreated(userID, recordingID, holdID, reasonC
 		value := expiresAt.UTC()
 		expiry = &value
 	}
-	_, err = Append(w.path, Event{
-		EventID: eventID, EventType: "retention_hold_created",
+	candidate := Event{
+		SchemaVersion: SchemaVersion, EventID: eventID, EventType: "retention_hold_created",
 		AccountRef: accountRef, RecordingRef: recordingRef, HoldRef: holdRef,
 		ReasonCode: reasonCode, ExpiresAt: expiry, ReferenceHash: referenceHash, ActorRole: actorRole,
-	}, w.privateKey)
+	}
+	if _, statErr := os.Stat(w.path); statErr == nil {
+		publicKey, ok := w.privateKey.Public().(ed25519.PublicKey)
+		if !ok {
+			return ErrInvalidWriter
+		}
+		existingEvents, verifyErr := Verify(w.path, publicKey)
+		if verifyErr != nil {
+			return verifyErr
+		}
+		for _, existing := range existingEvents {
+			if existing.EventType == "retention_hold_created" && existing.HoldRef == holdRef {
+				if sameIntent(existing, candidate) {
+					return nil
+				}
+				return ErrConflict
+			}
+		}
+	} else if !os.IsNotExist(statErr) {
+		return statErr
+	}
+	_, err = Append(w.path, candidate, w.privateKey)
 	return err
 }
-
 // AppendRetentionHoldReleased appends a separate release event; the original
 // hold event remains immutable in the signed register.
 func (w *Writer) AppendRetentionHoldReleased(userID, recordingID, holdID, releaseReasonCode, actorRole string) error {
