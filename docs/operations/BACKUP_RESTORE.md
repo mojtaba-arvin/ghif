@@ -114,6 +114,8 @@ The preserve flag is required: Ghif verifies the stored SHA-256 user metadata on
 
 ## Privacy reconciliation after restore
 
+For the current fail-closed operator sequence and implementation status, see [RESTORE_RECONCILIATION.md](RESTORE_RECONCILIATION.md).
+
 A paired backup is a point-in-time snapshot, not a deletion-propagation mechanism. If an account or recording was deleted after the backup timestamp, restoring that older database/object-store pair can resurrect its identity metadata, audio and transcript result. The current restore drill does not have an independent, external deletion-tombstone replay service.
 
 Until that capability exists:
@@ -123,7 +125,7 @@ Until that capability exists:
 - Keep processing disabled and ingress closed until reconciliation is complete. If the operator cannot establish the post-backup deletion set, do not expose the restored instance as privacy-safe.
 - Provider erasure and retention exceptions must be reconciled separately; a local restore or cleanup receipt is not evidence of provider-side erasure.
 
-When the runtime tombstone writer is configured, account deletion, direct recording deletion and scheduled retention append signed, HMAC-pseudonymized events to `GHIF_TOMBSTONE_REGISTER_PATH` before their database mutations. The register and its signing/HMAC keys must be stored outside the paired database/object-store backup failure domain. Configure `GHIF_TOMBSTONE_REGISTER_PATH`, `GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY` and `GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY` together; a missing or unsynced register causes the destructive database transaction to fail closed. Verify the register with `GHIF_TOMBSTONE_REGISTER_PATH=/secure/recovery/tombstones.jsonl GHIF_TOMBSTONE_PUBLIC_KEY="$TOMBSTONE_PUBLIC_KEY" go run ./cmd/ghif-tombstones verify` and the operator-held Ed25519 public key before recovery. This is only the write-before-delete half of #88: automatic plan/apply replay, hold-event integration and signed reconciliation receipts are not yet implemented. Do not expose the restored instance based on register verification alone.
+When the runtime tombstone writer is configured, account deletion, direct recording deletion and scheduled retention append signed, HMAC-pseudonymized events to `GHIF_TOMBSTONE_REGISTER_PATH` before their database mutations. The register and its signing/HMAC keys must be stored outside the paired database/object-store backup failure domain. Configure `GHIF_TOMBSTONE_REGISTER_PATH`, `GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY` and `GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY` together; a missing or unsynced register causes the destructive database transaction to fail closed. Verify the register with `GHIF_TOMBSTONE_REGISTER_PATH=/secure/recovery/tombstones.jsonl GHIF_TOMBSTONE_PUBLIC_KEY="$TOMBSTONE_PUBLIC_KEY" go run ./cmd/ghif-tombstones verify` and the operator-held Ed25519 public key before recovery. This is only the write-before-delete half of #88. The signed hold event format exists; operator hold create/release integration is tracked by #111, and automatic read-only plan (#115), explicit apply/replay and signed reconciliation receipt (#116), and the before-deletion restore harness (#117) are still outstanding. Do not expose the restored instance based on register verification alone.
 
 This is a documented operational limitation tracked by Ghif #88. The paired restore drill in #49 proves database/object-store consistency for its fixture; it does not prove deletion tombstone replay, backup cryptographic erasure, or production RPO/RTO.
 
