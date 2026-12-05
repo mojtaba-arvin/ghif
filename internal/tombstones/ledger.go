@@ -105,7 +105,6 @@ func Append(path string, event Event, privateKey ed25519.PrivateKey) (Event, err
 	if err = applyHoldLifecycle(holdState, event); err != nil {
 		return Event{}, err
 	}
-	event.SchemaVersion = SchemaVersion
 	event.Sequence = uint64(len(events) + 1)
 	event.PreviousHash = ""
 	if len(events) > 0 {
