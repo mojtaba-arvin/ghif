@@ -91,6 +91,16 @@ func (w *Writer) AppendRecordingDeleted(userID, recordingID, reasonCode string) 
 	return err
 }
 
+// RetentionHoldRef returns the stable opaque register identity for a hold.
+// It is persisted with the database row so a restore can regenerate a local
+// row UUID without changing the external event-stream identity.
+func (w *Writer) RetentionHoldRef(recordingID, holdID string) (string, error) {
+	if w == nil || recordingID == "" || holdID == "" || len(w.identifierKey) < 32 {
+		return "", ErrInvalidWriter
+	}
+	return OpaqueRef(w.identifierKey, "hold", recordingID+"\\x00"+holdID)
+}
+
 // AppendRetentionHoldCreated records a content-free, independently verifiable
 // hold event before the corresponding database transaction commits.
 func (w *Writer) AppendRetentionHoldCreated(userID, recordingID, holdID, reasonCode, referenceHash, actorRole string, expiresAt *time.Time) error {
@@ -131,7 +141,18 @@ func (w *Writer) AppendRetentionHoldCreated(userID, recordingID, holdID, reasonC
 // AppendRetentionHoldReleased appends a separate release event; the original
 // hold event remains immutable in the signed register.
 func (w *Writer) AppendRetentionHoldReleased(userID, recordingID, holdID, releaseReasonCode, actorRole string) error {
-	if w == nil || userID == "" || recordingID == "" || holdID == "" ||
+	holdRef, err := w.RetentionHoldRef(recordingID, holdID)
+	if err != nil {
+		return err
+	}
+	return w.AppendRetentionHoldReleasedWithRef(userID, recordingID, holdRef, releaseReasonCode, actorRole)
+}
+
+// AppendRetentionHoldReleasedWithRef releases a hold using its persisted
+// opaque register identity. This remains stable if a restore regenerates the
+// local database row UUID.
+func (w *Writer) AppendRetentionHoldReleasedWithRef(userID, recordingID, holdRef, releaseReasonCode, actorRole string) error {
+	if w == nil || userID == "" || recordingID == "" || !validReferenceHash(holdRef) ||
 		(releaseReasonCode != "hold_lifted" && releaseReasonCode != "expiry_confirmed" &&
 			releaseReasonCode != "superseded" && releaseReasonCode != "other") || !validActorRole(actorRole) {
 		return ErrInvalidWriter
@@ -144,18 +165,31 @@ func (w *Writer) AppendRetentionHoldReleased(userID, recordingID, holdID, releas
 	if err != nil {
 		return err
 	}
-	holdRef, err := OpaqueRef(w.identifierKey, "hold", recordingID+"\x00"+holdID)
+	eventID, err := OpaqueRef(w.identifierKey, "event:retention_hold_released", holdRef)
 	if err != nil {
 		return err
 	}
-	eventID, err := OpaqueRef(w.identifierKey, "event:retention_hold_released", holdID)
-	if err != nil {
-		return err
-	}
-	_, err = Append(w.path, Event{
-		EventID: eventID, EventType: "retention_hold_released",
+	candidate := Event{
+		SchemaVersion: SchemaVersion, EventID: eventID, EventType: "retention_hold_released",
 		AccountRef: accountRef, RecordingRef: recordingRef, HoldRef: holdRef,
 		ReasonCode: releaseReasonCode, ActorRole: actorRole,
-	}, w.privateKey)
+	}
+	publicKey, ok := w.privateKey.Public().(ed25519.PublicKey)
+	if !ok {
+		return ErrInvalidWriter
+	}
+	existingEvents, err := Verify(w.path, publicKey)
+	if err != nil {
+		return err
+	}
+	for _, existing := range existingEvents {
+		if existing.EventType == "retention_hold_released" && existing.HoldRef == holdRef {
+			if sameIntent(existing, candidate) {
+				return nil
+			}
+			return ErrConflict
+		}
+	}
+	_, err = Append(w.path, candidate, w.privateKey)
 	return err
 }
