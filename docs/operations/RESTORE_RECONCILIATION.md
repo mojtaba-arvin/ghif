@@ -1,0 +1,95 @@
+# Restore reconciliation operator runbook
+
+Status: **draft / fail-closed**. This document describes the safe operator sequence while automatic tombstone plan/apply replay is still under implementation. It is not permission to expose a restored instance.
+
+Parent: Ghif #88. Delivery is split across #111 (signed hold lifecycle), #115 (read-only plan), #116 (explicit apply and signed receipt), #117 (disposable restore harness) and this runbook (#118).
+
+## Non-negotiable recovery boundary
+
+A PostgreSQL dump and MinIO bucket mirror are one paired point-in-time backup. The independent deletion register and its signing/HMAC keys are a separate recovery source. Restoring an older pair without replay can resurrect an account, recording, transcript/result or processing reference deleted after the backup checkpoint.
+
+**Until #115 and #116 are merged and the #117 restore-from-before-deletion drill passes, keep the restored API, ingress and all workers stopped.** Verifying the register signature alone is not reconciliation.
+
+## Before restore
+
+1. Select one verified backup ID. Confirm the PostgreSQL dump and object-store mirror were captured from the same quiesced window.
+2. Obtain the independent register, Ed25519 verification key, HMAC key and key IDs from the operator-controlled secret/recovery system. Do not recover the register from the same database/object-store backup being restored.
+3. Verify the register file and key provenance before copying them into the isolated restore environment. Preserve the original source read-only.
+4. Provision a separate restore project, PostgreSQL database and MinIO bucket. Never use production endpoints or buckets for the drill.
+5. Keep ingress, API and worker processing disabled. The processing Compose profile must remain opt-in.
+
+## Restore the paired backup
+
+Follow [BACKUP_RESTORE.md](BACKUP_RESTORE.md) for the exact database/object-store restore steps and checksum verification. Preserve object metadata required by Ghif's SHA-256 verification. Record the backup ID, database snapshot timestamp, object-store checkpoint, application commit and schema migration version in the operator's recovery record.
+
+Do not expose a partially restored database or bucket. Missing objects, hash mismatches, unsupported migrations or ambiguous snapshot pairing are hard stops.
+
+## Verify the independent register
+
+The current register verifier checks signature, hash-chain integrity, schema and sequence continuity. It does **not** apply deletion events to a restored target.
+
+For a source checkout, the current verifier is:
+
+```sh
+GHIF_TOMBSTONE_REGISTER_PATH=/secure/recovery/tombstones.jsonl \
+GHIF_TOMBSTONE_PUBLIC_KEY="$TOMBSTONE_PUBLIC_KEY" \
+go run ./cmd/ghif-tombstones verify
+```
+
+The operator CLI is being added to the API image in #111 / PR #114. After that merge, use the shipped image command rather than installing Go or packages on the operator workstation:
+
+```sh
+docker compose exec -T api /ghif-tombstones verify
+```
+
+The verifier reports aggregate event counts and sequence only. It must not print canonical account, recording or hold IDs, media, transcripts or credentials.
+
+## Hold lifecycle
+
+The signed event format supports hold-created and hold-released events. The operator create/release service and shipped command are being delivered in #111. Do not use manual SQL to create or release a hold. Once #111 is merged, use the commands in [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md).
+
+A hold created after the backup must be reconstructed before any deletion replay. A currently active hold blocks destructive replay. A release event is appended to the same independent register; it does not erase the earlier hold event.
+
+## Plan, review, apply and receipt — not yet available
+
+The following operations are deliberately **not available yet**. Do not invent a command, mark a database row completed manually, or start the restored service in their absence.
+
+1. **Plan (#115):** verify the signed event stream and exact backup checkpoint; produce a deterministic content-free plan and sanitized conflict list. It must be read-only.
+2. **Operator review:** confirm the exact plan hash, event sequence range, aggregate counts and hold exceptions. Approval must bind to that plan hash.
+3. **Apply (#116):** replay the exact approved plan idempotently through existing cleanup/retention services. Preserve active holds and fail closed on missing/corrupt source, gaps, unknown event types, tenant mismatch or unverified object absence.
+4. **Receipt:** append and verify a signed reconciliation receipt containing the backup ID, applied-through sequence, resulting chain hash and aggregate outcomes. It must contain no canonical identifiers or content.
+5. **Restore drill (#117):** restore a backup taken before deletion, replay the later tombstones, repeat the replay, inject partial failure and prove that deleted content cannot reappear while held content remains protected.
+
+Only after all five steps pass may the operator proceed to readiness checks and controlled ingress restoration. Enable processing workers last, after provider credentials and tenant mapping are separately validated.
+
+## Failure handling
+
+- Missing or invalid register/key: stop; do not expose the restore.
+- Sequence gap, unknown schema/event, invalid signature or backup checkpoint mismatch: stop; do not skip events.
+- Active legal hold: preserve the held data and report a retention exception.
+- Partial object deletion or database failure: keep the instance fenced and resume only from the same verified plan.
+- Provider erasure pending: preserve the truthful pending/exception state. Local replay is not a provider erasure receipt (#68).
+- Missing evidence or unmeasured recovery duration: do not claim RPO/RTO or cryptographic erasure.
+
+## Key custody and backup separation
+
+- Keep the signing private key and HMAC key in the deployment secret manager; never put them in Git, the backup archive, the object bucket, issue comments or CI artifacts.
+- Keep the verification public key and key IDs in a separate recovery location. Retain the ability to verify every event still in the register across key rotation.
+- Store the register outside the PostgreSQL and MinIO backup failure domain. For a production deployment, use a separately backed-up durable disk or object-lock-capable external store only after the operator has selected and tested it; no paid vendor is assumed.
+- Restrict read/append/export access to privacy and backup operators. Record operator actions without logging event payloads or opaque identifiers.
+- Keep the register append-only. Never truncate it, rewrite an earlier event or move an immutable tag/receipt to hide a failure.
+
+## Evidence record
+
+For each drill, record only:
+- exact Ghif commit and workflow run;
+- backup ID and source checkpoint;
+- verified register sequence range and chain hash;
+- plan hash and operator approval reference;
+- aggregate applied/already-applied/blocked counts;
+- restore and replay durations measured by the drill;
+- signed receipt verification result.
+
+Do not upload production backups, secrets, audio, transcript content or canonical identifiers as CI artifacts.
+
+Related: #88, #111, #115, #116, #117, #118, #68, [backup/restore runbook](BACKUP_RESTORE.md), [account-deletion runbook](ACCOUNT_DELETION.md), [tombstone register](TOMBSTONE_REGISTER.md).
