@@ -54,8 +54,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) error {
 		request.HoldID == "" || request.RecordingID == "" ||
 		!validReasonCode(request.ReasonCode) ||
 		!referenceHashPattern.MatchString(request.ReferenceHash) ||
-		!validOperatorRole(request.CreatedBy) ||
-		(request.ExpiresAt != nil && !request.ExpiresAt.After(time.Now().UTC())) {
+		!validOperatorRole(request.CreatedBy) {
 		return ErrInvalidRequest
 	}
 
@@ -108,6 +107,9 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) error {
 
 	if status != "uploaded" || objectKey == "" {
 		return ErrConflict
+	}
+	if request.ExpiresAt != nil && !request.ExpiresAt.After(time.Now().UTC()) {
+		return ErrInvalidRequest
 	}
 	var accountDeletionExists, cleanupStarted bool
 	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM account_deletion_requests WHERE user_id=$1)", userID).
@@ -175,14 +177,17 @@ func (s *Service) Release(ctx context.Context, request ReleaseRequest) error {
 		return ErrNotFound
 	}
 
-	var releasedAt *time.Time
+	var releasedAt, expiresAt *time.Time
 	var releasedBy, releaseReason string
-	if err = tx.QueryRow(ctx, "SELECT released_at,released_by,release_reason_code FROM recording_retention_exceptions WHERE id=$1 AND recording_id=$2 FOR UPDATE",
-		request.HoldID, recordingID).Scan(&releasedAt, &releasedBy, &releaseReason); err != nil {
+	if err = tx.QueryRow(ctx, "SELECT released_at,released_by,release_reason_code,expires_at FROM recording_retention_exceptions WHERE id=$1 AND recording_id=$2 FOR UPDATE",
+		request.HoldID, recordingID).Scan(&releasedAt, &releasedBy, &releaseReason, &expiresAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		return errors.New("retention hold state could not be loaded")
+	}
+	if request.ReleaseReasonCode == "expiry_confirmed" && (expiresAt == nil || expiresAt.After(time.Now().UTC())) {
+		return ErrConflict
 	}
 	if releasedAt != nil {
 		if releasedBy != request.ReleasedBy || releaseReason != request.ReleaseReasonCode {
