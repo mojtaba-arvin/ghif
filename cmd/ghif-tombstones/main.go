@@ -112,7 +112,9 @@ func runHoldCreate(args []string, getenv environment, output io.Writer) error {
 		return err
 	}
 	defer cleanup()
-	if err = service.Create(context.Background(), retentionholds.CreateRequest{
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err = service.Create(ctx, retentionholds.CreateRequest{
 		HoldID: *holdID, RecordingID: *recordingID, ReasonCode: *reasonCode,
 		ReferenceHash: *referenceHash, CreatedBy: *createdBy, ExpiresAt: expiry,
 	}); err != nil {
@@ -135,7 +137,9 @@ func runHoldRelease(args []string, getenv environment, output io.Writer) error {
 		return err
 	}
 	defer cleanup()
-	if err = service.Release(context.Background(), retentionholds.ReleaseRequest{
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err = service.Release(ctx, retentionholds.ReleaseRequest{
 		HoldID: *holdID, ReleasedBy: *releasedBy, ReleaseReasonCode: *reasonCode,
 	}); err != nil {
 		return err
