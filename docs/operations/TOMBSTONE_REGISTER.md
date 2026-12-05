@@ -12,7 +12,7 @@ The application can append account-deletion, direct-recording-deletion and sched
 
 All three variables are required together. If append, chain verification, file locking or `fsync` fails, the database transaction is rolled back and the destructive operation fails closed. Repeating the same intent is idempotent. The register contains only signed events and HMAC-derived opaque identifiers; it never stores canonical account/recording IDs or content.
 
-This write hook is not a restore apply engine. Operator hold create/release is integrated through #111 and appends the signed event before the database transaction. Isolated plan/apply replay, target backup checkpoint validation and signed reconciliation receipts remain outstanding under #88. Do not treat a successful append or verify as proof that an older restore has been reconciled.
+This write hook is not a restore apply engine. Operator hold create/release is integrated through #111 and appends the signed event before the database transaction. New register events use schema v2: hold creation includes the validated SHA-256 external-reference hash and creator role; hold release includes the releasing operator role. Raw case references and person identities are never stored. The verifier accepts existing v1 and new v2 events without rewriting history. A v1 active hold without the new evidence metadata is verifiable but requires manual recovery and blocks destructive replay. Isolated plan/apply replay, target backup checkpoint validation and signed reconciliation receipts remain outstanding under #88. Do not treat a successful append or verify as proof that an older restore has been reconciled.
 
 ## Verify before restore
 
