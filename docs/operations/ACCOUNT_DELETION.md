@@ -74,7 +74,7 @@ GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY=<base64 secret with at least 32 random bytes>
 GHIF_TOMBSTONE_PUBLIC_KEY=<base64 Ed25519 public key>
 ```
 
-Set `GHIF_TOMBSTONE_REGISTER_DIR` to a durable filesystem outside the PostgreSQL and MinIO backup failure domain. The Compose API service mounts this directory at `/var/lib/ghif-independent`; the container runs as UID/GID 65532, so the mounted directory must be writable by that identity. Keep the private signing and HMAC keys in the deployment secret manager (or a mode-0600 local environment file), never in the register directory or source control. The public key is safe to retain separately for verification.
+The default Compose file stores the register in a dedicated named volume, separate from PostgreSQL and MinIO data volumes; this is suitable for local development but shares the host failure domain. For production, set `GHIF_TOMBSTONE_REGISTER_DIR` to an absolute path on a separate durable disk and use `compose.tombstone-volume.yaml` to mount it at `/var/lib/ghif-independent`. The container runs as UID/GID 65532, so a bind-mounted directory must be writable by that identity. Keep the private signing and HMAC keys in the deployment secret manager (or a mode-0600 local environment file), never in the register directory or source control. The public key is safe to retain separately for verification.
 
 For a dedicated production register disk, create and permission the directory before starting Compose, then use the optional volume override. The default named volume remains suitable for local development.
 
