@@ -93,7 +93,7 @@ type ReadOnlyPlan struct {
 	EventFrom            uint64         `json:"event_from_sequence"`
 	EventThrough         uint64         `json:"event_through_sequence"`
 	RegisterHeadHash     string         `json:"register_head_hash"`
-	SourceKeyFingerprint string        `json:"source_key_fingerprint"`
+	SourceKeyFingerprint string         `json:"source_key_fingerprint"`
 	EvaluatedAt          time.Time      `json:"evaluated_at"`
 	Summary              PlanSummary    `json:"summary"`
 	Actions              []PlanAction   `json:"actions"`
@@ -250,16 +250,16 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 	}
 
 	plan := ReadOnlyPlan{
-		Version:            1,
-		BackupID:           checkpoint.BackupID,
-		CheckpointSequence: checkpoint.Sequence,
-		EventFrom:          checkpoint.Sequence + 1,
-		EventThrough:       uint64(len(events)),
-		RegisterHeadHash:    checkpoint.EventHash,
+		Version:              1,
+		BackupID:             checkpoint.BackupID,
+		CheckpointSequence:   checkpoint.Sequence,
+		EventFrom:            checkpoint.Sequence + 1,
+		EventThrough:         uint64(len(events)),
+		RegisterHeadHash:     checkpoint.EventHash,
 		SourceKeyFingerprint: checkpoint.SourceKeyFingerprint,
-		EvaluatedAt:         evaluatedAt.UTC(),
-		Actions:            make([]PlanAction, 0),
-		Conflicts:          conflicts,
+		EvaluatedAt:          evaluatedAt.UTC(),
+		Actions:              make([]PlanAction, 0),
+		Conflicts:            conflicts,
 	}
 	if len(events) > 0 {
 		plan.RegisterHeadHash = events[len(events)-1].EventHash
@@ -382,9 +382,9 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 
 	payload, err := json.Marshal(planDigest{
 		Version: plan.Version, BackupID: plan.BackupID, CheckpointSequence: plan.CheckpointSequence,
-		EventFrom: plan.EventFrom, EventThrough: plan.EventThrough, RegisterHeadHash:    plan.RegisterHeadHash,
+		EventFrom: plan.EventFrom, EventThrough: plan.EventThrough, RegisterHeadHash: plan.RegisterHeadHash,
 		SourceKeyFingerprint: plan.SourceKeyFingerprint,
-		EvaluatedAt:         plan.EvaluatedAt, Summary: plan.Summary, Actions: plan.Actions, Conflicts: plan.Conflicts,
+		EvaluatedAt:          plan.EvaluatedAt, Summary: plan.Summary, Actions: plan.Actions, Conflicts: plan.Conflicts,
 	})
 	if err != nil {
 		return ReadOnlyPlan{}, fmt.Errorf("%w: encode plan", ErrInvalidRestorePlan)

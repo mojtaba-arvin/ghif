@@ -216,13 +216,13 @@ func TestBuildReadOnlyPlanRejectsSnapshotHoldOnWrongRecording(t *testing.T) {
 	})
 	snapshot := baseSnapshot(1, events[0].EventHash)
 	snapshot.Recordings = append(snapshot.Recordings, SnapshotRecording{
-		Ref:                strings.Repeat("e", 64),
-		AccountRef:         strings.Repeat("a", 64),
+		Ref:        strings.Repeat("e", 64),
+		AccountRef: strings.Repeat("a", 64),
 		Holds: []SnapshotHold{{
-			Ref:               strings.Repeat("c", 64),
-			ReasonCode:        "legal_hold",
-			ReferenceHash:     strings.Repeat("d", 64),
-			ActorRole:         "privacy-operator",
+			Ref:           strings.Repeat("c", 64),
+			ReasonCode:    "legal_hold",
+			ReferenceHash: strings.Repeat("d", 64),
+			ActorRole:     "privacy-operator",
 		}},
 	})
 	plan, err := BuildReadOnlyPlan(events, publicKey,
@@ -245,9 +245,9 @@ func TestBuildReadOnlyPlanRejectsSnapshotHoldOnWrongRecording(t *testing.T) {
 func TestBuildReadOnlyPlanDeduplicatesAccountAndRecordingDeletion(t *testing.T) {
 	publicKey, events := signedPlanEvents(t,
 		Event{
-			EventID:     strings.Repeat("1", 64),
-			EventType:   "account_deleted",
-			AccountRef:  strings.Repeat("a", 64),
+			EventID:    strings.Repeat("1", 64),
+			EventType:  "account_deleted",
+			AccountRef: strings.Repeat("a", 64),
 		},
 		Event{
 			EventID:      strings.Repeat("2", 64),
@@ -272,15 +272,15 @@ func TestBuildReadOnlyPlanDeduplicatesAccountAndRecordingDeletion(t *testing.T) 
 func TestBuildReadOnlyPlanSchedulesCleanupAfterHoldRelease(t *testing.T) {
 	publicKey, events := signedPlanEvents(t,
 		Event{
-			SchemaVersion:  SchemaVersion,
-			EventID:        strings.Repeat("3", 64),
-			EventType:      "retention_hold_created",
-			AccountRef:     strings.Repeat("a", 64),
-			RecordingRef:   strings.Repeat("b", 64),
-			HoldRef:        strings.Repeat("c", 64),
-			ReasonCode:     "legal_hold",
-			ReferenceHash:  strings.Repeat("d", 64),
-			ActorRole:      "privacy-operator",
+			SchemaVersion: SchemaVersion,
+			EventID:       strings.Repeat("3", 64),
+			EventType:     "retention_hold_created",
+			AccountRef:    strings.Repeat("a", 64),
+			RecordingRef:  strings.Repeat("b", 64),
+			HoldRef:       strings.Repeat("c", 64),
+			ReasonCode:    "legal_hold",
+			ReferenceHash: strings.Repeat("d", 64),
+			ActorRole:     "privacy-operator",
 		},
 		Event{
 			EventID:      strings.Repeat("4", 64),
