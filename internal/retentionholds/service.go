@@ -87,12 +87,12 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) error {
 		return errors.New("recording state could not be loaded")
 	}
 
-	var existingReason, existingHash, existingCreator string
+	var existingRecording, existingReason, existingHash, existingCreator string
 	var existingExpiry *time.Time
-	err = tx.QueryRow(ctx, "SELECT reason_code,reference_hash,created_by,expires_at FROM recording_retention_exceptions WHERE id=$1 FOR UPDATE",
-		request.HoldID).Scan(&existingReason, &existingHash, &existingCreator, &existingExpiry)
+	err = tx.QueryRow(ctx, "SELECT recording_id::text,reason_code,reference_hash,created_by,expires_at FROM recording_retention_exceptions WHERE id=$1 FOR UPDATE",
+		request.HoldID).Scan(&existingRecording, &existingReason, &existingHash, &existingCreator, &existingExpiry)
 	if err == nil {
-		if existingReason != request.ReasonCode || existingHash != request.ReferenceHash ||
+		if existingRecording != request.RecordingID || existingReason != request.ReasonCode || existingHash != request.ReferenceHash ||
 			existingCreator != request.CreatedBy || !sameExpiry(existingExpiry, request.ExpiresAt) {
 			return ErrConflict
 		}
