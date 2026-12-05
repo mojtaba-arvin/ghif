@@ -382,8 +382,9 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 
 	payload, err := json.Marshal(planDigest{
 		Version: plan.Version, BackupID: plan.BackupID, CheckpointSequence: plan.CheckpointSequence,
-		EventFrom: plan.EventFrom, EventThrough: plan.EventThrough, RegisterHeadHash: plan.RegisterHeadHash,
-		SourceKeyFingerprint: plan.SourceKeyFingerprint, EvaluatedAt: plan.EvaluatedAt, Summary: plan.Summary, Actions: plan.Actions, Conflicts: plan.Conflicts,
+		EventFrom: plan.EventFrom, EventThrough: plan.EventThrough, RegisterHeadHash:    plan.RegisterHeadHash,
+		SourceKeyFingerprint: plan.SourceKeyFingerprint,
+		EvaluatedAt:         plan.EvaluatedAt, Summary: plan.Summary, Actions: plan.Actions, Conflicts: plan.Conflicts,
 	})
 	if err != nil {
 		return ReadOnlyPlan{}, fmt.Errorf("%w: encode plan", ErrInvalidRestorePlan)
