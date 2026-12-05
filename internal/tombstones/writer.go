@@ -93,9 +93,10 @@ func (w *Writer) AppendRecordingDeleted(userID, recordingID, reasonCode string) 
 
 // AppendRetentionHoldCreated records a content-free, independently verifiable
 // hold event before the corresponding database transaction commits.
-func (w *Writer) AppendRetentionHoldCreated(userID, recordingID, holdID, reasonCode string, expiresAt *time.Time) error {
+func (w *Writer) AppendRetentionHoldCreated(userID, recordingID, holdID, reasonCode, referenceHash, actorRole string, expiresAt *time.Time) error {
 	if w == nil || userID == "" || recordingID == "" || holdID == "" ||
-		(reasonCode != "legal_hold" && reasonCode != "regulatory_retention" && reasonCode != "investigation") {
+		(reasonCode != "legal_hold" && reasonCode != "regulatory_retention" && reasonCode != "investigation") ||
+		!validReferenceHash(referenceHash) || !validActorRole(actorRole) {
 		return ErrInvalidWriter
 	}
 	accountRef, err := OpaqueRef(w.identifierKey, "account", userID)
@@ -122,17 +123,17 @@ func (w *Writer) AppendRetentionHoldCreated(userID, recordingID, holdID, reasonC
 	_, err = Append(w.path, Event{
 		EventID: eventID, EventType: "retention_hold_created",
 		AccountRef: accountRef, RecordingRef: recordingRef, HoldRef: holdRef,
-		ReasonCode: reasonCode, ExpiresAt: expiry,
+		ReasonCode: reasonCode, ExpiresAt: expiry, ReferenceHash: referenceHash, ActorRole: actorRole,
 	}, w.privateKey)
 	return err
 }
 
 // AppendRetentionHoldReleased appends a separate release event; the original
 // hold event remains immutable in the signed register.
-func (w *Writer) AppendRetentionHoldReleased(userID, recordingID, holdID, releaseReasonCode string) error {
+func (w *Writer) AppendRetentionHoldReleased(userID, recordingID, holdID, releaseReasonCode, actorRole string) error {
 	if w == nil || userID == "" || recordingID == "" || holdID == "" ||
 		(releaseReasonCode != "hold_lifted" && releaseReasonCode != "expiry_confirmed" &&
-			releaseReasonCode != "superseded" && releaseReasonCode != "other") {
+			releaseReasonCode != "superseded" && releaseReasonCode != "other") || !validActorRole(actorRole) {
 		return ErrInvalidWriter
 	}
 	accountRef, err := OpaqueRef(w.identifierKey, "account", userID)
@@ -154,7 +155,7 @@ func (w *Writer) AppendRetentionHoldReleased(userID, recordingID, holdID, releas
 	_, err = Append(w.path, Event{
 		EventID: eventID, EventType: "retention_hold_released",
 		AccountRef: accountRef, RecordingRef: recordingRef, HoldRef: holdRef,
-		ReasonCode: releaseReasonCode,
+		ReasonCode: releaseReasonCode, ActorRole: actorRole,
 	}, w.privateKey)
 	return err
 }
