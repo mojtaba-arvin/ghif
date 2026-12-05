@@ -165,7 +165,7 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 		recording.Holds = append([]SnapshotHold(nil), recording.Holds...)
 		sort.Slice(recording.Holds, func(i, j int) bool { return recording.Holds[i].Ref < recording.Holds[j].Ref })
 		for _, hold := range recording.Holds {
-			if !validReferenceHash(hold.Ref) || !validReasonCode(hold.ReasonCode) {
+			if !validReferenceHash(hold.Ref) || !validSnapshotHoldReason(hold.ReasonCode) {
 				return ReadOnlyPlan{}, ErrInvalidRestorePlan
 			}
 			if _, exists := snapshotHolds[hold.Ref]; exists {
@@ -479,4 +479,13 @@ func samePlanExpiry(a, b *time.Time) bool {
 		return a == nil && b == nil
 	}
 	return a.Equal(*b)
+}
+
+func validSnapshotHoldReason(value string) bool {
+	switch value {
+	case "legal_hold", "regulatory_retention", "investigation":
+		return true
+	default:
+		return false
+	}
 }
