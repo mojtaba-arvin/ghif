@@ -45,6 +45,8 @@ func run(args []string, getenv environment, output io.Writer) error {
 	switch args[0] {
 	case "verify":
 		return runVerify(args[1:], getenv, output)
+	case "public-key":
+		return runPublicKey(args[1:], getenv, output)
 	case "hold-create":
 		return runHoldCreate(args[1:], getenv, output)
 	case "hold-release":
@@ -52,6 +54,22 @@ func run(args []string, getenv environment, output io.Writer) error {
 	default:
 		return errors.New("usage: ghif-tombstones verify | hold-create | hold-release")
 	}
+}
+
+func runPublicKey(args []string, getenv environment, output io.Writer) error {
+	if len(args) != 0 {
+		return errors.New("usage: ghif-tombstones public-key")
+	}
+	privateBytes, err := base64.StdEncoding.DecodeString(getenv("GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY"))
+	if err != nil || (len(privateBytes) != ed25519.SeedSize && len(privateBytes) != ed25519.PrivateKeySize) {
+		return errors.New("GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY must be a base64 Ed25519 seed or private key")
+	}
+	privateKey := ed25519.NewKeyFromSeed(privateBytes[:ed25519.SeedSize])
+	if len(privateBytes) == ed25519.PrivateKeySize && !ed25519.PrivateKey(privateBytes).Equal(privateKey) {
+		return errors.New("GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY is inconsistent")
+	}
+	_, err = fmt.Fprintln(output, base64.StdEncoding.EncodeToString(privateKey.Public().(ed25519.PublicKey)))
+	return err
 }
 
 func runVerify(args []string, getenv environment, output io.Writer) error {
