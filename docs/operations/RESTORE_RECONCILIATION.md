@@ -48,7 +48,7 @@ The verifier reports aggregate event counts and sequence only. It must not print
 
 The signed event format supports hold-created and hold-released events. The operator create/release service and shipped command are merged in #111 / PR #114. Do not use manual SQL to create or release a hold; use the commands in [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md).
 
-A schema-v2 hold created after the backup must be reconstructed with its validated reference hash and operator role before any deletion replay. A currently active hold blocks destructive replay. A release event records the releasing operator role and does not erase the earlier hold event. Legacy v1 hold events remain verifiable, but if an active v1 hold lacks reconstruction metadata the planner must return `manual_recovery_required`; no replacement hash or actor may be fabricated.
+A schema-v2 hold created after the backup must be reconstructed with its validated reference hash, operator role and stable `register_hold_ref` before any deletion replay. The apply phase may generate a new local row UUID, but must preserve the exact opaque register reference so later release events still join the original event stream. A currently active hold blocks destructive replay. A release event records the releasing operator role and does not erase the earlier hold event. Legacy v1 hold events remain verifiable, but if an active v1 hold lacks reconstruction metadata the planner must return `manual_recovery_required`; no replacement hash or actor may be fabricated.
 
 ## Plan, review, apply and receipt — not yet available
 
