@@ -47,7 +47,7 @@ func TestAppendBuildsVerifiableHashChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := Append(path, Event{EventID: strings.Repeat("2", 64), EventType: "recording_deleted", AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64)}, privateKey)
+	second, err := Append(path, Event{EventID: strings.Repeat("2", 64), EventType: "recording_deleted", AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), ReasonCode: "user_requested"}, privateKey)
 	if err != nil {
 		t.Fatal(err)
 	}

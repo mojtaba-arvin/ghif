@@ -743,8 +743,17 @@ func TestRetentionHoldLifecycleIsWriteBeforeCommitAndFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// pg_restore loads table rows before post-data triggers are recreated. Simulate
+	// that restore boundary in this disposable integration schema, preserving the
+	// stable external register reference while regenerating the local row UUID.
+	if _, err = pool.Exec(ctx, "ALTER TABLE recording_retention_exceptions DISABLE TRIGGER USER"); err != nil {
+		t.Fatalf("disable append-only guards for restore simulation: %v", err)
+	}
 	if _, err = pool.Exec(ctx, "UPDATE recording_retention_exceptions SET id=$2 WHERE id=$1", holdID, recoveredHoldID); err != nil {
 		t.Fatalf("simulate restored hold row with a new local UUID: %v", err)
+	}
+	if _, err = pool.Exec(ctx, "ALTER TABLE recording_retention_exceptions ENABLE TRIGGER USER"); err != nil {
+		t.Fatalf("restore append-only guards after restore simulation: %v", err)
 	}
 	release := retentionholds.ReleaseRequest{
 		HoldID: recoveredHoldID, ReleasedBy: "privacy-operator", ReleaseReasonCode: "hold_lifted",
