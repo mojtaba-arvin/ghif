@@ -238,6 +238,15 @@ func TestVerifySupportsLegacyV1AndCurrentV2HoldEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err = writer.AppendRetentionHoldCreated("user-legacy", "recording-legacy", "hold-legacy",
+		"legal_hold", strings.Repeat("c", 64), "privacy-operator", nil); err != nil {
+		t.Fatalf("identical retry of a legacy v1 create must remain idempotent: %v", err)
+	}
+	legacyRetryEvents, err := Verify(path, publicKey)
+	if err != nil || len(legacyRetryEvents) != 1 || legacyRetryEvents[0].SchemaVersion != LegacySchemaVersion ||
+		legacyRetryEvents[0].ReferenceHash != "" || legacyRetryEvents[0].ActorRole != "" {
+		t.Fatalf("legacy v1 event was rewritten or duplicated: %+v err=%v", legacyRetryEvents, err)
+	}
 	if err = writer.AppendRetentionHoldReleased("user-legacy", "recording-legacy", "hold-legacy", "hold_lifted", "security-operator"); err != nil {
 		t.Fatalf("append current v2 release event after legacy v1 create: %v", err)
 	}
@@ -269,5 +278,58 @@ func TestV2HoldEventsRejectInvalidEvidenceMetadata(t *testing.T) {
 		if _, err = Append(path, event, privateKey); err == nil {
 			t.Fatal("schema v2 hold event with invalid evidence metadata must be rejected")
 		}
+	}
+}
+
+
+func TestV2ReleaseRetryRecognizesLegacyV1Release(t *testing.T) {
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "legacy-release.jsonl")
+	identifierKey := bytes.Repeat([]byte{0x41}, 32)
+	accountRef, err := OpaqueRef(identifierKey, "account", "user-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordingRef, err := OpaqueRef(identifierKey, "recording", "recording-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdRef, err := OpaqueRef(identifierKey, "hold", "recording-legacy\\x00hold-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	createID, err := OpaqueRef(identifierKey, "event:retention_hold_created", "hold-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseID, err := OpaqueRef(identifierKey, "event:retention_hold_released", "hold-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []Event{
+		{SchemaVersion: LegacySchemaVersion, EventID: createID, EventType: "retention_hold_created",
+			AccountRef: accountRef, RecordingRef: recordingRef, HoldRef: holdRef, ReasonCode: "legal_hold"},
+		{SchemaVersion: LegacySchemaVersion, EventID: releaseID, EventType: "retention_hold_released",
+			AccountRef: accountRef, RecordingRef: recordingRef, HoldRef: holdRef, ReasonCode: "hold_lifted"},
+	} {
+		if _, err = Append(path, event, privateKey); err != nil {
+			t.Fatalf("append legacy event: %v", err)
+		}
+	}
+	writer, err := NewWriter(path, privateKey, identifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRetentionHoldReleasedWithRef("user-legacy", "recording-legacy", holdRef,
+		"hold_lifted", "security-operator"); err != nil {
+		t.Fatalf("v2 retry of an identical v1 release must be idempotent: %v", err)
+	}
+	events, err := Verify(path, publicKey)
+	if err != nil || len(events) != 2 || events[1].SchemaVersion != LegacySchemaVersion ||
+		events[1].ActorRole != "" {
+		t.Fatalf("legacy release was rewritten or duplicated: %+v err=%v", events, err)
 	}
 }
