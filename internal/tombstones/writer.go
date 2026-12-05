@@ -95,7 +95,7 @@ func (w *Writer) AppendRecordingDeleted(userID, recordingID, reasonCode string) 
 // It is persisted with the database row so a restore can regenerate a local
 // row UUID without changing the external event-stream identity.
 func (w *Writer) RetentionHoldRef(recordingID, holdID string) (string, error) {
-	if w == nil || recordingID == "" || holdID == "" || len(w.identifierKey) < 32 {
+	if w == nil || w.path == "" || recordingID == "" || holdID == "" || len(w.identifierKey) < 32 {
 		return "", ErrInvalidWriter
 	}
 	return OpaqueRef(w.identifierKey, "hold", recordingID+"\x00"+holdID)
@@ -152,7 +152,8 @@ func (w *Writer) AppendRetentionHoldReleased(userID, recordingID, holdID, releas
 // opaque register identity. This remains stable if a restore regenerates the
 // local database row UUID.
 func (w *Writer) AppendRetentionHoldReleasedWithRef(userID, recordingID, holdRef, releaseReasonCode, actorRole string) error {
-	if w == nil || userID == "" || recordingID == "" || !validReferenceHash(holdRef) ||
+	if w == nil || w.path == "" || len(w.privateKey) != ed25519.PrivateKeySize || len(w.identifierKey) < 32 ||
+		userID == "" || recordingID == "" || !validReferenceHash(holdRef) ||
 		(releaseReasonCode != "hold_lifted" && releaseReasonCode != "expiry_confirmed" &&
 			releaseReasonCode != "superseded" && releaseReasonCode != "other") || !validActorRole(actorRole) {
 		return ErrInvalidWriter
