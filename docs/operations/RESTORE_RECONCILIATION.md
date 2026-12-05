@@ -36,7 +36,7 @@ GHIF_TOMBSTONE_PUBLIC_KEY="$TOMBSTONE_PUBLIC_KEY" \
 go run ./cmd/ghif-tombstones verify
 ```
 
-The operator CLI is being added to the API image in #111 / PR #114. After that merge, use the shipped image command rather than installing Go or packages on the operator workstation:
+The operator CLI is included in the API image by merged PR #114. Use the shipped image command rather than installing Go or packages on the operator workstation:
 
 ```sh
 docker compose exec -T api /ghif-tombstones verify
@@ -46,7 +46,7 @@ The verifier reports aggregate event counts and sequence only. It must not print
 
 ## Hold lifecycle
 
-The signed event format supports hold-created and hold-released events. The operator create/release service and shipped command are being delivered in #111. Do not use manual SQL to create or release a hold. Once #111 is merged, use the commands in [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md).
+The signed event format supports hold-created and hold-released events. The operator create/release service and shipped command are merged in #111 / PR #114. Do not use manual SQL to create or release a hold; use the commands in [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md).
 
 A schema-v2 hold created after the backup must be reconstructed with its validated reference hash and operator role before any deletion replay. A currently active hold blocks destructive replay. A release event records the releasing operator role and does not erase the earlier hold event. Legacy v1 hold events remain verifiable, but if an active v1 hold lacks reconstruction metadata the planner must return `manual_recovery_required`; no replacement hash or actor may be fabricated.
 
