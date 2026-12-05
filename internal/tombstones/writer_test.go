@@ -114,6 +114,10 @@ func TestWriterAppendsRetentionHoldLifecycleWithoutContent(t *testing.T) {
 		events[0].ExpiresAt.Location() != time.UTC {
 		t.Fatalf("hold event lacks normalized opaque references or UTC expiry: %+v", events[0])
 	}
+	if events[0].SchemaVersion != SchemaVersion || events[0].ReferenceHash != strings.Repeat("a", 64) ||
+		events[0].ActorRole != "privacy-operator" || events[1].ActorRole != "security-operator" {
+		t.Fatalf("schema v2 did not preserve non-sensitive hold evidence metadata: %+v", events)
+	}
 	if events[0].HoldRef != events[1].HoldRef || events[0].RecordingRef != events[1].RecordingRef {
 		t.Fatal("hold release must reference the same opaque hold and recording")
 	}
@@ -143,7 +147,7 @@ func TestWriterRejectsInvalidRetentionHoldEvents(t *testing.T) {
 	if err = writer.AppendRetentionHoldReleased("user-1", "recording-1", "hold-1", "free-form", "privacy-operator"); err == nil {
 		t.Fatal("unknown release reason must be rejected")
 	}
-	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "legal_hold", nil); err != nil {
+	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "legal_hold", strings.Repeat("a", 64), "privacy-operator", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "investigation", strings.Repeat("a", 64), "privacy-operator", nil); err == nil {
@@ -182,7 +186,7 @@ func TestWriterRejectsHoldReleaseWithoutMatchingPriorCreate(t *testing.T) {
 	if err = writer.AppendRetentionHoldReleased("user-3", "recording-3", "hold-3", "hold_lifted", "security-operator"); err == nil {
 		t.Fatal("release without a prior create must fail closed")
 	}
-	if err = writer.AppendRetentionHoldCreated("user-3", "recording-3", "hold-3", "legal_hold", nil); err != nil {
+	if err = writer.AppendRetentionHoldCreated("user-3", "recording-3", "hold-3", "legal_hold", strings.Repeat("c", 64), "privacy-operator", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err = writer.AppendRetentionHoldReleased("another-user", "recording-3", "hold-3", "hold_lifted", "security-operator"); err == nil {
@@ -196,5 +200,74 @@ func TestWriterRejectsHoldReleaseWithoutMatchingPriorCreate(t *testing.T) {
 	}
 	if err = writer.AppendRetentionHoldReleased("user-3", "recording-3", "hold-3", "hold_lifted", "security-operator"); err != nil {
 		t.Fatal("identical release replay must be idempotent:", err)
+	}
+}
+
+
+func TestVerifySupportsLegacyV1AndCurrentV2HoldEvents(t *testing.T) {
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mixed-register.jsonl")
+	identifierKey := bytes.Repeat([]byte{0x31}, 32)
+	accountRef, err := OpaqueRef(identifierKey, "account", "user-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordingRef, err := OpaqueRef(identifierKey, "recording", "recording-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdRef, err := OpaqueRef(identifierKey, "hold", "recording-legacy\\x00hold-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventID, err := OpaqueRef(identifierKey, "event:retention_hold_created", "hold-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := Event{
+		SchemaVersion: LegacySchemaVersion, EventID: eventID, EventType: "retention_hold_created",
+		AccountRef: accountRef, RecordingRef: recordingRef, HoldRef: holdRef, ReasonCode: "legal_hold",
+	}
+	if _, err = Append(path, legacy, privateKey); err != nil {
+		t.Fatalf("append legacy v1 hold event: %v", err)
+	}
+	writer, err := NewWriter(path, privateKey, identifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRetentionHoldReleased("user-legacy", "recording-legacy", "hold-legacy", "hold_lifted", "security-operator"); err != nil {
+		t.Fatalf("append current v2 release event after legacy v1 create: %v", err)
+	}
+	events, err := Verify(path, publicKey)
+	if err != nil {
+		t.Fatalf("verify mixed v1/v2 register: %v", err)
+	}
+	if len(events) != 2 || events[0].SchemaVersion != LegacySchemaVersion ||
+		events[1].SchemaVersion != SchemaVersion || events[0].ReferenceHash != "" ||
+		events[0].ActorRole != "" || events[1].ActorRole != "security-operator" {
+		t.Fatalf("mixed schema register did not preserve legacy and v2 semantics: %+v", events)
+	}
+}
+
+func TestV2HoldEventsRejectInvalidEvidenceMetadata(t *testing.T) {
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "invalid-v2.jsonl")
+	for _, event := range []Event{
+		{SchemaVersion: SchemaVersion, EventID: "bad-hash", EventType: "retention_hold_created",
+			AccountRef: "account-ref", RecordingRef: "recording-ref", HoldRef: "hold-ref",
+			ReasonCode: "legal_hold", ReferenceHash: "not-a-hash", ActorRole: "privacy-operator"},
+		{SchemaVersion: SchemaVersion, EventID: "bad-role", EventType: "retention_hold_created",
+			AccountRef: "account-ref", RecordingRef: "recording-ref", HoldRef: "hold-ref",
+			ReasonCode: "legal_hold", ReferenceHash: strings.Repeat("a", 64), ActorRole: "root"},
+	} {
+		if _, err = Append(path, event, privateKey); err == nil {
+			t.Fatal("schema v2 hold event with invalid evidence metadata must be rejected")
+		}
 	}
 }
