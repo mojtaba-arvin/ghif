@@ -50,6 +50,10 @@ func New(pool *pgxpool.Pool, writer *tombstones.Writer) (*Service, error) {
 // A crash after append but before commit leaves a durable intent; retrying the same
 // request reuses the event idempotently and completes the database transaction.
 func (s *Service) Create(ctx context.Context, request CreateRequest) error {
+	if request.ExpiresAt != nil {
+		normalized := request.ExpiresAt.UTC().Truncate(time.Microsecond)
+		request.ExpiresAt = &normalized
+	}
 	if s == nil || s.pool == nil || s.writer == nil ||
 		request.HoldID == "" || request.RecordingID == "" ||
 		!validReasonCode(request.ReasonCode) ||
