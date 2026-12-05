@@ -61,7 +61,8 @@ func TestBuildReadOnlyPlanIsDeterministicAndFencesDeletedAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.PlanHash == "" || first.PlanHash != second.PlanHash || first.PlanID != second.PlanID {
+	if first.PlanHash == "" || first.PlanHash != second.PlanHash || first.PlanID != second.PlanID ||
+		first.SourceKeyFingerprint != PublicKeyFingerprint(publicKey) {
 		t.Fatalf("plan is not deterministic: first=%+v second=%+v", first, second)
 	}
 	if len(first.Actions) != 2 || first.Actions[0].Operation != "fence_account" ||
@@ -395,5 +396,17 @@ func TestBuildReadOnlyPlanRequiresManualRecoveryForLegacyHoldAtCheckpoint(t *tes
 	}
 	if !found {
 		t.Fatalf("legacy active hold present at restore checkpoint must require manual recovery: %+v", plan.Conflicts)
+	}
+}
+
+func TestBuildReadOnlyPlanRejectsTamperedEventHash(t *testing.T) {
+	publicKey, events := signedPlanEvents(t, Event{
+		EventID: strings.Repeat("a", 64), EventType: "account_deleted", AccountRef: strings.Repeat("b", 64),
+	})
+	events[0].EventHash = strings.Repeat("0", 64)
+	snapshot := baseSnapshot(0, "")
+	if _, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""),
+		snapshot, time.Now().UTC()); err == nil {
+		t.Fatal("tampered event hash must fail closed")
 	}
 }
