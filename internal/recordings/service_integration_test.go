@@ -721,6 +721,11 @@ func TestRetentionHoldLifecycleIsWriteBeforeCommitAndFailsClosed(t *testing.T) {
 		}
 	}
 
+	if err = service.Release(ctx, retentionholds.ReleaseRequest{
+		HoldID: holdID, ReleasedBy: "privacy-operator", ReleaseReasonCode: "expiry_confirmed",
+	}); err == nil {
+		t.Fatal("an unexpired hold must not be released as expiry-confirmed")
+	}
 	release := retentionholds.ReleaseRequest{
 		HoldID: holdID, ReleasedBy: "privacy-operator", ReleaseReasonCode: "hold_lifted",
 	}
