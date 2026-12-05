@@ -1,6 +1,6 @@
 # Deletion tombstone reconciliation after restore
 
-Status: partial implementation for Ghif #88. The signed append-only register, opaque HMAC references, verification CLI and opt-in write-before-delete hooks for account deletion, recording deletion and scheduled retention are implemented. Automatic restore plan/apply replay, legal-hold event integration and signed reconciliation receipts remain outstanding; this document does not claim that automatic tombstone replay is implemented.
+Status: partial implementation for Ghif #88. The signed append-only register, opaque HMAC references, verification CLI, write-before-delete deletion hooks and operator hold create/release service (#111) are implemented. Schema-v2 hold evidence metadata is being added under #121. Automatic restore plan/apply replay and signed reconciliation receipts remain outstanding; this document does not claim that automatic tombstone replay is implemented.
 
 ## Problem and safety boundary
 
@@ -19,7 +19,7 @@ Define a versioned, append-only register with a monotonic sequence and a hash-li
 - schema_version, sequence, event_id, previous_event_hash, event_hash and created_at.
 - event_type: account_deleted, recording_deleted, retention_hold_created or retention_hold_released.
 - Opaque keyed identifiers for the affected account, recording or hold. Derive these with HMAC-SHA-256 from the canonical UUID and a domain-separated key; never store phone numbers, access/refresh tokens, receipt secrets, audio, transcript text, object keys or external legal-case identifiers.
-- A minimal reason code and optional expiry only where needed for a retention exception.
+- A minimal reason code, optional expiry, and for hold events only the validated SHA-256 external-reference hash and finite operator role. Never store the raw case reference or person identity. New events use schema v2; existing v1 events remain verifiable.
 - An Ed25519 signature over the canonical event bytes.
 
 The signing private key and HMAC key are operator-managed secrets kept outside Ghif's database/object-store backup set. The restore environment receives only the verification public key and the matching HMAC key through its secret manager. Key rotation must retain verification capability for every still-retained event. The event register must support immutable/versioned retention or an equivalent append-only guarantee in a separate failure domain.
@@ -47,7 +47,7 @@ A successful apply writes a signed reconciliation receipt to the independent reg
 
 - An account tombstone revokes restored sessions and devices, fences processing jobs/outbox work, removes restored OTP/session state, schedules local object cleanup and preserves only minimal non-content recovery metadata.
 - A recording tombstone deletes restored transcript/result revisions, fences processing, and schedules the recording object and upload-part cleanup through the existing cleanup ledger.
-- A hold-created event restores the active retention exception before any destructive cleanup is scheduled. If a matching active hold exists, replay reports a retention exception and preserves the held data.
+- A schema-v2 hold-created event restores the active retention exception and its evidence hash/actor role before cleanup. A legacy v1 hold without these fields is a manual-recovery conflict and blocks destructive replay.
 - A hold-released or expired-hold event makes the affected cleanup eligible only after its release/expiry is verified.
 - An event whose target is already absent is an idempotent no-op, not an error. An event whose target cannot be resolved because the keyed identifier is invalid or the event chain is incomplete is a hard failure.
 
@@ -84,7 +84,8 @@ The command must refuse completion when the external register is unavailable, si
 - Repeating the same event stream produces no duplicate jobs, objects or cleanup records.
 - Missing register, invalid signature, modified event, broken hash chain, sequence gap, unknown schema and mismatched backup checkpoint all fail closed.
 - Partial object deletion is retryable; reconciliation is not complete until absence is verified.
-- A hold created after the backup is restored before deletion replay; held data remains and the account reports a retention exception.
+- A schema-v2 hold created after the backup is restored before deletion replay with its exact non-sensitive evidence metadata; held data remains and the account reports a retention exception.
+- A legacy v1 active hold without evidence metadata is reported as manual recovery required and never bypassed.
 - A later hold-release event permits cleanup to resume without erasing the evidence of the prior hold.
 - Provider references remain pending/exception and are never marked erased by local replay.
 - Tests use disposable PostgreSQL and MinIO and never use production data or provider credentials.
