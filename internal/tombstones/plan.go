@@ -87,19 +87,19 @@ type PlanSummary struct {
 }
 
 type ReadOnlyPlan struct {
-	Version            int            `json:"version"`
-	BackupID           string         `json:"backup_id"`
-	CheckpointSequence uint64         `json:"checkpoint_sequence"`
-	EventFrom          uint64         `json:"event_from_sequence"`
-	EventThrough       uint64         `json:"event_through_sequence"`
-	RegisterHeadHash    string         `json:"register_head_hash"`
+	Version              int            `json:"version"`
+	BackupID             string         `json:"backup_id"`
+	CheckpointSequence   uint64         `json:"checkpoint_sequence"`
+	EventFrom            uint64         `json:"event_from_sequence"`
+	EventThrough         uint64         `json:"event_through_sequence"`
+	RegisterHeadHash     string         `json:"register_head_hash"`
 	SourceKeyFingerprint string        `json:"source_key_fingerprint"`
-	EvaluatedAt        time.Time      `json:"evaluated_at"`
-	Summary            PlanSummary    `json:"summary"`
-	Actions            []PlanAction   `json:"actions"`
-	Conflicts          []PlanConflict `json:"conflicts"`
-	PlanID             string         `json:"plan_id"`
-	PlanHash           string         `json:"plan_hash"`
+	EvaluatedAt          time.Time      `json:"evaluated_at"`
+	Summary              PlanSummary    `json:"summary"`
+	Actions              []PlanAction   `json:"actions"`
+	Conflicts            []PlanConflict `json:"conflicts"`
+	PlanID               string         `json:"plan_id"`
+	PlanHash             string         `json:"plan_hash"`
 }
 
 type planHold struct {
@@ -108,17 +108,17 @@ type planHold struct {
 }
 
 type planDigest struct {
-	Version            int
-	BackupID           string
-	CheckpointSequence uint64
-	EventFrom          uint64
-	EventThrough       uint64
-	RegisterHeadHash    string
+	Version              int
+	BackupID             string
+	CheckpointSequence   uint64
+	EventFrom            uint64
+	EventThrough         uint64
+	RegisterHeadHash     string
 	SourceKeyFingerprint string
-	EvaluatedAt        time.Time
-	Summary            PlanSummary
-	Actions            []PlanAction
-	Conflicts          []PlanConflict
+	EvaluatedAt          time.Time
+	Summary              PlanSummary
+	Actions              []PlanAction
+	Conflicts            []PlanConflict
 }
 
 // BuildReadOnlyPlan accepts the complete event stream and verifies every

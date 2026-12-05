@@ -28,7 +28,6 @@ func signedPlanEvents(t *testing.T, input ...Event) (ed25519.PublicKey, []Event)
 	return publicKey, events
 }
 
-
 func checkpointForPlan(publicKey ed25519.PublicKey, snapshot RestoreSnapshot, sequence uint64, eventHash string) RestoreCheckpoint {
 	return RestoreCheckpoint{
 		BackupID: snapshot.BackupID, Sequence: sequence, EventHash: eventHash,
