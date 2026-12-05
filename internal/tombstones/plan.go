@@ -302,6 +302,9 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 				})
 			}
 		case "retention_hold_created":
+			if _, exists := recordings[event.RecordingRef]; !exists {
+				addConflict(event.Sequence, "hold_target_missing", event.HoldRef)
+			}
 			if event.SchemaVersion == LegacySchemaVersion && activePlanHold(holdStates, event.AccountRef, event.RecordingRef, evaluatedAt) == event.HoldRef {
 				addConflict(event.Sequence, "manual_recovery_required", event.HoldRef)
 				plan.Actions = append(plan.Actions, PlanAction{
@@ -447,7 +450,6 @@ func appendRecordingPlan(plan *ReadOnlyPlan, event Event, recording SnapshotReco
 			ProviderReferences: recording.ProviderReferences,
 		})
 		addConflict(event.Sequence, "active_hold_preserved", activeHold)
-		plan.Summary.RetentionExceptions++
 		return
 	}
 	plan.Actions = append(plan.Actions, PlanAction{
