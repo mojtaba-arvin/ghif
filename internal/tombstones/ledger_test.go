@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ func TestAppendVerifyAndIdempotentRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "register.jsonl")
-	event := Event{EventID: "delete-account-01", EventType: "account_deleted", AccountRef: "opaque-account"}
+	event := Event{EventID: strings.Repeat("1", 64), EventType: "account_deleted", AccountRef: strings.Repeat("a", 64)}
 	first, err := Append(path, event, privateKey)
 	if err != nil {
 		t.Fatal(err)
@@ -42,11 +43,11 @@ func TestAppendBuildsVerifiableHashChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "register.jsonl")
-	first, err := Append(path, Event{EventID: "e1", EventType: "account_deleted", AccountRef: "a1"}, privateKey)
+	first, err := Append(path, Event{EventID: strings.Repeat("1", 64), EventType: "account_deleted", AccountRef: strings.Repeat("a", 64)}, privateKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := Append(path, Event{EventID: "e2", EventType: "recording_deleted", AccountRef: "a1", RecordingRef: "r1"}, privateKey)
+	second, err := Append(path, Event{EventID: strings.Repeat("2", 64), EventType: "recording_deleted", AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64)}, privateKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,10 +79,11 @@ func TestVerifyRejectsTamperingAndWrongKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(data, []byte(`"event_id":"e1"`)) {
+	eventID := strings.Repeat("1", 64)
+	if !bytes.Contains(data, []byte(`"event_id":"`+eventID+`"`)) {
 		t.Fatal("expected serialized event ID in register")
 	}
-	data = bytes.Replace(data, []byte(`"event_id":"e1"`), []byte(`"event_id":"e2"`), 1)
+	data = bytes.Replace(data, []byte(`"event_id":"`+eventID+`"`), []byte(`"event_id":"`+strings.Repeat("2", 64)+`"`), 1)
 	if err = os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -163,7 +163,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) error {
 func (s *Service) Release(ctx context.Context, request ReleaseRequest) error {
 	if s == nil || s.pool == nil || s.writer == nil ||
 		request.HoldID == "" || !validOperatorRole(request.ReleasedBy) ||
-		!validReleaseReason(request.ReleaseReasonCode, request.ReleasedBy) {
+		!validReleaseReason(request.ReleaseReasonCode) {
 		return ErrInvalidRequest
 	}
 
