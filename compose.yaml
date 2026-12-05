@@ -116,6 +116,12 @@ services:
       GHIF_AUTH_ENABLED: "false"
       GHIF_REMOTE_VAULT_API_ENABLED: ${GHIF_REMOTE_VAULT_API_ENABLED:-false}
       GHIF_PROCESSING_ENABLED: "false"
+      GHIF_TOMBSTONE_REGISTER_PATH: ${GHIF_TOMBSTONE_REGISTER_PATH:-}
+      GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY: ${GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY:-}
+      GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY: ${GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY:-}
+      GHIF_TOMBSTONE_PUBLIC_KEY: ${GHIF_TOMBSTONE_PUBLIC_KEY:-}
+    volumes:
+      - ghif-independent-tombstones:/var/lib/ghif-independent:rw
     depends_on:
       postgres:
         condition: service_healthy
@@ -135,6 +141,7 @@ services:
 volumes:
   postgres-data:
   minio-data:
+  ghif-independent-tombstones:
 
 networks:
   ghif-local:
