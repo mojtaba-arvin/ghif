@@ -61,6 +61,10 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) error {
 		!validOperatorRole(request.CreatedBy) {
 		return ErrInvalidRequest
 	}
+	holdRef, err := s.writer.RetentionHoldRef(request.RecordingID, request.HoldID)
+	if err != nil {
+		return ErrInvalidRequest
+	}
 
 	// Keep the same user -> recording -> hold lock order as account deletion.
 	var userID string
@@ -90,14 +94,21 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) error {
 		return errors.New("recording state could not be loaded")
 	}
 
-	var existingRecording, existingReason, existingHash, existingCreator string
+	var existingRecording, existingReason, existingHash, existingCreator, existingRegisterHoldRef string
 	var existingExpiry *time.Time
-	err = tx.QueryRow(ctx, "SELECT recording_id::text,reason_code,reference_hash,created_by,expires_at FROM recording_retention_exceptions WHERE id=$1 FOR UPDATE",
-		request.HoldID).Scan(&existingRecording, &existingReason, &existingHash, &existingCreator, &existingExpiry)
+	err = tx.QueryRow(ctx, "SELECT recording_id::text,reason_code,reference_hash,created_by,expires_at,COALESCE(register_hold_ref,'') FROM recording_retention_exceptions WHERE id=$1 FOR UPDATE",
+		request.HoldID).Scan(&existingRecording, &existingReason, &existingHash, &existingCreator, &existingExpiry, &existingRegisterHoldRef)
 	if err == nil {
 		if existingRecording != request.RecordingID || existingReason != request.ReasonCode || existingHash != request.ReferenceHash ||
-			existingCreator != request.CreatedBy || !sameExpiry(existingExpiry, request.ExpiresAt) {
+			existingCreator != request.CreatedBy || !sameExpiry(existingExpiry, request.ExpiresAt) ||
+			(existingRegisterHoldRef != "" && existingRegisterHoldRef != holdRef) {
 			return ErrConflict
+		}
+		if existingRegisterHoldRef == "" {
+			if _, err = tx.Exec(ctx, "UPDATE recording_retention_exceptions SET register_hold_ref=$2 WHERE id=$1 AND register_hold_ref IS NULL",
+				request.HoldID, holdRef); err != nil {
+				return ErrConflict
+			}
 		}
 		if err = s.writer.AppendRetentionHoldCreated(userID, request.RecordingID, request.HoldID,
 			request.ReasonCode, request.ReferenceHash, request.CreatedBy, request.ExpiresAt); err != nil {
@@ -135,9 +146,9 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) error {
 		request.ReasonCode, request.ReferenceHash, request.CreatedBy, request.ExpiresAt); err != nil {
 		return errors.New("independent retention register rejected hold creation")
 	}
-	_, err = tx.Exec(ctx, "INSERT INTO recording_retention_exceptions (id,recording_id,reason_code,reference_hash,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)",
+	_, err = tx.Exec(ctx, "INSERT INTO recording_retention_exceptions (id,recording_id,reason_code,reference_hash,created_by,expires_at,register_hold_ref) VALUES($1,$2,$3,$4,$5,$6,$7)",
 		request.HoldID, request.RecordingID, request.ReasonCode, request.ReferenceHash,
-		request.CreatedBy, request.ExpiresAt)
+		request.CreatedBy, request.ExpiresAt, holdRef)
 	if err != nil {
 		return ErrConflict
 	}
@@ -156,9 +167,9 @@ func (s *Service) Release(ctx context.Context, request ReleaseRequest) error {
 		return ErrInvalidRequest
 	}
 
-	var recordingID, userID string
-	if err := s.pool.QueryRow(ctx, "SELECT h.recording_id::text,r.user_id::text FROM recording_retention_exceptions h JOIN recordings r ON r.id=h.recording_id WHERE h.id=$1",
-		request.HoldID).Scan(&recordingID, &userID); err != nil {
+	var recordingID, userID, registerHoldRef string
+	if err := s.pool.QueryRow(ctx, "SELECT h.recording_id::text,r.user_id::text,COALESCE(h.register_hold_ref,'') FROM recording_retention_exceptions h JOIN recordings r ON r.id=h.recording_id WHERE h.id=$1",
+		request.HoldID).Scan(&recordingID, &userID, &registerHoldRef); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -182,9 +193,9 @@ func (s *Service) Release(ctx context.Context, request ReleaseRequest) error {
 	}
 
 	var releasedAt, expiresAt *time.Time
-	var releasedBy, releaseReason string
-	if err = tx.QueryRow(ctx, "SELECT released_at,COALESCE(released_by,''),COALESCE(release_reason_code,''),expires_at FROM recording_retention_exceptions WHERE id=$1 AND recording_id=$2 FOR UPDATE",
-		request.HoldID, recordingID).Scan(&releasedAt, &releasedBy, &releaseReason, &expiresAt); err != nil {
+	var releasedBy, releaseReason, lockedRegisterHoldRef string
+	if err = tx.QueryRow(ctx, "SELECT released_at,COALESCE(released_by,''),COALESCE(release_reason_code,''),expires_at,COALESCE(register_hold_ref,'') FROM recording_retention_exceptions WHERE id=$1 AND recording_id=$2 FOR UPDATE",
+		request.HoldID, recordingID).Scan(&releasedAt, &releasedBy, &releaseReason, &expiresAt, &lockedRegisterHoldRef); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -193,12 +204,31 @@ func (s *Service) Release(ctx context.Context, request ReleaseRequest) error {
 	if request.ReleaseReasonCode == "expiry_confirmed" && (expiresAt == nil || expiresAt.After(time.Now().UTC())) {
 		return ErrConflict
 	}
+	if lockedRegisterHoldRef != "" {
+		if registerHoldRef != "" && registerHoldRef != lockedRegisterHoldRef {
+			return ErrConflict
+		}
+		registerHoldRef = lockedRegisterHoldRef
+	}
+	registerHoldRefMissing := registerHoldRef == ""
+	if registerHoldRefMissing {
+		registerHoldRef, err = s.writer.RetentionHoldRef(recordingID, request.HoldID)
+		if err != nil {
+			return ErrInvalidRequest
+		}
+	}
 	if releasedAt != nil {
 		if releasedBy != request.ReleasedBy || releaseReason != request.ReleaseReasonCode {
 			return ErrConflict
 		}
-		if err = s.writer.AppendRetentionHoldReleased(userID, recordingID, request.HoldID, request.ReleaseReasonCode, request.ReleasedBy); err != nil {
+		if err = s.writer.AppendRetentionHoldReleasedWithRef(userID, recordingID, registerHoldRef, request.ReleaseReasonCode, request.ReleasedBy); err != nil {
 			return errors.New("independent retention register rejected hold release")
+		}
+		if registerHoldRefMissing {
+			if _, err = tx.Exec(ctx, "UPDATE recording_retention_exceptions SET register_hold_ref=$2 WHERE id=$1 AND register_hold_ref IS NULL",
+				request.HoldID, registerHoldRef); err != nil {
+				return ErrConflict
+			}
 		}
 		return tx.Commit(ctx)
 	}
@@ -206,8 +236,8 @@ func (s *Service) Release(ctx context.Context, request ReleaseRequest) error {
 	if err = s.writer.AppendRetentionHoldReleased(userID, recordingID, request.HoldID, request.ReleaseReasonCode, request.ReleasedBy); err != nil {
 		return errors.New("independent retention register rejected hold release")
 	}
-	_, err = tx.Exec(ctx, "UPDATE recording_retention_exceptions SET released_at=now(),released_by=$2,release_reason_code=$3 WHERE id=$1 AND released_at IS NULL",
-		request.HoldID, request.ReleasedBy, request.ReleaseReasonCode, request.ReleasedBy)
+	_, err = tx.Exec(ctx, "UPDATE recording_retention_exceptions SET released_at=now(),released_by=$2,release_reason_code=$3,register_hold_ref=$4 WHERE id=$1 AND released_at IS NULL",
+		request.HoldID, request.ReleasedBy, request.ReleaseReasonCode, registerHoldRef)
 	if err != nil {
 		return ErrConflict
 	}
