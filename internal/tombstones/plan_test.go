@@ -28,6 +28,14 @@ func signedPlanEvents(t *testing.T, input ...Event) (ed25519.PublicKey, []Event)
 	return publicKey, events
 }
 
+
+func checkpointForPlan(publicKey ed25519.PublicKey, snapshot RestoreSnapshot, sequence uint64, eventHash string) RestoreCheckpoint {
+	return RestoreCheckpoint{
+		BackupID: snapshot.BackupID, Sequence: sequence, EventHash: eventHash,
+		SourceKeyFingerprint: PublicKeyFingerprint(publicKey),
+	}
+}
+
 func baseSnapshot(sequence uint64, hash string) RestoreSnapshot {
 	return RestoreSnapshot{
 		BackupID: "backup-2026-12-05", RegisterSequence: sequence, RegisterHash: hash,
@@ -45,7 +53,7 @@ func TestBuildReadOnlyPlanIsDeterministicAndFencesDeletedAccount(t *testing.T) {
 	})
 	snapshot := baseSnapshot(0, "")
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
-	first, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID}, snapshot, now)
+	first, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""), snapshot, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +123,7 @@ func TestBuildReadOnlyPlanRequiresExactSnapshotCheckpoint(t *testing.T) {
 		EventID: strings.Repeat("7", 64), EventType: "account_deleted", AccountRef: strings.Repeat("a", 64),
 	})
 	snapshot := baseSnapshot(0, "")
-	checkpoint := RestoreCheckpoint{BackupID: snapshot.BackupID, Sequence: 1, EventHash: events[0].EventHash}
+	checkpoint := checkpointForPlan(publicKey, snapshot, 1, events[0].EventHash)
 	if _, err := BuildReadOnlyPlan(events, publicKey, checkpoint, snapshot, time.Now().UTC()); err == nil {
 		t.Fatal("snapshot/register checkpoint mismatch must fail closed")
 	}
@@ -208,7 +216,7 @@ func TestBuildReadOnlyPlanRejectsSnapshotHoldOnWrongRecording(t *testing.T) {
 		}},
 	})
 	plan, err := BuildReadOnlyPlan(events, publicKey,
-		RestoreCheckpoint{BackupID: snapshot.BackupID, Sequence: 1, EventHash: events[0].EventHash},
+		checkpointForPlan(publicKey, snapshot, 1, events[0].EventHash),
 		snapshot, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
@@ -269,5 +277,72 @@ func TestBuildReadOnlyPlanSchedulesCleanupAfterHoldRelease(t *testing.T) {
 	}
 	if plan.Summary.RecordingsToClean != 1 {
 		t.Fatalf("expected one cleanup after release, got %+v", plan.Summary)
+	}
+}
+
+func TestBuildReadOnlyPlanRejectsWrongRegisterSourceIdentity(t *testing.T) {
+	publicKey, events := signedPlanEvents(t, Event{
+		EventID: strings.Repeat("a", 64), EventType: "account_deleted", AccountRef: strings.Repeat("b", 64),
+	})
+	otherKey, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := baseSnapshot(0, "")
+	checkpoint := checkpointForPlan(otherKey, snapshot, 0, "")
+	if _, err := BuildReadOnlyPlan(events, publicKey, checkpoint, snapshot, time.Now().UTC()); err == nil {
+		t.Fatal("checkpoint from another register source must fail closed")
+	}
+}
+
+func TestBuildReadOnlyPlanRejectsSequenceGap(t *testing.T) {
+	publicKey, events := signedPlanEvents(t,
+		Event{EventID: strings.Repeat("b", 64), EventType: "account_deleted", AccountRef: strings.Repeat("a", 64)},
+		Event{EventID: strings.Repeat("c", 64), EventType: "recording_deleted",
+			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("d", 64), ReasonCode: "user_requested"},
+	)
+	events[1].Sequence = 3
+	snapshot := baseSnapshot(0, "")
+	if _, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""),
+		snapshot, time.Now().UTC()); err == nil {
+		t.Fatal("register sequence gap must fail closed")
+	}
+}
+
+func TestBuildReadOnlyPlanDoesNotCrossAccountBoundary(t *testing.T) {
+	publicKey, events := signedPlanEvents(t, Event{
+		EventID: strings.Repeat("d", 64), EventType: "account_deleted", AccountRef: strings.Repeat("a", 64),
+	})
+	snapshot := baseSnapshot(0, "")
+	snapshot.Recordings[0].AccountRef = strings.Repeat("e", 64)
+	plan, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""),
+		snapshot, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Actions) != 1 || plan.Actions[0].Operation != "fence_account" ||
+		plan.Summary.RecordingsToClean != 0 {
+		t.Fatalf("account deletion crossed into another account's recording: %+v", plan)
+	}
+}
+
+func TestBuildReadOnlyPlanDoesNotMutateSnapshotInput(t *testing.T) {
+	publicKey, events := signedPlanEvents(t, Event{
+		EventID: strings.Repeat("e", 64), EventType: "account_deleted", AccountRef: strings.Repeat("a", 64),
+	})
+	snapshot := baseSnapshot(0, "")
+	snapshot.Recordings[0].Holds = []SnapshotHold{
+		{Ref: strings.Repeat("f", 64), ReasonCode: "legal_hold"},
+		{Ref: strings.Repeat("c", 64), ReasonCode: "investigation"},
+	}
+	before := append([]SnapshotHold(nil), snapshot.Recordings[0].Holds...)
+	if _, err := BuildReadOnlyPlan(events, publicKey, checkpointForPlan(publicKey, snapshot, 0, ""),
+		snapshot, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	for i := range before {
+		if snapshot.Recordings[0].Holds[i] != before[i] {
+			t.Fatalf("planner mutated caller snapshot at index %d", i)
+		}
 	}
 }

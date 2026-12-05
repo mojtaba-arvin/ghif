@@ -17,9 +17,10 @@ var ErrInvalidRestorePlan = errors.New("restore reconciliation plan input is inv
 // RestoreCheckpoint binds a plan to one paired database/object-store backup and
 // the exact signed-register prefix known to be represented by that backup.
 type RestoreCheckpoint struct {
-	BackupID  string
-	Sequence  uint64
-	EventHash string
+	BackupID             string
+	Sequence             uint64
+	EventHash            string
+	SourceKeyFingerprint string
 }
 
 type SnapshotAccount struct {
@@ -92,6 +93,7 @@ type ReadOnlyPlan struct {
 	EventFrom          uint64         `json:"event_from_sequence"`
 	EventThrough       uint64         `json:"event_through_sequence"`
 	RegisterHeadHash   string         `json:"register_head_hash"`
+	SourceKeyFingerprint string        `json:"source_key_fingerprint"`
 	EvaluatedAt        time.Time      `json:"evaluated_at"`
 	Summary            PlanSummary    `json:"summary"`
 	Actions            []PlanAction   `json:"actions"`
@@ -112,6 +114,7 @@ type planDigest struct {
 	EventFrom          uint64
 	EventThrough       uint64
 	RegisterHeadHash   string
+	SourceKeyFingerprint string
 	EvaluatedAt        time.Time
 	Summary            PlanSummary
 	Actions            []PlanAction
@@ -122,7 +125,8 @@ type planDigest struct {
 // signature before deriving a deterministic plan. It never writes to the
 // snapshot, register, database, object store, or provider.
 func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint RestoreCheckpoint, snapshot RestoreSnapshot, evaluatedAt time.Time) (ReadOnlyPlan, error) {
-	if !validBackupID(checkpoint.BackupID) || len(publicKey) != ed25519.PublicKeySize || evaluatedAt.IsZero() {
+	if !validBackupID(checkpoint.BackupID) || len(publicKey) != ed25519.PublicKeySize || evaluatedAt.IsZero() ||
+		!validReferenceHash(checkpoint.SourceKeyFingerprint) || checkpoint.SourceKeyFingerprint != PublicKeyFingerprint(publicKey) {
 		return ReadOnlyPlan{}, ErrInvalidRestorePlan
 	}
 	if err := verifyPlanEvents(events, publicKey); err != nil {
@@ -508,4 +512,9 @@ func validSnapshotHoldReason(value string) bool {
 	default:
 		return false
 	}
+}
+
+func PublicKeyFingerprint(publicKey ed25519.PublicKey) string {
+	sum := sha256.Sum256(publicKey)
+	return hex.EncodeToString(sum[:])
 }
