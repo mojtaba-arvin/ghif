@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/identity"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 	"github.com/mojtaba-arvin/ghif/internal/processing"
+	"github.com/mojtaba-arvin/ghif/internal/retentionholds"
 	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 )
 
@@ -652,5 +654,148 @@ func TestRetentionAndCleanupRespectOperatorLegalHold(t *testing.T) {
 	}
 	if _, err = store.Head(ctx, objectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
 		t.Fatalf("object remains after hold release and cleanup: %v", err)
+	}
+}
+
+func TestRetentionHoldLifecycleIsWriteBeforeCommitAndFailsClosed(t *testing.T) {
+	_, _, _, pool, first, _, ctx := newRecordingIntegration(t)
+	recordingID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	objectKey := "recordings/retention-hold-test/" + recordingID + ".wav"
+	digest := strings.Repeat("a", 64)
+	if _, err = pool.Exec(ctx, `INSERT INTO recordings (
+		id,user_id,device_id,status,content_type,expected_size,expected_sha256,
+		actual_size,sha256_hex,object_key,duration_ms,uploaded_at
+	) VALUES ($1,$2,$3,'uploaded','audio/wav',4,$4,4,$4,$5,100,now())`,
+		recordingID, first.userID, first.deviceID, digest, objectKey); err != nil {
+		t.Fatal(err)
+	}
+
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identifierKey := bytes.Repeat([]byte{0x71}, 32)
+	registerPath := filepath.Join(t.TempDir(), "register.jsonl")
+	writer, err := tombstones.NewWriter(registerPath, privateKey, identifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := retentionholds.New(pool, writer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiresAt := time.Now().UTC().Add(24 * time.Hour)
+	create := retentionholds.CreateRequest{
+		HoldID: holdID, RecordingID: recordingID, ReasonCode: "legal_hold",
+		ReferenceHash: strings.Repeat("b", 64), CreatedBy: "privacy-operator",
+		ExpiresAt: &expiresAt,
+	}
+	if err = service.Create(ctx, create); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.Create(ctx, create); err != nil {
+		t.Fatalf("identical hold creation must be idempotent: %v", err)
+	}
+	events, err := tombstones.Verify(registerPath, publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].EventType != "retention_hold_created" {
+		t.Fatalf("expected one signed create event, got %+v", events)
+	}
+	raw, err := os.ReadFile(registerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{first.userID, recordingID, holdID, create.ReferenceHash} {
+		if bytes.Contains(raw, []byte(secret)) {
+			t.Fatal("external register contains a canonical identifier or case-reference hash")
+		}
+	}
+
+	if err = service.Release(ctx, retentionholds.ReleaseRequest{
+		HoldID: holdID, ReleasedBy: "privacy-operator", ReleaseReasonCode: "expiry_confirmed",
+	}); err == nil {
+		t.Fatal("an unexpired hold must not be released as expiry-confirmed")
+	}
+	release := retentionholds.ReleaseRequest{
+		HoldID: holdID, ReleasedBy: "privacy-operator", ReleaseReasonCode: "hold_lifted",
+	}
+	if err = service.Release(ctx, release); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.Release(ctx, release); err != nil {
+		t.Fatalf("identical hold release must be idempotent: %v", err)
+	}
+	events, err = tombstones.Verify(registerPath, publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[1].EventType != "retention_hold_released" {
+		t.Fatalf("expected immutable create/release event pair, got %+v", events)
+	}
+	var releasedAt *time.Time
+	if err = pool.QueryRow(ctx, "SELECT released_at FROM recording_retention_exceptions WHERE id=$1", holdID).Scan(&releasedAt); err != nil {
+		t.Fatal(err)
+	}
+	if releasedAt == nil {
+		t.Fatal("database hold was not released")
+	}
+
+	// A register failure must prevent a new database hold from being committed.
+	secondHoldID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	brokenWriter, err := tombstones.NewWriter(filepath.Join(t.TempDir(), "missing", "register.jsonl"), privateKey, identifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brokenService, err := retentionholds.New(pool, brokenWriter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failedCreate := create
+	failedCreate.HoldID = secondHoldID
+	if err = brokenService.Create(ctx, failedCreate); err == nil {
+		t.Fatal("hold creation must fail when the independent register is unavailable")
+	}
+	var count int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_retention_exceptions WHERE id=$1", secondHoldID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatal("database hold committed despite external register failure")
+	}
+
+	// A failed release append must leave the database hold active.
+	thirdHoldID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	third := create
+	third.HoldID = thirdHoldID
+	third.ReferenceHash = strings.Repeat("c", 64)
+	if err = service.Create(ctx, third); err != nil {
+		t.Fatal(err)
+	}
+	if err = brokenService.Release(ctx, retentionholds.ReleaseRequest{
+		HoldID: thirdHoldID, ReleasedBy: "privacy-operator", ReleaseReasonCode: "hold_lifted",
+	}); err == nil {
+		t.Fatal("hold release must fail when the independent register is unavailable")
+	}
+	releasedAt = nil
+	if err = pool.QueryRow(ctx, "SELECT released_at FROM recording_retention_exceptions WHERE id=$1", thirdHoldID).Scan(&releasedAt); err != nil {
+		t.Fatal(err)
+	}
+	if releasedAt != nil {
+		t.Fatal("database hold was released despite external register failure")
 	}
 }

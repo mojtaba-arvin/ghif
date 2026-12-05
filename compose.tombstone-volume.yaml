@@ -1,0 +1,7 @@
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ${GHIF_TOMBSTONE_REGISTER_DIR:?Set GHIF_TOMBSTONE_REGISTER_DIR to a dedicated durable directory}
+        target: /var/lib/ghif-independent
+        read_only: false

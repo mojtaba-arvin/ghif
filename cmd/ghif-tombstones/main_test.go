@@ -8,10 +8,32 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 )
+
+func TestPublicKeyCommandPrintsOnlyDerivedPublicKey(t *testing.T) {
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{
+		"GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY": base64.StdEncoding.EncodeToString(privateKey),
+	}
+	var output bytes.Buffer
+	if err = run([]string{"public-key"}, func(key string) string { return env[key] }, &output); err != nil {
+		t.Fatal(err)
+	}
+	expected := base64.StdEncoding.EncodeToString(publicKey)
+	if strings.TrimSpace(output.String()) != expected {
+		t.Fatalf("public-key command returned unexpected output")
+	}
+	if bytes.Contains(output.Bytes(), privateKey) {
+		t.Fatal("public-key command exposed signing private key bytes")
+	}
+}
 
 func TestVerifyCommandReportsOnlyAggregateMetadata(t *testing.T) {
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
