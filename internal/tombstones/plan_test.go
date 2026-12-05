@@ -223,3 +223,51 @@ func TestBuildReadOnlyPlanRejectsSnapshotHoldOnWrongRecording(t *testing.T) {
 		t.Fatalf("snapshot hold attached to the wrong recording must fail closed: %+v", plan.Conflicts)
 	}
 }
+
+func TestBuildReadOnlyPlanDeduplicatesAccountAndRecordingDeletion(t *testing.T) {
+	publicKey, events := signedPlanEvents(t,
+		Event{EventID: strings.Repeat("1", 64), EventType: "account_deleted", AccountRef: strings.Repeat("a", 64)},
+		Event{EventID: strings.Repeat("2", 64), EventType: "recording_deleted",
+			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), ReasonCode: "user_requested"},
+	)
+	snapshot := baseSnapshot(0, "")
+	plan, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID},
+		snapshot, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Actions) != 2 || plan.Actions[0].Operation != "fence_account" ||
+		plan.Actions[1].Operation != "cleanup_recording" || plan.Summary.RecordingsToClean != 1 {
+		t.Fatalf("account and recording deletion must produce one cleanup action: %+v", plan)
+	}
+}
+
+func TestBuildReadOnlyPlanSchedulesCleanupAfterHoldRelease(t *testing.T) {
+	publicKey, events := signedPlanEvents(t,
+		Event{SchemaVersion: SchemaVersion, EventID: strings.Repeat("3", 64), EventType: "retention_hold_created",
+			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), HoldRef: strings.Repeat("c", 64),
+			ReasonCode: "legal_hold", ReferenceHash: strings.Repeat("d", 64), ActorRole: "privacy-operator"},
+		Event{EventID: strings.Repeat("4", 64), EventType: "recording_deleted",
+			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), ReasonCode: "user_requested"},
+		Event{SchemaVersion: SchemaVersion, EventID: strings.Repeat("5", 64), EventType: "retention_hold_released",
+			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), HoldRef: strings.Repeat("c", 64),
+			ReasonCode: "hold_lifted", ActorRole: "security-operator"},
+	)
+	snapshot := baseSnapshot(0, "")
+	plan, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID},
+		snapshot, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Actions) != 4 ||
+		plan.Actions[0].Operation != "restore_hold" ||
+		plan.Actions[1].Operation != "preserve_held_recording" ||
+		plan.Actions[2].Operation != "release_hold" ||
+		plan.Actions[3].Operation != "cleanup_recording" ||
+		plan.Actions[3].Outcome != "apply_after_hold_release" {
+		t.Fatalf("release must make the previously held deletion claimable: %+v", plan.Actions)
+	}
+	if plan.Summary.RecordingsToClean != 1 {
+		t.Fatalf("expected one cleanup after release, got %+v", plan.Summary)
+	}
+}

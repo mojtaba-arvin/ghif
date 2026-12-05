@@ -267,6 +267,8 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 		}
 	}
 
+	scheduledCleanup := make(map[string]bool)
+	pendingDeletions := make(map[string]SnapshotRecording)
 	recordingRefs := make([]string, 0, len(recordings))
 	for ref := range recordings {
 		recordingRefs = append(recordingRefs, ref)
@@ -297,12 +299,12 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 			for _, ref := range recordingRefs {
 				recording := recordings[ref]
 				if recording.AccountRef == event.AccountRef {
-					appendRecordingPlan(&plan, event, recording, activePlanHold(holdStates, event.AccountRef, ref, evaluatedAt), addConflict)
+					appendRecordingPlan(&plan, event, recording, activePlanHold(holdStates, event.AccountRef, ref, evaluatedAt), scheduledCleanup, pendingDeletions, addConflict)
 				}
 			}
 		case "recording_deleted":
 			if recording, exists := recordings[event.RecordingRef]; exists {
-				appendRecordingPlan(&plan, event, recording, activePlanHold(holdStates, event.AccountRef, event.RecordingRef, evaluatedAt), addConflict)
+				appendRecordingPlan(&plan, event, recording, activePlanHold(holdStates, event.AccountRef, event.RecordingRef, evaluatedAt), scheduledCleanup, pendingDeletions, addConflict)
 			} else {
 				plan.Actions = append(plan.Actions, PlanAction{
 					Sequence: event.Sequence, EventID: event.EventID, Operation: "cleanup_recording",
@@ -334,17 +336,22 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 				Outcome: "apply", AccountRef: event.AccountRef,
 				RecordingRef: event.RecordingRef, HoldRef: event.HoldRef,
 			})
+			if recording, pending := pendingDeletions[event.RecordingRef]; pending && !scheduledCleanup[event.RecordingRef] &&
+				activePlanHold(holdStates, event.AccountRef, event.RecordingRef, evaluatedAt) == "" {
+				plan.Actions = append(plan.Actions, PlanAction{
+					Sequence: event.Sequence, EventID: event.EventID, Operation: "cleanup_recording",
+					Outcome: "apply_after_hold_release", AccountRef: recording.AccountRef,
+					RecordingRef: recording.Ref, ObjectPresent: recording.ObjectPresent,
+					ResultRows: recording.ResultRows, ProviderReferences: recording.ProviderReferences,
+				})
+				scheduledCleanup[event.RecordingRef] = true
+				plan.Summary.RecordingsToClean++
+			}
 		}
 	}
 
 	sort.SliceStable(plan.Actions, func(i, j int) bool {
-		if plan.Actions[i].Sequence != plan.Actions[j].Sequence {
-			return plan.Actions[i].Sequence < plan.Actions[j].Sequence
-		}
-		if plan.Actions[i].Operation != plan.Actions[j].Operation {
-			return plan.Actions[i].Operation < plan.Actions[j].Operation
-		}
-		return plan.Actions[i].RecordingRef < plan.Actions[j].RecordingRef
+		return plan.Actions[i].Sequence < plan.Actions[j].Sequence
 	})
 	sort.SliceStable(plan.Conflicts, func(i, j int) bool {
 		if plan.Conflicts[i].Sequence != plan.Conflicts[j].Sequence {
@@ -448,7 +455,8 @@ func activePlanHold(states map[string]planHold, accountRef, recordingRef string,
 	return ""
 }
 
-func appendRecordingPlan(plan *ReadOnlyPlan, event Event, recording SnapshotRecording, activeHold string, addConflict func(uint64, string, string)) {
+func appendRecordingPlan(plan *ReadOnlyPlan, event Event, recording SnapshotRecording, activeHold string, scheduledCleanup map[string]bool, pendingDeletions map[string]SnapshotRecording, addConflict func(uint64, string, string)) {
+	pendingDeletions[recording.Ref] = recording
 	if activeHold != "" {
 		plan.Actions = append(plan.Actions, PlanAction{
 			Sequence: event.Sequence, EventID: event.EventID, Operation: "preserve_held_recording",
@@ -460,12 +468,16 @@ func appendRecordingPlan(plan *ReadOnlyPlan, event Event, recording SnapshotReco
 		addConflict(event.Sequence, "active_hold_preserved", activeHold)
 		return
 	}
+	if scheduledCleanup[recording.Ref] {
+		return
+	}
 	plan.Actions = append(plan.Actions, PlanAction{
 		Sequence: event.Sequence, EventID: event.EventID, Operation: "cleanup_recording",
 		Outcome: "apply", AccountRef: recording.AccountRef, RecordingRef: recording.Ref,
 		ObjectPresent: recording.ObjectPresent, ResultRows: recording.ResultRows,
 		ProviderReferences: recording.ProviderReferences,
 	})
+	scheduledCleanup[recording.Ref] = true
 	plan.Summary.RecordingsToClean++
 }
 
