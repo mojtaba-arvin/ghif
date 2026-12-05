@@ -173,6 +173,7 @@ jobs:
           docker compose --profile processing config --quiet
           docker compose -f compose.yaml -f compose.production.yaml config --quiet
           docker compose -f compose.yaml -f compose.e2e.yaml config --quiet
+          GHIF_TOMBSTONE_REGISTER_DIR="$RUNNER_TEMP/ghif-independent" docker compose -f compose.yaml -f compose.tombstone-volume.yaml config --quiet
           docker compose config | grep -q 'http://127.0.0.1:8080/readyz'
           docker compose --profile processing config | grep -q 'http://127.0.0.1:8081/readyz'
           if docker compose --profile processing config | grep -q 'type: bind'; then

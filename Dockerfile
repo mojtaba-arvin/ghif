@@ -9,17 +9,20 @@ ENV CGO_ENABLED=0 GOOS=linux
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-RUN mkdir -p /out/tmp && chown 65532:65532 /out/tmp && \
+RUN mkdir -p /out/tmp /out/independent && chown 65532:65532 /out/tmp && \
     GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${VCS_REF}" -o /out/ghif ./cmd/ghif && \
     GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${VCS_REF}" -o /out/ghif-worker ./cmd/ghif-worker && \
-    GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/ghif-healthcheck ./cmd/ghif-healthcheck
+    GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/ghif-healthcheck ./cmd/ghif-healthcheck && \
+    GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/ghif-tombstones ./cmd/ghif-tombstones
 
 FROM scratch AS api
 LABEL org.opencontainers.image.title="Ghif API" org.opencontainers.image.source="https://github.com/mojtaba-arvin/ghif"
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/ghif /ghif
 COPY --from=build /out/ghif-healthcheck /ghif-healthcheck
+COPY --from=build /out/ghif-tombstones /ghif-tombstones
 COPY --from=build --chown=65532:65532 /out/tmp /tmp
+COPY --from=build --chown=65532:65532 /out/independent /var/lib/ghif-independent
 ENV TMPDIR=/tmp
 USER 65532:65532
 EXPOSE 8080

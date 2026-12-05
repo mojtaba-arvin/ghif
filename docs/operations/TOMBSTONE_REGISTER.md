@@ -12,7 +12,7 @@ The application can append account-deletion, direct-recording-deletion and sched
 
 All three variables are required together. If append, chain verification, file locking or `fsync` fails, the database transaction is rolled back and the destructive operation fails closed. Repeating the same intent is idempotent. The register contains only signed events and HMAC-derived opaque identifiers; it never stores canonical account/recording IDs or content.
 
-This write hook is not a restore apply engine. Legal-hold create/release events, isolated plan/apply replay, target backup checkpoint validation and signed reconciliation receipts remain outstanding under #88. Do not treat a successful append or verify as proof that an older restore has been reconciled.
+This write hook is not a restore apply engine. Operator hold create/release is integrated through #111 and appends the signed event before the database transaction. Isolated plan/apply replay, target backup checkpoint validation and signed reconciliation receipts remain outstanding under #88. Do not treat a successful append or verify as proof that an older restore has been reconciled.
 
 ## Verify before restore
 
@@ -23,11 +23,19 @@ Required operator environment:
 - `GHIF_TOMBSTONE_REGISTER_PATH`: mounted path to the externally preserved JSONL register.
 - `GHIF_TOMBSTONE_PUBLIC_KEY`: base64-encoded Ed25519 public key corresponding to the register signing key.
 
-Run:
+The API image includes the standalone operator binary. The default Compose configuration stores it in a dedicated named volume; production deployments can mount a separate disk with `compose.tombstone-volume.yaml` as described in [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md). Derive the public key from the configured private seed without printing the private key:
 
 ```sh
-GHIF_TOMBSTONE_REGISTER_PATH=/secure/recovery/deletions.jsonl GHIF_TOMBSTONE_PUBLIC_KEY="$TOMBSTONE_PUBLIC_KEY" go run ./cmd/ghif-tombstones verify
+docker compose exec -T api /ghif-tombstones public-key
 ```
+
+Set the printed value as `GHIF_TOMBSTONE_PUBLIC_KEY` in the operator environment, recreate the API service, then verify:
+
+```sh
+docker compose exec -T api /ghif-tombstones verify
+```
+
+Operator hold lifecycle commands are documented in [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md). They require `GHIF_DATABASE_URL`, the register path, signing key and identifier HMAC key in the API container. Create/release appends the signed event before committing the corresponding database transaction; an identical retry is safe after an interrupted commit.
 
 The command exits non-zero when the path is missing, the key is invalid, the source cannot be read, the event sequence/hash chain is inconsistent, or a signature/schema check fails. It never creates a missing register and never prints opaque account, recording, or hold references.
 
