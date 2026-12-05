@@ -22,7 +22,7 @@ Define a versioned, append-only register with a monotonic sequence and a hash-li
 - A minimal reason code, optional expiry, and for hold events only the validated SHA-256 external-reference hash and finite operator role. Never store the raw case reference or person identity. New events use schema v2; existing v1 events remain verifiable.
 - An Ed25519 signature over the canonical event bytes.
 
-The signing private key and HMAC key are operator-managed secrets kept outside Ghif's database/object-store backup set. The restore environment receives only the verification public key and the matching HMAC key through its secret manager. Key rotation must retain verification capability for every still-retained event. The event register must support immutable/versioned retention or an equivalent append-only guarantee in a separate failure domain.
+Persist the opaque hold reference in `recording_retention_exceptions.register_hold_ref`; this stable register identity survives regeneration of a local row UUID during restore. The signing private key and HMAC key are operator-managed secrets kept outside Ghif's database/object-store backup set. The restore environment receives only the verification public key and the matching HMAC key through its secret manager. Key rotation must retain verification capability for every still-retained event. The event register must support immutable/versioned retention or an equivalent append-only guarantee in a separate failure domain.
 
 ### 2. Write-before-delete rule
 
