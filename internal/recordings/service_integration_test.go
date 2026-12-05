@@ -707,17 +707,22 @@ func TestRetentionHoldLifecycleIsWriteBeforeCommitAndFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 1 || events[0].EventType != "retention_hold_created" {
-		t.Fatalf("expected one signed create event, got %+v", events)
+	if len(events) != 1 || events[0].EventType != "retention_hold_created" ||
+		events[0].SchemaVersion != tombstones.SchemaVersion ||
+		events[0].ReferenceHash != create.ReferenceHash || events[0].ActorRole != create.CreatedBy {
+		t.Fatalf("expected schema v2 create event with non-sensitive evidence metadata, got %+v", events)
 	}
 	raw, err := os.ReadFile(registerPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{first.userID, recordingID, holdID, create.ReferenceHash} {
+	for _, secret := range []string{first.userID, recordingID, holdID} {
 		if bytes.Contains(raw, []byte(secret)) {
-			t.Fatal("external register contains a canonical identifier or case-reference hash")
+			t.Fatal("external register contains a canonical identifier")
 		}
+	}
+	if !bytes.Contains(raw, []byte(create.ReferenceHash)) {
+		t.Fatal("external register omitted the validated non-sensitive reference hash")
 	}
 
 	if err = service.Release(ctx, retentionholds.ReleaseRequest{
@@ -738,8 +743,9 @@ func TestRetentionHoldLifecycleIsWriteBeforeCommitAndFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 2 || events[1].EventType != "retention_hold_released" {
-		t.Fatalf("expected immutable create/release event pair, got %+v", events)
+	if len(events) != 2 || events[1].EventType != "retention_hold_released" ||
+		events[1].SchemaVersion != tombstones.SchemaVersion || events[1].ActorRole != release.ReleasedBy {
+		t.Fatalf("expected immutable v2 create/release event pair with release actor role, got %+v", events)
 	}
 	var releasedAt *time.Time
 	if err = pool.QueryRow(ctx, "SELECT released_at FROM recording_retention_exceptions WHERE id=$1", holdID).Scan(&releasedAt); err != nil {
