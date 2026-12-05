@@ -209,6 +209,11 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 	for ref, created := range holdCreates {
 		createdBeforeCheckpoint := created.Sequence <= checkpoint.Sequence
 		_, present := snapshotHolds[ref]
+		state := holdStates[ref]
+		if created.SchemaVersion == LegacySchemaVersion && !state.released &&
+			(created.ExpiresAt == nil || evaluatedAt.Before(*created.ExpiresAt)) {
+			addConflict(created.Sequence, "manual_recovery_required", ref)
+		}
 		if createdBeforeCheckpoint != present {
 			addConflict(created.Sequence, "snapshot_hold_checkpoint_mismatch", ref)
 			continue
@@ -220,11 +225,6 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 					(hold.ReferenceHash != created.ReferenceHash || hold.ActorRole != created.ActorRole)) ||
 				!samePlanExpiry(hold.ExpiresAt, created.ExpiresAt) {
 				addConflict(created.Sequence, "snapshot_hold_metadata_mismatch", ref)
-			}
-			state := holdStates[ref]
-			if created.SchemaVersion == LegacySchemaVersion && !state.released &&
-				(created.ExpiresAt == nil || evaluatedAt.Before(*created.ExpiresAt)) {
-				addConflict(created.Sequence, "manual_recovery_required", ref)
 			}
 			if (hold.ReleasedAt != nil) != state.released {
 				addConflict(created.Sequence, "snapshot_hold_release_mismatch", ref)
