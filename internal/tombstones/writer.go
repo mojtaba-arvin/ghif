@@ -117,7 +117,7 @@ func (w *Writer) AppendRetentionHoldCreated(userID, recordingID, holdID, reasonC
 	if err != nil {
 		return err
 	}
-	holdRef, err := OpaqueRef(w.identifierKey, "hold", recordingID+"\x00"+holdID)
+	holdRef, err := w.RetentionHoldRef(recordingID, holdID)
 	if err != nil {
 		return err
 	}
