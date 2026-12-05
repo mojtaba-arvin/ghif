@@ -100,7 +100,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) error {
 			return ErrConflict
 		}
 		if err = s.writer.AppendRetentionHoldCreated(userID, request.RecordingID, request.HoldID,
-			request.ReasonCode, request.ExpiresAt); err != nil {
+			request.ReasonCode, request.ReferenceHash, request.CreatedBy, request.ExpiresAt); err != nil {
 			return errors.New("independent retention register rejected hold creation")
 		}
 		return tx.Commit(ctx)
@@ -132,7 +132,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) error {
 	}
 
 	if err = s.writer.AppendRetentionHoldCreated(userID, request.RecordingID, request.HoldID,
-		request.ReasonCode, request.ExpiresAt); err != nil {
+		request.ReasonCode, request.ReferenceHash, request.CreatedBy, request.ExpiresAt); err != nil {
 		return errors.New("independent retention register rejected hold creation")
 	}
 	_, err = tx.Exec(ctx, "INSERT INTO recording_retention_exceptions (id,recording_id,reason_code,reference_hash,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)",
@@ -152,7 +152,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) error {
 func (s *Service) Release(ctx context.Context, request ReleaseRequest) error {
 	if s == nil || s.pool == nil || s.writer == nil ||
 		request.HoldID == "" || !validOperatorRole(request.ReleasedBy) ||
-		!validReleaseReason(request.ReleaseReasonCode) {
+		!validReleaseReason(request.ReleaseReasonCode, request.ReleasedBy) {
 		return ErrInvalidRequest
 	}
 
@@ -197,17 +197,17 @@ func (s *Service) Release(ctx context.Context, request ReleaseRequest) error {
 		if releasedBy != request.ReleasedBy || releaseReason != request.ReleaseReasonCode {
 			return ErrConflict
 		}
-		if err = s.writer.AppendRetentionHoldReleased(userID, recordingID, request.HoldID, request.ReleaseReasonCode); err != nil {
+		if err = s.writer.AppendRetentionHoldReleased(userID, recordingID, request.HoldID, request.ReleaseReasonCode, request.ReleasedBy); err != nil {
 			return errors.New("independent retention register rejected hold release")
 		}
 		return tx.Commit(ctx)
 	}
 
-	if err = s.writer.AppendRetentionHoldReleased(userID, recordingID, request.HoldID, request.ReleaseReasonCode); err != nil {
+	if err = s.writer.AppendRetentionHoldReleased(userID, recordingID, request.HoldID, request.ReleaseReasonCode, request.ReleasedBy); err != nil {
 		return errors.New("independent retention register rejected hold release")
 	}
 	_, err = tx.Exec(ctx, "UPDATE recording_retention_exceptions SET released_at=now(),released_by=$2,release_reason_code=$3 WHERE id=$1 AND released_at IS NULL",
-		request.HoldID, request.ReleasedBy, request.ReleaseReasonCode)
+		request.HoldID, request.ReleasedBy, request.ReleaseReasonCode, request.ReleasedBy)
 	if err != nil {
 		return ErrConflict
 	}
