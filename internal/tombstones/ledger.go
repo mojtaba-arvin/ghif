@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	SchemaVersion = 1
+	SchemaVersion       = 2
+	LegacySchemaVersion = 1
 	maxLineBytes  = 1 << 20
 )
 
@@ -36,6 +37,8 @@ type Event struct {
 	HoldRef       string     `json:"hold_ref,omitempty"`
 	ReasonCode    string     `json:"reason_code,omitempty"`
 	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
+	ReferenceHash string     `json:"reference_hash,omitempty"`
+	ActorRole     string     `json:"actor_role,omitempty"`
 	Signature     string     `json:"signature"`
 }
 
@@ -51,6 +54,8 @@ type unsignedEvent struct {
 	HoldRef       string     `json:"hold_ref,omitempty"`
 	ReasonCode    string     `json:"reason_code,omitempty"`
 	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
+	ReferenceHash string     `json:"reference_hash,omitempty"`
+	ActorRole     string     `json:"actor_role,omitempty"`
 }
 
 func OpaqueRef(key []byte, kind, canonicalID string) (string, error) {
@@ -63,7 +68,10 @@ func OpaqueRef(key []byte, kind, canonicalID string) (string, error) {
 }
 
 func Append(path string, event Event, privateKey ed25519.PrivateKey) (Event, error) {
-	if len(privateKey) != ed25519.PrivateKeySize || !validEvent(event) {
+	if event.SchemaVersion == 0 {
+		event.SchemaVersion = SchemaVersion
+	}
+	if len(privateKey) != ed25519.PrivateKeySize || !supportedSchemaVersion(event.SchemaVersion) || !validEvent(event) {
 		return Event{}, ErrInvalidRegister
 	}
 	file, err := openRegister(path, true)
@@ -97,7 +105,6 @@ func Append(path string, event Event, privateKey ed25519.PrivateKey) (Event, err
 	if err = applyHoldLifecycle(holdState, event); err != nil {
 		return Event{}, err
 	}
-	event.SchemaVersion = SchemaVersion
 	event.Sequence = uint64(len(events) + 1)
 	event.PreviousHash = ""
 	if len(events) > 0 {
@@ -201,7 +208,7 @@ func readAndVerify(file *os.File, publicKey ed25519.PublicKey) ([]Event, error) 
 		if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 			return nil, ErrInvalidRegister
 		}
-		if event.SchemaVersion != SchemaVersion || event.Sequence != uint64(len(events)+1) ||
+		if !supportedSchemaVersion(event.SchemaVersion) || event.Sequence != uint64(len(events)+1) ||
 			event.PreviousHash != previous || event.EventID == "" {
 			return nil, ErrInvalidRegister
 		}
@@ -233,22 +240,58 @@ func readAndVerify(file *os.File, publicKey ed25519.PublicKey) ([]Event, error) 
 	return events, nil
 }
 
+func supportedSchemaVersion(version int) bool {
+	return version == LegacySchemaVersion || version == SchemaVersion
+}
+
 func validEvent(event Event) bool {
-	if event.EventID == "" {
+	if !validReferenceHash(event.EventID) || !supportedSchemaVersion(event.SchemaVersion) {
 		return false
 	}
 	switch event.EventType {
 	case "account_deleted":
-		return event.AccountRef != ""
+		return validReferenceHash(event.AccountRef) && event.RecordingRef == "" && event.HoldRef == "" &&
+			event.ReferenceHash == "" && event.ActorRole == ""
 	case "recording_deleted":
-		return event.AccountRef != "" && event.RecordingRef != ""
+		return validReferenceHash(event.AccountRef) && validReferenceHash(event.RecordingRef) && event.HoldRef == "" &&
+			event.ReferenceHash == "" && event.ActorRole == "" &&
+			(event.ReasonCode == "user_requested" || event.ReasonCode == "retention_expired")
 	case "retention_hold_created":
-		return event.AccountRef != "" && event.RecordingRef != "" && event.HoldRef != "" &&
-			(event.ReasonCode == "legal_hold" || event.ReasonCode == "regulatory_retention" || event.ReasonCode == "investigation")
+		if !validReferenceHash(event.AccountRef) || !validReferenceHash(event.RecordingRef) || !validReferenceHash(event.HoldRef) ||
+			(event.ReasonCode != "legal_hold" && event.ReasonCode != "regulatory_retention" && event.ReasonCode != "investigation") {
+			return false
+		}
+		if event.SchemaVersion == LegacySchemaVersion {
+			return event.ReferenceHash == "" && event.ActorRole == ""
+		}
+		return validReferenceHash(event.ReferenceHash) && validActorRole(event.ActorRole)
 	case "retention_hold_released":
-		return event.AccountRef != "" && event.RecordingRef != "" && event.HoldRef != "" &&
-			(event.ReasonCode == "hold_lifted" || event.ReasonCode == "expiry_confirmed" ||
-				event.ReasonCode == "superseded" || event.ReasonCode == "other")
+		if event.AccountRef == "" || event.RecordingRef == "" || event.HoldRef == "" ||
+			(event.ReasonCode != "hold_lifted" && event.ReasonCode != "expiry_confirmed" &&
+				event.ReasonCode != "superseded" && event.ReasonCode != "other") {
+			return false
+		}
+		if event.SchemaVersion == LegacySchemaVersion {
+			return event.ReferenceHash == "" && event.ActorRole == ""
+		}
+		return event.ReferenceHash == "" && validActorRole(event.ActorRole)
+	default:
+		return false
+	}
+}
+
+func validReferenceHash(value string) bool {
+	if len(value) != 64 || strings.ToLower(value) != value {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
+
+func validActorRole(value string) bool {
+	switch value {
+	case "privacy-operator", "security-operator", "compliance-operator", "system-operator":
+		return true
 	default:
 		return false
 	}
@@ -259,7 +302,7 @@ func toUnsigned(event Event) unsignedEvent {
 		SchemaVersion: event.SchemaVersion, Sequence: event.Sequence, EventID: event.EventID,
 		PreviousHash: event.PreviousHash, CreatedAt: event.CreatedAt, EventType: event.EventType,
 		AccountRef: event.AccountRef, RecordingRef: event.RecordingRef, HoldRef: event.HoldRef,
-		ReasonCode: event.ReasonCode, ExpiresAt: event.ExpiresAt,
+		ReasonCode: event.ReasonCode, ExpiresAt: event.ExpiresAt, ReferenceHash: event.ReferenceHash, ActorRole: event.ActorRole,
 	}
 }
 
@@ -270,9 +313,23 @@ func sameIntent(a, b Event) bool {
 		return false
 	}
 	if a.ExpiresAt == nil || b.ExpiresAt == nil {
-		return a.ExpiresAt == nil && b.ExpiresAt == nil
+		if a.ExpiresAt != nil || b.ExpiresAt != nil {
+			return false
+		}
+	} else if !a.ExpiresAt.Equal(*b.ExpiresAt) {
+		return false
 	}
-	return a.ExpiresAt.Equal(*b.ExpiresAt)
+	// A legacy v1 event cannot contain the v2 evidence metadata. An identical
+	// retry must remain idempotent without rewriting or re-signing that event.
+	if a.SchemaVersion == LegacySchemaVersion && b.SchemaVersion == SchemaVersion &&
+		a.ReferenceHash == "" && a.ActorRole == "" {
+		return true
+	}
+	if b.SchemaVersion == LegacySchemaVersion && a.SchemaVersion == SchemaVersion &&
+		b.ReferenceHash == "" && b.ActorRole == "" {
+		return true
+	}
+	return a.ReferenceHash == b.ReferenceHash && a.ActorRole == b.ActorRole
 }
 
 type holdLifecycle struct {
