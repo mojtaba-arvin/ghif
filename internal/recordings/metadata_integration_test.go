@@ -52,7 +52,7 @@ func newMetadataIntegration(t *testing.T) (*MetadataService, *pgxpool.Pool, test
 		identity.DisabledDelivery{},
 		tokenManager,
 		[]byte("metadata-test-otp-pepper-32-bytes"),
-		[]byte("metadata-test-refresh-pepper-32"),
+		[]byte("metadata-test-refresh-pepper-32-bytes"),
 	)
 	if err != nil {
 		t.Fatal(err)
