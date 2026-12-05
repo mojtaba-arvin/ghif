@@ -40,7 +40,7 @@ func main() {
 
 func run(args []string, getenv environment, output io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: ghif-tombstones verify | hold-create | hold-release")
+		return errors.New("usage: ghif-tombstones verify | public-key | hold-create | hold-release")
 	}
 	switch args[0] {
 	case "verify":
@@ -52,7 +52,7 @@ func run(args []string, getenv environment, output io.Writer) error {
 	case "hold-release":
 		return runHoldRelease(args[1:], getenv, output)
 	default:
-		return errors.New("usage: ghif-tombstones verify | hold-create | hold-release")
+		return errors.New("usage: ghif-tombstones verify | public-key | hold-create | hold-release")
 	}
 }
 
