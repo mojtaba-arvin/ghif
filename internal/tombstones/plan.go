@@ -154,6 +154,7 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 	}
 	recordings := make(map[string]SnapshotRecording, len(snapshot.Recordings))
 	snapshotHolds := make(map[string]SnapshotHold)
+	snapshotHoldOwners := make(map[string]SnapshotRecording)
 	for _, recording := range snapshot.Recordings {
 		if !validReferenceHash(recording.Ref) || !validReferenceHash(recording.AccountRef) ||
 			recording.ResultRows < 0 || recording.ProviderReferences < 0 {
@@ -172,6 +173,7 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 				return ReadOnlyPlan{}, ErrInvalidRestorePlan
 			}
 			snapshotHolds[hold.Ref] = hold
+			snapshotHoldOwners[hold.Ref] = recording
 		}
 		recordings[recording.Ref] = recording
 	}
@@ -228,8 +230,14 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 		}
 	}
 	for ref := range snapshotHolds {
-		if _, exists := holdCreates[ref]; !exists {
+		created, exists := holdCreates[ref]
+		if !exists {
 			addConflict(checkpoint.Sequence, "snapshot_hold_missing_register_event", ref)
+			continue
+		}
+		owner := snapshotHoldOwners[ref]
+		if owner.Ref != created.RecordingRef || owner.AccountRef != created.AccountRef {
+			addConflict(created.Sequence, "snapshot_hold_scope_mismatch", ref)
 		}
 	}
 

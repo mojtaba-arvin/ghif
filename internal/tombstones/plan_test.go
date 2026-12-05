@@ -191,3 +191,35 @@ func TestBuildReadOnlyPlanAllowsCleanupAfterHoldExpiry(t *testing.T) {
 		t.Fatalf("expired hold must not be reported as an active retention exception: %+v", plan)
 	}
 }
+
+func TestBuildReadOnlyPlanRejectsSnapshotHoldOnWrongRecording(t *testing.T) {
+	publicKey, events := signedPlanEvents(t, Event{
+		SchemaVersion: SchemaVersion, EventID: strings.Repeat("a", 64),
+		EventType: "retention_hold_created", AccountRef: strings.Repeat("a", 64),
+		RecordingRef: strings.Repeat("b", 64), HoldRef: strings.Repeat("c", 64),
+		ReasonCode: "legal_hold", ReferenceHash: strings.Repeat("d", 64), ActorRole: "privacy-operator",
+	})
+	snapshot := baseSnapshot(1, events[0].EventHash)
+	snapshot.Recordings = append(snapshot.Recordings, SnapshotRecording{
+		Ref: strings.Repeat("e", 64), AccountRef: strings.Repeat("a", 64),
+		Holds: []SnapshotHold{{
+			Ref: strings.Repeat("c", 64), ReasonCode: "legal_hold",
+			ReferenceHash: strings.Repeat("d", 64), ActorRole: "privacy-operator",
+		}},
+	})
+	plan, err := BuildReadOnlyPlan(events, publicKey,
+		RestoreCheckpoint{BackupID: snapshot.BackupID, Sequence: 1, EventHash: events[0].EventHash},
+		snapshot, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, conflict := range plan.Conflicts {
+		if conflict.Code == "snapshot_hold_scope_mismatch" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("snapshot hold attached to the wrong recording must fail closed: %+v", plan.Conflicts)
+	}
+}
