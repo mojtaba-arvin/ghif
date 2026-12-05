@@ -203,7 +203,6 @@ func TestWriterRejectsHoldReleaseWithoutMatchingPriorCreate(t *testing.T) {
 	}
 }
 
-
 func TestVerifySupportsLegacyV1AndCurrentV2HoldEvents(t *testing.T) {
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -280,7 +279,6 @@ func TestV2HoldEventsRejectInvalidEvidenceMetadata(t *testing.T) {
 		}
 	}
 }
-
 
 func TestV2ReleaseRetryRecognizesLegacyV1Release(t *testing.T) {
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)

@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
-var ErrInvalidWriter = errors.New("deletion tombstone writer configuration is invalid")
+var (
+	ErrInvalidWriter = errors.New("deletion tombstone writer configuration is invalid")
+	ErrConflict      = errors.New("retention hold event conflicts with existing intent")
+)
 
 // Writer appends content-free deletion intent to the independent signed register.
 // It is deliberately separate from PostgreSQL so a database restore cannot roll
@@ -159,6 +163,7 @@ func (w *Writer) AppendRetentionHoldCreated(userID, recordingID, holdID, reasonC
 	_, err = Append(w.path, candidate, w.privateKey)
 	return err
 }
+
 // AppendRetentionHoldReleased appends a separate release event; the original
 // hold event remains immutable in the signed register.
 func (w *Writer) AppendRetentionHoldReleased(userID, recordingID, holdID, releaseReasonCode, actorRole string) error {
