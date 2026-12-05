@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
@@ -21,6 +22,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/mojtaba-arvin/ghif/internal/database"
+	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 )
 
 func main() {
@@ -191,6 +193,64 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("write backup checksum manifest: %w", err)
 	}
 
+	// Keep deletion intent outside the paired database/object backup. The
+	// restore below intentionally demonstrates the pre-replay resurrection
+	// condition that #115/#116 will later close.
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return fmt.Errorf("generate disposable tombstone signing key: %w", err)
+	}
+	identifierKey := make([]byte, 32)
+	if _, err = rand.Read(identifierKey); err != nil {
+		return fmt.Errorf("generate disposable tombstone identifier key: %w", err)
+	}
+	registerDir, err := os.MkdirTemp("", "ghif-independent-register-")
+	if err != nil {
+		return fmt.Errorf("create independent tombstone fixture directory: %w", err)
+	}
+	defer os.RemoveAll(registerDir)
+	registerPath := filepath.Join(registerDir, "tombstones.jsonl")
+	writer, err := tombstones.NewWriter(registerPath, privateKey, identifierKey)
+	if err != nil {
+		return fmt.Errorf("create independent tombstone writer: %w", err)
+	}
+	if err = writer.AppendRecordingDeleted(userID, recordingID, "user_requested"); err != nil {
+		return fmt.Errorf("append recording deletion event after backup: %w", err)
+	}
+	if err = writer.AppendAccountDeleted(userID); err != nil {
+		return fmt.Errorf("append account deletion event after backup: %w", err)
+	}
+	events, err := tombstones.Verify(registerPath, publicKey)
+	if err != nil || len(events) != 2 {
+		return errors.New("independent tombstone fixture did not verify as two events")
+	}
+	if relative, relErr := filepath.Rel(backupDir, registerPath); relErr != nil ||
+		relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(os.PathSeparator))) {
+		return errors.New("independent tombstone register unexpectedly resides inside the paired backup directory")
+	}
+	if _, err = sourceConn.Exec(ctx, "DELETE FROM recordings WHERE id=$1", recordingID); err != nil {
+		return fmt.Errorf("delete source recording after backup: %w", err)
+	}
+	if _, err = sourceConn.Exec(ctx, "DELETE FROM devices WHERE id=$1", deviceID); err != nil {
+		return fmt.Errorf("delete source device after backup: %w", err)
+	}
+	if _, err = sourceConn.Exec(ctx, "DELETE FROM users WHERE id=$1", userID); err != nil {
+		return fmt.Errorf("delete source account after backup: %w", err)
+	}
+	if err = client.RemoveObject(ctx, sourceBucket, objectKey, minio.RemoveObjectOptions{}); err != nil {
+		return fmt.Errorf("delete source object after backup: %w", err)
+	}
+	var sourceRecordingCount int
+	if err = sourceConn.QueryRow(ctx, "SELECT count(*) FROM recordings WHERE id=$1", recordingID).Scan(&sourceRecordingCount); err != nil {
+		return fmt.Errorf("verify source recording deletion: %w", err)
+	}
+	if sourceRecordingCount != 0 {
+		return errors.New("source recording remained after post-backup deletion")
+	}
+	if _, statErr := client.StatObject(ctx, sourceBucket, objectKey, minio.StatObjectOptions{}); statErr == nil {
+		return errors.New("source object remained after post-backup deletion")
+	}
+
 	parsedURL, err := url.Parse(databaseURL)
 	if err != nil || (parsedURL.Scheme != "postgres" && parsedURL.Scheme != "postgresql") {
 		return errors.New("GHIF_TEST_DATABASE_URL must be a postgres:// or postgresql:// URI")
@@ -321,8 +381,8 @@ func run(ctx context.Context) error {
 	if runID == "" {
 		runID = "local"
 	}
-	fmt.Printf("backup/restore drill passed: commit=%s run=%s users=1 devices=1 recordings=1 object_size=%d sha256=%s restore_duration=%s total_duration=%s\n",
-		commit, runID, len(restoredBytes), expectedHash, restoreDuration, time.Since(started).Round(time.Millisecond))
+	fmt.Printf("backup/restore pre-replay fixture passed: commit=%s run=%s tombstone_events=%d source_deleted=true pre_replay_resurrection=confirmed replay=not_yet_available restored_users=1 restored_devices=1 restored_recordings=1 object_size=%d sha256=%s restore_duration=%s total_duration=%s\\n",
+		commit, runID, len(events), len(restoredBytes), expectedHash, restoreDuration, time.Since(started).Round(time.Millisecond))
 	return nil
 }
 

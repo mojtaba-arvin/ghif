@@ -161,3 +161,10 @@ Before publishing or upgrading a self-hosted release:
 - [ ] Record the restore-drill workflow evidence from Issue #49; do not infer RPO/RTO from a backup's existence.
 - [ ] Decide and document whether rollback is supported for this release. If a down migration is destructive or unsafe, specify forward recovery.
 - [ ] Publish upgrade notes, known limitations and the exact recovery procedure with the release.
+
+
+## Tombstone pre-replay fixture
+
+The pull-request restore drill now creates a separate ephemeral signed register, captures the paired PostgreSQL/MinIO backup, appends recording/account deletion events after that checkpoint, deletes the source rows and object, and restores the older paired backup into isolated resources. It verifies that the register remains outside the backup and that the pre-replay restore would resurrect the deleted fixture. The command labels this explicitly as `pre_replay_resurrection=confirmed` and `replay=not_yet_available`.
+
+This is a negative-control fixture, **not** successful deletion reconciliation and not permission to expose the restored service. The read-only plan (#115), explicit apply and signed receipt (#116), and final restore harness assertions (#117) must prove that replay removes the resurrected data and preserves active holds before #88 can close.
