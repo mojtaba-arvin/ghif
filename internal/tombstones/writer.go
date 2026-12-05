@@ -98,7 +98,7 @@ func (w *Writer) RetentionHoldRef(recordingID, holdID string) (string, error) {
 	if w == nil || recordingID == "" || holdID == "" || len(w.identifierKey) < 32 {
 		return "", ErrInvalidWriter
 	}
-	return OpaqueRef(w.identifierKey, "hold", recordingID+"\\x00"+holdID)
+	return OpaqueRef(w.identifierKey, "hold", recordingID+"\x00"+holdID)
 }
 
 // AppendRetentionHoldCreated records a content-free, independently verifiable
