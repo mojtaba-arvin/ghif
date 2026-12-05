@@ -160,3 +160,34 @@ func TestBuildReadOnlyPlanRequiresManualRecoveryForLegacyActiveHold(t *testing.T
 		t.Fatalf("manual recovery conflict missing: %+v", plan.Conflicts)
 	}
 }
+
+func TestBuildReadOnlyPlanAllowsCleanupAfterHoldExpiry(t *testing.T) {
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	evaluatedAt := expiresAt.Add(time.Second)
+	publicKey, events := signedPlanEvents(t,
+		Event{
+			SchemaVersion: SchemaVersion, EventID: strings.Repeat("f", 64),
+			EventType: "retention_hold_created", AccountRef: strings.Repeat("a", 64),
+			RecordingRef: strings.Repeat("b", 64), HoldRef: strings.Repeat("c", 64),
+			ReasonCode: "legal_hold", ExpiresAt: &expiresAt,
+			ReferenceHash: strings.Repeat("d", 64), ActorRole: "privacy-operator",
+		},
+		Event{
+			EventID: strings.Repeat("e", 64), EventType: "recording_deleted",
+			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64),
+			ReasonCode: "user_requested",
+		},
+	)
+	snapshot := baseSnapshot(0, "")
+	plan, err := BuildReadOnlyPlan(events, publicKey, RestoreCheckpoint{BackupID: snapshot.BackupID}, snapshot, evaluatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Actions) != 2 || plan.Actions[0].Operation != "restore_hold" ||
+		plan.Actions[1].Operation != "cleanup_recording" {
+		t.Fatalf("expired hold must not block cleanup: %+v", plan.Actions)
+	}
+	if plan.Summary.RecordingsToClean != 1 || plan.Summary.RetentionExceptions != 0 || len(plan.Conflicts) != 0 {
+		t.Fatalf("expired hold must not be reported as an active retention exception: %+v", plan)
+	}
+}
