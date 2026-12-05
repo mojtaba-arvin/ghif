@@ -88,16 +88,16 @@ func TestWriterAppendsRetentionHoldLifecycleWithoutContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	expiry := time.Date(2030, 1, 2, 3, 4, 5, 0, time.FixedZone("test", 3600))
-	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "legal_hold", &expiry); err != nil {
+	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "legal_hold", strings.Repeat("a", 64), "privacy-operator", &expiry); err != nil {
 		t.Fatal(err)
 	}
-	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "legal_hold", &expiry); err != nil {
+	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "legal_hold", strings.Repeat("a", 64), "privacy-operator", &expiry); err != nil {
 		t.Fatal(err)
 	}
-	if err = writer.AppendRetentionHoldReleased("user-1", "recording-1", "hold-1", "hold_lifted"); err != nil {
+	if err = writer.AppendRetentionHoldReleased("user-1", "recording-1", "hold-1", "hold_lifted", "security-operator"); err != nil {
 		t.Fatal(err)
 	}
-	if err = writer.AppendRetentionHoldReleased("user-1", "recording-1", "hold-1", "hold_lifted"); err != nil {
+	if err = writer.AppendRetentionHoldReleased("user-1", "recording-1", "hold-1", "hold_lifted", "security-operator"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -137,16 +137,16 @@ func TestWriterRejectsInvalidRetentionHoldEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "free-form", nil); err == nil {
+	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "free-form", strings.Repeat("a", 64), "privacy-operator", nil); err == nil {
 		t.Fatal("unknown hold reason must be rejected")
 	}
-	if err = writer.AppendRetentionHoldReleased("user-1", "recording-1", "hold-1", "free-form"); err == nil {
+	if err = writer.AppendRetentionHoldReleased("user-1", "recording-1", "hold-1", "free-form", "privacy-operator"); err == nil {
 		t.Fatal("unknown release reason must be rejected")
 	}
 	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "legal_hold", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "investigation", nil); err == nil {
+	if err = writer.AppendRetentionHoldCreated("user-1", "recording-1", "hold-1", "investigation", strings.Repeat("a", 64), "privacy-operator", nil); err == nil {
 		t.Fatal("reusing a hold event ID with different intent must fail closed")
 	}
 }
@@ -162,10 +162,10 @@ func TestWriterRejectsRetentionHoldReplayWithChangedExpiry(t *testing.T) {
 	}
 	firstExpiry := time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)
 	secondExpiry := firstExpiry.Add(24 * time.Hour)
-	if err = writer.AppendRetentionHoldCreated("user-2", "recording-2", "hold-2", "legal_hold", &firstExpiry); err != nil {
+	if err = writer.AppendRetentionHoldCreated("user-2", "recording-2", "hold-2", "legal_hold", strings.Repeat("b", 64), "compliance-operator", &firstExpiry); err != nil {
 		t.Fatal(err)
 	}
-	if err = writer.AppendRetentionHoldCreated("user-2", "recording-2", "hold-2", "legal_hold", &secondExpiry); err == nil {
+	if err = writer.AppendRetentionHoldCreated("user-2", "recording-2", "hold-2", "legal_hold", strings.Repeat("b", 64), "compliance-operator", &secondExpiry); err == nil {
 		t.Fatal("replaying a hold with a changed expiry must fail closed")
 	}
 }
@@ -179,22 +179,22 @@ func TestWriterRejectsHoldReleaseWithoutMatchingPriorCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = writer.AppendRetentionHoldReleased("user-3", "recording-3", "hold-3", "hold_lifted"); err == nil {
+	if err = writer.AppendRetentionHoldReleased("user-3", "recording-3", "hold-3", "hold_lifted", "security-operator"); err == nil {
 		t.Fatal("release without a prior create must fail closed")
 	}
 	if err = writer.AppendRetentionHoldCreated("user-3", "recording-3", "hold-3", "legal_hold", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = writer.AppendRetentionHoldReleased("another-user", "recording-3", "hold-3", "hold_lifted"); err == nil {
+	if err = writer.AppendRetentionHoldReleased("another-user", "recording-3", "hold-3", "hold_lifted", "security-operator"); err == nil {
 		t.Fatal("hold release by a different account must fail closed")
 	}
-	if err = writer.AppendRetentionHoldReleased("user-3", "another-recording", "hold-3", "hold_lifted"); err == nil {
+	if err = writer.AppendRetentionHoldReleased("user-3", "another-recording", "hold-3", "hold_lifted", "security-operator"); err == nil {
 		t.Fatal("hold release for a different recording must fail closed")
 	}
-	if err = writer.AppendRetentionHoldReleased("user-3", "recording-3", "hold-3", "hold_lifted"); err != nil {
+	if err = writer.AppendRetentionHoldReleased("user-3", "recording-3", "hold-3", "hold_lifted", "security-operator"); err != nil {
 		t.Fatal(err)
 	}
-	if err = writer.AppendRetentionHoldReleased("user-3", "recording-3", "hold-3", "hold_lifted"); err != nil {
+	if err = writer.AppendRetentionHoldReleased("user-3", "recording-3", "hold-3", "hold_lifted", "security-operator"); err != nil {
 		t.Fatal("identical release replay must be idempotent:", err)
 	}
 }
