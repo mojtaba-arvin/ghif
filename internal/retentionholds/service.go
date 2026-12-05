@@ -233,7 +233,7 @@ func (s *Service) Release(ctx context.Context, request ReleaseRequest) error {
 		return tx.Commit(ctx)
 	}
 
-	if err = s.writer.AppendRetentionHoldReleased(userID, recordingID, request.HoldID, request.ReleaseReasonCode, request.ReleasedBy); err != nil {
+	if err = s.writer.AppendRetentionHoldReleasedWithRef(userID, recordingID, registerHoldRef, request.ReleaseReasonCode, request.ReleasedBy); err != nil {
 		return errors.New("independent retention register rejected hold release")
 	}
 	_, err = tx.Exec(ctx, "UPDATE recording_retention_exceptions SET released_at=now(),released_by=$2,release_reason_code=$3,register_hold_ref=$4 WHERE id=$1 AND released_at IS NULL",
