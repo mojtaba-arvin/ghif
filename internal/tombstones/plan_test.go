@@ -370,3 +370,30 @@ func TestBuildReadOnlyPlanRejectsUnknownEventType(t *testing.T) {
 		t.Fatal("unknown event type must fail closed")
 	}
 }
+
+func TestBuildReadOnlyPlanRequiresManualRecoveryForLegacyHoldAtCheckpoint(t *testing.T) {
+	publicKey, events := signedPlanEvents(t, Event{
+		SchemaVersion: LegacySchemaVersion, EventID: strings.Repeat("a", 64),
+		EventType: "retention_hold_created", AccountRef: strings.Repeat("a", 64),
+		RecordingRef: strings.Repeat("b", 64), HoldRef: strings.Repeat("c", 64),
+		ReasonCode: "legal_hold",
+	})
+	snapshot := baseSnapshot(1, events[0].EventHash)
+	snapshot.Recordings[0].Holds = []SnapshotHold{{
+		Ref: strings.Repeat("c", 64), ReasonCode: "legal_hold",
+	}}
+	plan, err := BuildReadOnlyPlan(events, publicKey,
+		checkpointForPlan(publicKey, snapshot, 1, events[0].EventHash), snapshot, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, conflict := range plan.Conflicts {
+		if conflict.Code == "manual_recovery_required" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("legacy active hold present at restore checkpoint must require manual recovery: %+v", plan.Conflicts)
+	}
+}

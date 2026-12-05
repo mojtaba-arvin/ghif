@@ -222,6 +222,10 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 				addConflict(created.Sequence, "snapshot_hold_metadata_mismatch", ref)
 			}
 			state := holdStates[ref]
+			if created.SchemaVersion == LegacySchemaVersion && !state.released &&
+				(created.ExpiresAt == nil || evaluatedAt.Before(*created.ExpiresAt)) {
+				addConflict(created.Sequence, "manual_recovery_required", ref)
+			}
 			if (hold.ReleasedAt != nil) != state.released {
 				addConflict(created.Sequence, "snapshot_hold_release_mismatch", ref)
 			}
