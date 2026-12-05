@@ -17,7 +17,9 @@ func signedPlanEvents(t *testing.T, input ...Event) (ed25519.PublicKey, []Event)
 	}
 	path := filepath.Join(t.TempDir(), "register.jsonl")
 	for _, event := range input {
-		if _, err = Append(path, event, privateKey); err != nil { t.Fatal(err) }
+		if _, err = Append(path, event, privateKey); err != nil {
+			t.Fatal(err)
+		}
 	}
 	events, err := Verify(path, publicKey)
 	if err != nil {
