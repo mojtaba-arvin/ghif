@@ -359,6 +359,10 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 		}
 	}
 
+	// addConflict appends to the local slice captured before plan construction.
+	// Copy its final contents into the plan after all event-time conflicts are collected.
+	plan.Conflicts = conflicts
+
 	sort.SliceStable(plan.Actions, func(i, j int) bool {
 		return plan.Actions[i].Sequence < plan.Actions[j].Sequence
 	})
