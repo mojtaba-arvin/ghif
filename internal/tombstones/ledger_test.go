@@ -69,7 +69,8 @@ func TestVerifyRejectsTamperingAndWrongKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "register.jsonl")
-	if _, err = Append(path, Event{EventID: "e1", EventType: "account_deleted", AccountRef: "a1"}, privateKey); err != nil {
+	eventID := strings.Repeat("1", 64)
+	if _, err = Append(path, Event{EventID: eventID, EventType: "account_deleted", AccountRef: strings.Repeat("a", 64)}, privateKey); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = Verify(path, otherPublic); err == nil {
@@ -79,7 +80,6 @@ func TestVerifyRejectsTamperingAndWrongKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eventID := strings.Repeat("1", 64)
 	if !bytes.Contains(data, []byte(`"event_id":"`+eventID+`"`)) {
 		t.Fatal("expected serialized event ID in register")
 	}
