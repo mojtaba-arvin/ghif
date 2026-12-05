@@ -763,6 +763,13 @@ func TestRetentionHoldLifecycleIsWriteBeforeCommitAndFailsClosed(t *testing.T) {
 		events[1].SchemaVersion != tombstones.SchemaVersion || events[1].ActorRole != release.ReleasedBy || events[1].HoldRef != registerHoldRef {
 		t.Fatalf("expected immutable v2 create/release event pair with release actor role, got %+v", events)
 	}
+	raw, err = os.ReadFile(registerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte(recoveredHoldID)) {
+		t.Fatal("external register contains the regenerated local hold row UUID")
+	}
 	var releasedAt *time.Time
 	if err = pool.QueryRow(ctx, "SELECT released_at FROM recording_retention_exceptions WHERE id=$1", recoveredHoldID).Scan(&releasedAt); err != nil {
 		t.Fatal(err)
