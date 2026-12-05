@@ -309,13 +309,27 @@ func toUnsigned(event Event) unsignedEvent {
 func sameIntent(a, b Event) bool {
 	if a.EventType != b.EventType || a.AccountRef != b.AccountRef ||
 		a.RecordingRef != b.RecordingRef || a.HoldRef != b.HoldRef ||
-		a.ReasonCode != b.ReasonCode || a.ReferenceHash != b.ReferenceHash || a.ActorRole != b.ActorRole {
+		a.ReasonCode != b.ReasonCode {
 		return false
 	}
 	if a.ExpiresAt == nil || b.ExpiresAt == nil {
-		return a.ExpiresAt == nil && b.ExpiresAt == nil
+		if a.ExpiresAt != nil || b.ExpiresAt != nil {
+			return false
+		}
+	} else if !a.ExpiresAt.Equal(*b.ExpiresAt) {
+		return false
 	}
-	return a.ExpiresAt.Equal(*b.ExpiresAt)
+	// A legacy v1 event cannot contain the v2 evidence metadata. An identical
+	// retry must remain idempotent without rewriting or re-signing that event.
+	if a.SchemaVersion == LegacySchemaVersion && b.SchemaVersion == SchemaVersion &&
+		a.ReferenceHash == "" && a.ActorRole == "" {
+		return true
+	}
+	if b.SchemaVersion == LegacySchemaVersion && a.SchemaVersion == SchemaVersion &&
+		b.ReferenceHash == "" && b.ActorRole == "" {
+		return true
+	}
+	return a.ReferenceHash == b.ReferenceHash && a.ActorRole == b.ActorRole
 }
 
 type holdLifecycle struct {
