@@ -33,6 +33,8 @@ func TestVerifyRestoreReceiptRejectsWrongBackupAndStaleRegisterHead(t *testing.T
 	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, fixture.snapshot.BackupID); !errors.Is(err, ErrRestoreNotReconciled) {
 		t.Fatalf("receipt that does not cover the current register head must fail, got %v", err)
 	}
+}
+
 func TestVerifyRestoreReceiptRejectsMismatchedSummaryCounts(t *testing.T) {
 	fixture := newApplyFixture(t,
 		Event{EventID: strings.Repeat("e", 64), EventType: "account_deleted", AccountRef: strings.Repeat("a", 64)},
@@ -60,4 +62,3 @@ func TestVerifyRestoreReceiptRejectsMismatchedSummaryCounts(t *testing.T) {
 	}
 }
 
-}
