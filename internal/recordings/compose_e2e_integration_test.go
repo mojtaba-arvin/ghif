@@ -188,7 +188,6 @@ func TestComposeProcessingEndToEnd(t *testing.T) {
 	}
 }
 
-
 func TestComposeRemoteVaultPartTransferUsesMinIO(t *testing.T) {
 	recordingService, _, _, pool, owner, _, ctx, authService := newRecordingIntegrationWithAuth(t)
 	metadataService, err := NewMetadataService(pool, time.Hour)
