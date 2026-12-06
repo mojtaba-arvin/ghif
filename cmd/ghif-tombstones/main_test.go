@@ -95,7 +95,6 @@ func TestVerifyCommandFailsClosedForMissingSource(t *testing.T) {
 	}
 }
 
-
 func TestVerifyReceiptsCommandReportsAggregateMetadataOnly(t *testing.T) {
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -103,18 +102,18 @@ func TestVerifyReceiptsCommandReportsAggregateMetadataOnly(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "receipts.jsonl")
 	receipt := tombstones.ReconciliationReceipt{
-		Version: 1,
-		BackupID: "backup-2026-12-06",
-		CheckpointSequence: 2,
-		CheckpointHash: strings.Repeat("a", 64),
-		EventFrom: 3,
-		EventThrough: 4,
-		RegisterHeadHash: strings.Repeat("b", 64),
+		Version:              1,
+		BackupID:             "backup-2026-12-06",
+		CheckpointSequence:   2,
+		CheckpointHash:       strings.Repeat("a", 64),
+		EventFrom:            3,
+		EventThrough:         4,
+		RegisterHeadHash:     strings.Repeat("b", 64),
 		SourceKeyFingerprint: strings.Repeat("c", 64),
-		PlanID: "restore-" + strings.Repeat("d", 24),
-		PlanHash: strings.Repeat("e", 64),
-		AppliedThrough: 4,
-		Summary: tombstones.ReceiptSummary{Applied: 2},
+		PlanID:               "restore-" + strings.Repeat("d", 24),
+		PlanHash:             strings.Repeat("e", 64),
+		AppliedThrough:       4,
+		Summary:              tombstones.ReceiptSummary{Applied: 2},
 		Outcomes: []tombstones.ReceiptOutcome{
 			{Sequence: 3, EventID: strings.Repeat("1", 64), Operation: "fence_account", Result: "applied"},
 			{Sequence: 4, EventID: strings.Repeat("2", 64), Operation: "cleanup_recording", Result: "applied"},
@@ -125,7 +124,7 @@ func TestVerifyReceiptsCommandReportsAggregateMetadataOnly(t *testing.T) {
 	}
 	env := map[string]string{
 		"GHIF_TOMBSTONE_RECEIPT_PATH": path,
-		"GHIF_TOMBSTONE_PUBLIC_KEY": base64.StdEncoding.EncodeToString(publicKey),
+		"GHIF_TOMBSTONE_PUBLIC_KEY":   base64.StdEncoding.EncodeToString(publicKey),
 	}
 	var output bytes.Buffer
 	if err = run([]string{"verify-receipts"}, func(key string) string { return env[key] }, &output); err != nil {

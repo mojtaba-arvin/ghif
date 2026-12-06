@@ -118,7 +118,6 @@ func runVerify(args []string, getenv environment, output io.Writer) error {
 	return nil
 }
 
-
 func runVerifyReceipts(args []string, getenv environment, output io.Writer) error {
 	if len(args) != 0 {
 		return errors.New("usage: ghif-tombstones verify-receipts")
