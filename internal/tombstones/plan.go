@@ -349,7 +349,7 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 				activePlanHold(holdStates, event.AccountRef, event.RecordingRef, evaluatedAt) == "" {
 				plan.Actions = append(plan.Actions, PlanAction{
 					Sequence: event.Sequence, EventID: event.EventID, Operation: "cleanup_recording",
-					Outcome: "apply_after_hold_release", AccountRef: recording.AccountRef,
+					Outcome: "apply", AccountRef: recording.AccountRef,
 					RecordingRef: recording.Ref, ObjectPresent: recording.ObjectPresent,
 					ResultRows: recording.ResultRows, ProviderReferences: recording.ProviderReferences,
 				})
