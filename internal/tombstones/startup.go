@@ -71,6 +71,7 @@ func validateReceiptOutcomesAgainstEvents(receipt ReconciliationReceipt, events 
 	if len(receipt.Outcomes) != expectedCount {
 		return fmt.Errorf("%w: receipt does not contain one outcome for every replay event", ErrInvalidReceipt)
 	}
+	var appliedCount, alreadyCount, preservedCount int
 	for index, outcome := range receipt.Outcomes {
 		event := events[int(receipt.CheckpointSequence)+index]
 		if outcome.Sequence != event.Sequence || outcome.EventID != event.EventID {
@@ -90,6 +91,20 @@ func validateReceiptOutcomesAgainstEvents(receipt ReconciliationReceipt, events 
 		} else if outcome.ReasonCode != "" {
 			return fmt.Errorf("%w: non-preserved outcome must not contain a reason code", ErrInvalidReceipt)
 		}
+		switch outcome.Result {
+		case "applied":
+			appliedCount++
+		case "already_applied":
+			alreadyCount++
+		case "preserved":
+			preservedCount++
+		}
+	}
+	if receipt.Summary.Applied != appliedCount ||
+		receipt.Summary.AlreadyApplied != alreadyCount ||
+		receipt.Summary.Preserved != preservedCount ||
+		receipt.Summary.RetentionExceptions < preservedCount {
+		return fmt.Errorf("%w: receipt summary counts do not match per-event outcomes", ErrInvalidReceipt)
 	}
 	return nil
 }

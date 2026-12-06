@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"time"
 )
 
@@ -66,7 +65,7 @@ func ApplyReadOnlyPlan(
 		len(publicKey) != ed25519.PublicKeySize || len(privateKey) != ed25519.PrivateKeySize {
 		return ReconciliationReceipt{}, ErrInvalidReceipt
 	}
-	if strings.TrimSpace(confirmedPlanHash) != plan.PlanHash ||
+	if confirmedPlanHash != plan.PlanHash ||
 		!validReferenceHash(plan.PlanHash) {
 		return ReconciliationReceipt{}, ErrPlanConfirmationRequired
 	}
