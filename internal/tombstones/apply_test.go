@@ -76,6 +76,7 @@ type applyFixture struct {
 	registerPath string
 	publicKey    ed25519.PublicKey
 	privateKey   ed25519.PrivateKey
+	identifierKey []byte
 	events       []Event
 	snapshot     RestoreSnapshot
 	checkpoint   RestoreCheckpoint
@@ -86,6 +87,10 @@ func newApplyFixture(t *testing.T, input ...Event) applyFixture {
 	t.Helper()
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
+		t.Fatal(err)
+	}
+	identifierKey := make([]byte, 32)
+	if _, err := rand.Read(identifierKey); err != nil {
 		t.Fatal(err)
 	}
 	registerPath := filepath.Join(t.TempDir(), "register.jsonl")
@@ -106,7 +111,7 @@ func newApplyFixture(t *testing.T, input ...Event) applyFixture {
 		t.Fatal(err)
 	}
 	return applyFixture{
-		registerPath: registerPath, publicKey: publicKey, privateKey: privateKey,
+				registerPath: registerPath, publicKey: publicKey, privateKey: privateKey, identifierKey: identifierKey,
 		events: events, snapshot: snapshot, checkpoint: checkpoint, plan: plan,
 	}
 }
@@ -127,7 +132,7 @@ func TestApplyReadOnlyPlanWritesOneOutcomePerEventAndVerifiesTarget(t *testing.T
 	receiptPath := applyFixtureReceiptPath(t)
 
 	receipt, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.privateKey, fixture.plan.PlanHash,
+		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.identifierKey, fixture.plan.PlanHash,
 		time.Date(2026, 12, 6, 10, 5, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
@@ -146,8 +151,18 @@ func TestApplyReadOnlyPlanWritesOneOutcomePerEventAndVerifiesTarget(t *testing.T
 		receipt.Summary.Blocked != 0 || receipt.Summary.ProviderReferencesPending != 2 {
 		t.Fatalf("unexpected receipt summary: %+v", receipt.Summary)
 	}
-	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, fixture.snapshot.BackupID); err != nil {
+	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, fixture.identifierKey, fixture.snapshot.BackupID); err != nil {
 		t.Fatalf("current register head should be covered by receipt: %v", err)
+	}
+	receiptPrivateKey, err := DeriveReceiptSigningKey(fixture.identifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyReceipts(receiptPath, receiptPrivateKey.Public().(ed25519.PublicKey)); err != nil {
+		t.Fatalf("receipt must verify with identifier-derived key: %v", err)
+	}
+	if _, err := VerifyReceipts(receiptPath, fixture.publicKey); err == nil {
+		t.Fatal("receipt must not require or accept the tombstone register signing key")
 	}
 }
 
@@ -161,7 +176,7 @@ func TestApplyReadOnlyPlanPreservesActiveHoldAsReceiptException(t *testing.T) {
 	)
 	target := newFakeRestoreApplyTarget()
 	receipt, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.privateKey,
+		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.identifierKey,
 		fixture.plan.PlanHash, time.Time{})
 	if err != nil {
 		t.Fatal(err)
