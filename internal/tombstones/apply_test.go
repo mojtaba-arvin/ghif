@@ -221,7 +221,7 @@ func TestApplyReadOnlyPlanCleansRecordingAfterHoldRelease(t *testing.T) {
 		t.Fatalf("hold create, release and deferred cleanup must all be applied and verified: apply=%d verify=%d", target.applyCalls, target.verifyCalls)
 	}
 	if len(receipt.Outcomes) != 3 || receipt.Outcomes[2].Sequence != 3 ||
-		receipt.Outcomes[2].Operation != "retention_hold_released" || receipt.Outcomes[2].Result != "applied" {
+		receipt.Outcomes[2].Operation != "release_hold" || receipt.Outcomes[2].Result != "applied" {
 		t.Fatalf("release event must have one aggregate outcome after both actions: %+v", receipt.Outcomes)
 	}
 }
