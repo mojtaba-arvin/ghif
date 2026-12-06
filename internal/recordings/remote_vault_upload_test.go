@@ -93,7 +93,8 @@ func TestRemoteVaultUploadPartProjectionReplayAndCancellation(t *testing.T) {
 	part := []byte("RIFF\x04\x00\x00\x00WAVEfmt ")
 	if len(part) != 16 { t.Fatalf("test WAV header length=%d, want 16", len(part)) }
 	contentRange, digest, partSHA := "bytes 0-15/60", remoteVaultContentDigest(part), remoteVaultPartSHA256(part)
-	legacyOnly := remoteVaultPartRequest(t, handler, owner, session.UploadID, 1, part, contentRange, "", map[string]string{"Digest": "sha-256=" + partSHA, "X-Part-SHA256": partSHA})
+	partHashBytes := sha256.Sum256(part)
+	legacyOnly := remoteVaultPartRequest(t, handler, owner, session.UploadID, 1, part, contentRange, "", map[string]string{"Digest": "sha-256=" + base64.StdEncoding.EncodeToString(partHashBytes[:]), "X-Part-SHA256": partSHA})
 	if legacyOnly.Code != http.StatusBadRequest { t.Fatalf("legacy digest headers status=%d body=%s, want 400", legacyOnly.Code, legacyOnly.Body.String()) }
 	wrongRange := remoteVaultPartRequest(t, handler, owner, session.UploadID, 1, part, "bytes 1-16/60", digest, nil)
 	if wrongRange.Code != http.StatusBadRequest { t.Fatalf("wrong Content-Range status=%d body=%s, want 400", wrongRange.Code, wrongRange.Body.String()) }
