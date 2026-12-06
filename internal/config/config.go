@@ -40,6 +40,7 @@ type Config struct {
 	TombstoneSigningPrivateKey []byte
 	TombstoneIdentifierHMACKey []byte
 	TombstoneReceiptPath        string
+	RestoreTombstoneRegisterPath string
 	TombstonePublicKey          []byte
 	RestoreBackupID             string
 	RestoreReconciliationRequired bool
@@ -333,6 +334,7 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	cfg.RestoreReconciliationRequired = restoreRequired
 	cfg.TombstoneReceiptPath = strings.TrimSpace(getenv("GHIF_TOMBSTONE_RECEIPT_PATH"))
+	cfg.RestoreTombstoneRegisterPath = strings.TrimSpace(getenv("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH"))
 	cfg.RestoreBackupID = strings.TrimSpace(getenv("GHIF_RESTORE_BACKUP_ID"))
 	if encodedPublicKey := strings.TrimSpace(getenv("GHIF_TOMBSTONE_PUBLIC_KEY")); encodedPublicKey != "" {
 		cfg.TombstonePublicKey, err = base64.StdEncoding.DecodeString(encodedPublicKey)
@@ -341,12 +343,12 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 	if cfg.RestoreReconciliationRequired {
-		if cfg.TombstoneRegisterPath == "" || cfg.TombstoneReceiptPath == "" ||
+		if cfg.RestoreTombstoneRegisterPath == "" || cfg.TombstoneReceiptPath == "" ||
 			len(cfg.TombstonePublicKey) != ed25519.PublicKeySize || cfg.RestoreBackupID == "" {
-			return Config{}, fmt.Errorf("restore reconciliation requires GHIF_TOMBSTONE_REGISTER_PATH, GHIF_TOMBSTONE_RECEIPT_PATH, GHIF_TOMBSTONE_PUBLIC_KEY and GHIF_RESTORE_BACKUP_ID")
+			return Config{}, fmt.Errorf("restore reconciliation requires GHIF_RESTORE_TOMBSTONE_REGISTER_PATH, GHIF_TOMBSTONE_RECEIPT_PATH, GHIF_TOMBSTONE_PUBLIC_KEY and GHIF_RESTORE_BACKUP_ID")
 		}
-		if !filepath.IsAbs(cfg.TombstoneRegisterPath) || !filepath.IsAbs(cfg.TombstoneReceiptPath) ||
-			cfg.TombstoneRegisterPath == cfg.TombstoneReceiptPath {
+		if !filepath.IsAbs(cfg.RestoreTombstoneRegisterPath) || !filepath.IsAbs(cfg.TombstoneReceiptPath) ||
+			cfg.RestoreTombstoneRegisterPath == cfg.TombstoneReceiptPath {
 			return Config{}, fmt.Errorf("restore register and receipt paths must be distinct absolute paths")
 		}
 	}
