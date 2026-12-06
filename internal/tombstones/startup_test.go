@@ -24,6 +24,10 @@ func TestVerifyRestoreReceiptRejectsWrongBackupAndStaleRegisterHead(t *testing.T
 	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, fixture.identifierKey, fixture.snapshot.BackupID); err != nil {
 		t.Fatalf("matching backup and register head should pass: %v", err)
 	}
+	wrongIdentifierKey := strings.Repeat("x", 32)
+	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, []byte(wrongIdentifierKey), fixture.snapshot.BackupID); !errors.Is(err, ErrRestoreNotReconciled) {
+		t.Fatalf("wrong identifier key must fail startup gate, got %v", err)
+	}
 	if _, err := Append(fixture.registerPath, Event{
 		EventID: strings.Repeat("d", 64), EventType: "recording_deleted",
 		AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), ReasonCode: "user_requested",
