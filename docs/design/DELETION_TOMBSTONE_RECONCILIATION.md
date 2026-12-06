@@ -1,6 +1,6 @@
 # Deletion tombstone reconciliation after restore
 
-Status: partial implementation for Ghif #88. The signed append-only register, opaque HMAC references, verification CLI, write-before-delete deletion hooks and operator hold create/release service (#111) are implemented. Schema-v2 hold evidence metadata is being added under #121. Automatic restore plan/apply replay and signed reconciliation receipts remain outstanding; this document does not claim that automatic tombstone replay is implemented.
+Status: partial implementation for Ghif #88. The signed append-only register, opaque HMAC references, verification CLI, write-before-delete deletion hooks, operator hold lifecycle (#111), schema-v2 hold evidence metadata (#121), read-only restore plan (#115), signed receipt log and receipt-verification CLI are implemented. The current #116 work adds a fail-closed idempotent apply coordinator and current-register-head receipt verifier. A concrete PostgreSQL/MinIO target, operator apply command, API/worker startup wiring and the pre-deletion restore drill (#117) remain outstanding; this document does not claim end-to-end restore replay.
 
 ## Problem and safety boundary
 
@@ -34,7 +34,7 @@ Legal-hold creation and release must also be recorded in the same independent ev
 
 ### 3. Restore reconciliation command
 
-Add an operator-only command (proposed name: ghif-reconcile-deletions) that accepts an authenticated tombstone stream and a restored database/object-store target.
+The existing ghif-tombstones CLI provides read-only planning and receipt-chain verification. The remaining operator-only apply command must accept an authenticated tombstone stream, the exact approved plan hash and a restored database/object-store target.
 
 The command has two explicit modes:
 
