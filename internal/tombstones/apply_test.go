@@ -111,7 +111,7 @@ func newApplyFixture(t *testing.T, input ...Event) applyFixture {
 		t.Fatal(err)
 	}
 	return applyFixture{
-				registerPath: registerPath, publicKey: publicKey, privateKey: privateKey, identifierKey: identifierKey,
+		registerPath: registerPath, publicKey: publicKey, privateKey: privateKey, identifierKey: identifierKey,
 		events: events, snapshot: snapshot, checkpoint: checkpoint, plan: plan,
 	}
 }
