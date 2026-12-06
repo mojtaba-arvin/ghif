@@ -140,57 +140,76 @@ func validReceiptReasonCode(value string) bool {
 	return true
 }
 
-func validReceiptContent(receipt ReconciliationReceipt) bool {
-	if receipt.Version != reconciliationReceiptVersion ||
-		receipt.ReceiptID != receiptIDForPlanHash(receipt.PlanHash) ||
-		!validBackupID(receipt.BackupID) ||
-		!validRestorePlanID(receipt.PlanID) ||
-		!validReferenceHash(receipt.PlanHash) ||
-		!validReferenceHash(receipt.SourceKeyFingerprint) ||
-		receipt.EventFrom != receipt.CheckpointSequence+1 ||
-		receipt.EventThrough < receipt.CheckpointSequence ||
+func validateReceiptContent(receipt ReconciliationReceipt) error {
+	if receipt.Version != reconciliationReceiptVersion {
+		return errors.New("unsupported receipt version")
+	}
+	if receipt.ReceiptID != receiptIDForPlanHash(receipt.PlanHash) {
+		return errors.New("receipt ID does not match plan hash")
+	}
+	if !validBackupID(receipt.BackupID) {
+		return errors.New("invalid backup ID")
+	}
+	if !validRestorePlanID(receipt.PlanID) {
+		return errors.New("invalid restore plan ID")
+	}
+	if !validReferenceHash(receipt.PlanHash) || !validReferenceHash(receipt.SourceKeyFingerprint) {
+		return errors.New("invalid plan hash or source key fingerprint")
+	}
+	if receipt.EventFrom != receipt.CheckpointSequence+1 || receipt.EventThrough < receipt.CheckpointSequence ||
 		receipt.AppliedThrough != receipt.EventThrough {
-		return false
+		return errors.New("receipt does not cover the complete checkpoint-to-head event range")
 	}
 	if receipt.CheckpointSequence == 0 {
 		if receipt.CheckpointHash != "" {
-			return false
+			return errors.New("zero checkpoint sequence must not have a checkpoint hash")
 		}
 	} else if !validReferenceHash(receipt.CheckpointHash) {
-		return false
+		return errors.New("invalid checkpoint hash")
 	}
 	if receipt.EventThrough == 0 {
 		if receipt.RegisterHeadHash != "" {
-			return false
+			return errors.New("empty register head must not have a head hash")
 		}
 	} else if !validReferenceHash(receipt.RegisterHeadHash) {
-		return false
+		return errors.New("invalid register head hash")
 	}
 	if receipt.Summary.Blocked != 0 || receipt.Summary.ProviderReferencesPending < 0 ||
 		receipt.Summary.RetentionExceptions < 0 || receipt.Summary.Applied < 0 ||
 		receipt.Summary.AlreadyApplied < 0 || receipt.Summary.Preserved < 0 {
-		return false
+		return errors.New("invalid receipt summary counts")
 	}
 	if receipt.Summary.Applied+receipt.Summary.AlreadyApplied+receipt.Summary.Preserved != len(receipt.Outcomes) {
-		return false
+		return errors.New("receipt summary does not match event outcomes")
 	}
 	var previousSequence uint64
 	for _, outcome := range receipt.Outcomes {
-		if !validReferenceHash(outcome.EventID) || !validReceiptOperation(outcome.Operation) ||
-			!validReceiptResult(outcome.Result) || !validReceiptReasonCode(outcome.ReasonCode) ||
-			outcome.Sequence <= receipt.CheckpointSequence || outcome.Sequence > receipt.EventThrough ||
+		if !validReferenceHash(outcome.EventID) {
+			return errors.New("invalid opaque event ID")
+		}
+		if !validReceiptOperation(outcome.Operation) {
+			return errors.New("unsupported receipt operation")
+		}
+		if !validReceiptResult(outcome.Result) || !validReceiptReasonCode(outcome.ReasonCode) {
+			return errors.New("invalid receipt result or reason code")
+		}
+		if outcome.Sequence <= receipt.CheckpointSequence || outcome.Sequence > receipt.EventThrough ||
 			outcome.Sequence <= previousSequence {
-			return false
+			return errors.New("event outcomes are outside the replay range or not strictly ordered")
 		}
 		if outcome.Result == "preserved" && outcome.ReasonCode == "" {
-			return false
+			return errors.New("preserved outcome requires a reason code")
 		}
 		previousSequence = outcome.Sequence
 	}
 	if receipt.EventThrough == receipt.CheckpointSequence && len(receipt.Outcomes) != 0 {
-		return false
+		return errors.New("empty replay range must not contain outcomes")
 	}
-	return true
+	return nil
+}
+
+func validReceiptContent(receipt ReconciliationReceipt) bool {
+	return validateReceiptContent(receipt) == nil
 }
 
 func validReceipt(receipt ReconciliationReceipt) bool {
@@ -286,9 +305,11 @@ func AppendReceipt(path string, receipt ReconciliationReceipt, privateKey ed2551
 	if receipt.ReceiptID == "" {
 		receipt.ReceiptID = receiptIDForPlanHash(receipt.PlanHash)
 	}
-	if receipt.Sequence != 0 || receipt.PreviousHash != "" || receipt.ReceiptHash != "" ||
-		receipt.Signature != "" || !validReceiptContent(receipt) {
+	if receipt.Sequence != 0 || receipt.PreviousHash != "" || receipt.ReceiptHash != "" || receipt.Signature != "" {
 		return ReconciliationReceipt{}, ErrInvalidReceipt
+	}
+	if err := validateReceiptContent(receipt); err != nil {
+		return ReconciliationReceipt{}, fmt.Errorf("%w: %v", ErrInvalidReceipt, err)
 	}
 	file, err := openRegister(path, true)
 	if err != nil {
