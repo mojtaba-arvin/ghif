@@ -54,7 +54,6 @@ type remoteVaultPartReceiptResponse struct {
 	ReceivedAt time.Time `json:"received_at"`
 }
 
-
 // NewRemoteVaultRecordingHandler exposes the opt-in Remote Vault recording projection.
 func NewRemoteVaultRecordingHandler(service *MetadataService, authentication *identity.Service) http.Handler {
 	return NewRemoteVaultRecordingHandlerWithUploads(service, nil, authentication)
