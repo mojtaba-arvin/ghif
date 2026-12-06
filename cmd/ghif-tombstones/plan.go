@@ -20,8 +20,8 @@ const maxRestoreSnapshotBytes = 16 << 20
 
 type restoreSnapshotInput struct {
 	BackupID         string                     `json:"backup_id"`
-	RegisterSequence uint64                     `json:"register_sequence"`
-	RegisterHash     string                     `json:"register_hash"`
+	RegisterSequence *uint64                    `json:"register_sequence"`
+	RegisterHash     *string                    `json:"register_hash"`
 	Accounts         []restoreSnapshotAccount    `json:"accounts"`
 	Recordings       []restoreSnapshotRecording  `json:"recordings"`
 }
@@ -33,9 +33,9 @@ type restoreSnapshotAccount struct {
 type restoreSnapshotRecording struct {
 	Ref                string               `json:"ref"`
 	AccountRef         string               `json:"account_ref"`
-	ObjectPresent      bool                 `json:"object_present"`
-	ResultRows         int                  `json:"result_rows"`
-	ProviderReferences int                  `json:"provider_references"`
+	ObjectPresent      *bool                `json:"object_present"`
+	ResultRows         *int                 `json:"result_rows"`
+	ProviderReferences *int                 `json:"provider_references"`
 	Holds              []restoreSnapshotHold `json:"holds"`
 }
 
@@ -131,13 +131,16 @@ func readRestoreSnapshot(path string) (tombstones.RestoreSnapshot, error) {
 	if err := decoder.Decode(&input); err != nil {
 		return tombstones.RestoreSnapshot{}, errors.New("restore snapshot JSON is invalid")
 	}
+	if input.BackupID == "" || input.RegisterSequence == nil || input.RegisterHash == nil || input.Accounts == nil || input.Recordings == nil {
+		return tombstones.RestoreSnapshot{}, errors.New("restore snapshot must explicitly include backup_id, register_sequence, register_hash, accounts and recordings")
+	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return tombstones.RestoreSnapshot{}, errors.New("restore snapshot must contain exactly one JSON document")
 	}
 	snapshot := tombstones.RestoreSnapshot{
-		BackupID: input.BackupID, RegisterSequence: input.RegisterSequence,
-		RegisterHash: input.RegisterHash,
+		BackupID: input.BackupID, RegisterSequence: *input.RegisterSequence,
+		RegisterHash: *input.RegisterHash,
 		Accounts:     make([]tombstones.SnapshotAccount, 0, len(input.Accounts)),
 		Recordings:   make([]tombstones.SnapshotRecording, 0, len(input.Recordings)),
 	}
@@ -145,10 +148,13 @@ func readRestoreSnapshot(path string) (tombstones.RestoreSnapshot, error) {
 		snapshot.Accounts = append(snapshot.Accounts, tombstones.SnapshotAccount{Ref: account.Ref})
 	}
 	for _, recording := range input.Recordings {
+		if recording.ObjectPresent == nil || recording.ResultRows == nil || recording.ProviderReferences == nil || recording.Holds == nil {
+			return tombstones.RestoreSnapshot{}, errors.New("each restore snapshot recording must explicitly include object_present, result_rows, provider_references and holds")
+		}
 		mapped := tombstones.SnapshotRecording{
 			Ref: recording.Ref, AccountRef: recording.AccountRef,
-			ObjectPresent: recording.ObjectPresent, ResultRows: recording.ResultRows,
-			ProviderReferences: recording.ProviderReferences,
+			ObjectPresent: *recording.ObjectPresent, ResultRows: *recording.ResultRows,
+			ProviderReferences: *recording.ProviderReferences,
 			Holds:              make([]tombstones.SnapshotHold, 0, len(recording.Holds)),
 		}
 		for _, hold := range recording.Holds {

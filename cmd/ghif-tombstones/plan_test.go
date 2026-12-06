@@ -97,3 +97,36 @@ func TestRunPlanRejectsTrailingSnapshotDocument(t *testing.T) {
 		t.Fatal("trailing JSON document must be rejected")
 	}
 }
+
+
+func TestRunPlanRejectsRecordingWithoutExplicitHoldInventory(t *testing.T) {
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerPath := filepath.Join(t.TempDir(), "tombstones.jsonl")
+	if _, err := tombstones.Append(registerPath, tombstones.Event{
+		EventID: strings.Repeat("3", 64), EventType: "account_deleted",
+		AccountRef: strings.Repeat("c", 64),
+	}, privateKey); err != nil {
+		t.Fatal(err)
+	}
+	snapshotPath := filepath.Join(t.TempDir(), "snapshot.json")
+	content := fmt.Sprintf(
+		`{"backup_id":"backup-test","register_sequence":0,"register_hash":"","accounts":[],"recordings":[{"ref":"%s","account_ref":"%s","object_present":true,"result_rows":0,"provider_references":0}]}`,
+		strings.Repeat("d", 64), strings.Repeat("c", 64),
+	)
+	if err := os.WriteFile(snapshotPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{
+		"GHIF_TOMBSTONE_REGISTER_PATH": registerPath,
+		"GHIF_TOMBSTONE_PUBLIC_KEY":    base64.StdEncoding.EncodeToString(publicKey),
+	}
+	err = run([]string{"plan", "--snapshot-file", snapshotPath, "--backup-id", "backup-test",
+		"--checkpoint-sequence", "0", "--evaluated-at", "2026-12-05T12:00:00Z"},
+		func(key string) string { return values[key] }, &bytes.Buffer{})
+	if err == nil {
+		t.Fatal("snapshot without an explicit hold inventory must fail closed")
+	}
+}
