@@ -68,14 +68,19 @@ func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadS
 	mux.Handle("POST /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultCreate)))
 	mux.Handle("GET /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultList)))
 	mux.Handle("GET /v1/recordings/{recordingID}", authenticated(http.HandlerFunc(service.handleRemoteVaultGet)))
-	uploadHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if uploadService == nil {
-			identity.WriteRemoteVaultError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", true)
-			return
-		}
-		uploadService.handleRemoteVaultUploadCreate(w, r)
-	})
-	mux.Handle("POST /v1/recordings/{recordingID}/uploads", authenticated(uploadHandler))
+	uploadRoute := func(handler func(*Service, http.ResponseWriter, *http.Request)) http.Handler {
+		return authenticated(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if uploadService == nil {
+				identity.WriteRemoteVaultError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", true)
+				return
+			}
+			handler(uploadService, w, r)
+		}))
+	}
+	mux.Handle("POST /v1/recordings/{recordingID}/uploads", uploadRoute((*Service).handleRemoteVaultUploadCreate))
+	mux.Handle("GET /v1/uploads/{uploadID}", uploadRoute((*Service).handleRemoteVaultUploadGet))
+	mux.Handle("PUT /v1/uploads/{uploadID}/parts/{partNumber}", uploadRoute((*Service).handleRemoteVaultUploadPart))
+	mux.Handle("DELETE /v1/uploads/{uploadID}", uploadRoute((*Service).handleRemoteVaultUploadCancel))
 	return mux
 }
 
@@ -256,6 +261,8 @@ func writeRemoteVaultRecordingError(w http.ResponseWriter, err error) {
 		identity.WriteRemoteVaultError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", false)
 	case errors.Is(err, ErrTooLarge):
 		identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", false)
+	case errors.Is(err, ErrChecksumMismatch):
+		identity.WriteRemoteVaultError(w, http.StatusUnprocessableEntity, "INTEGRITY_MISMATCH", false)
 	case errors.Is(err, ErrStorageUnavailable):
 		identity.WriteRemoteVaultError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", true)
 	default:
