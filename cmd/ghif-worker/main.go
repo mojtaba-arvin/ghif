@@ -37,7 +37,7 @@ func run() error {
 	if cfg.RestoreReconciliationRequired {
 		if _, verifyErr := tombstones.VerifyRestoreReceipt(
 			cfg.RestoreTombstoneRegisterPath, cfg.TombstoneReceiptPath,
-			ed25519.PublicKey(cfg.TombstonePublicKey), cfg.RestoreBackupID,
+			ed25519.PublicKey(cfg.TombstonePublicKey), cfg.RestoreIdentifierHMACKey, cfg.RestoreBackupID,
 		); verifyErr != nil {
 			return fmt.Errorf("restore reconciliation verification failed; processing worker remains stopped: %w", verifyErr)
 		}
