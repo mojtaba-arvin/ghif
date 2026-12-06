@@ -280,7 +280,7 @@ func actionOperationAllowed(eventType, operation string) bool {
 	case "retention_hold_created":
 		return operation == "restore_hold"
 	case "retention_hold_released":
-		return operation == "release_hold"
+		return operation == "release_hold" || operation == "cleanup_recording"
 	default:
 		return false
 	}
