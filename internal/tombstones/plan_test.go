@@ -304,7 +304,7 @@ func TestBuildReadOnlyPlanSchedulesCleanupAfterHoldRelease(t *testing.T) {
 		plan.Actions[1].Operation != "preserve_held_recording" ||
 		plan.Actions[2].Operation != "release_hold" ||
 		plan.Actions[3].Operation != "cleanup_recording" ||
-		plan.Actions[3].Outcome != "apply_after_hold_release" {
+		plan.Actions[3].Outcome != "apply" {
 		t.Fatalf("release must make the previously held deletion claimable: %+v", plan.Actions)
 	}
 	if plan.Summary.RecordingsToClean != 1 {

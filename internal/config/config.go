@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +39,12 @@ type Config struct {
 	TombstoneRegisterPath      string
 	TombstoneSigningPrivateKey []byte
 	TombstoneIdentifierHMACKey []byte
+	TombstoneReceiptPath        string
+	RestoreTombstoneRegisterPath string
+	TombstonePublicKey          []byte
+	RestoreIdentifierHMACKey    []byte
+	RestoreBackupID             string
+	RestoreReconciliationRequired bool
 
 	RecordingMaxBytes    int64
 	RecordingPartBytes   int64
@@ -319,6 +326,37 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.TombstoneIdentifierHMACKey, err = decodeSecret(tombstoneIdentifierKey, 32)
 		if err != nil {
 			return Config{}, fmt.Errorf("GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY must decode to at least 32 bytes")
+		}
+	}
+
+	restoreRequired, err := parseBool(getenv("GHIF_RESTORE_RECONCILIATION_REQUIRED"), false)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_RESTORE_RECONCILIATION_REQUIRED: %w", err)
+	}
+	cfg.RestoreReconciliationRequired = restoreRequired
+	cfg.TombstoneReceiptPath = strings.TrimSpace(getenv("GHIF_TOMBSTONE_RECEIPT_PATH"))
+	cfg.RestoreTombstoneRegisterPath = strings.TrimSpace(getenv("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH"))
+	cfg.RestoreBackupID = strings.TrimSpace(getenv("GHIF_RESTORE_BACKUP_ID"))
+	if encodedIdentifierKey := strings.TrimSpace(getenv("GHIF_RESTORE_IDENTIFIER_HMAC_KEY")); encodedIdentifierKey != "" {
+		cfg.RestoreIdentifierHMACKey, err = decodeSecret(encodedIdentifierKey, 32)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_RESTORE_IDENTIFIER_HMAC_KEY: %w", err)
+		}
+	}
+	if encodedPublicKey := strings.TrimSpace(getenv("GHIF_TOMBSTONE_PUBLIC_KEY")); encodedPublicKey != "" {
+		cfg.TombstonePublicKey, err = base64.StdEncoding.DecodeString(encodedPublicKey)
+		if err != nil || len(cfg.TombstonePublicKey) != ed25519.PublicKeySize {
+			return Config{}, fmt.Errorf("GHIF_TOMBSTONE_PUBLIC_KEY must be a base64-encoded Ed25519 public key")
+		}
+	}
+	if cfg.RestoreReconciliationRequired {
+		if cfg.RestoreTombstoneRegisterPath == "" || cfg.TombstoneReceiptPath == "" ||
+			len(cfg.TombstonePublicKey) != ed25519.PublicKeySize || len(cfg.RestoreIdentifierHMACKey) < 32 || cfg.RestoreBackupID == "" {
+			return Config{}, fmt.Errorf("restore reconciliation requires GHIF_RESTORE_TOMBSTONE_REGISTER_PATH, GHIF_TOMBSTONE_RECEIPT_PATH, GHIF_TOMBSTONE_PUBLIC_KEY, GHIF_RESTORE_IDENTIFIER_HMAC_KEY and GHIF_RESTORE_BACKUP_ID")
+		}
+		if !filepath.IsAbs(cfg.RestoreTombstoneRegisterPath) || !filepath.IsAbs(cfg.TombstoneReceiptPath) ||
+			cfg.RestoreTombstoneRegisterPath == cfg.TombstoneReceiptPath {
+			return Config{}, fmt.Errorf("restore register and receipt paths must be distinct absolute paths")
 		}
 	}
 	return cfg, nil
