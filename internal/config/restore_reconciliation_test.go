@@ -8,7 +8,7 @@ import (
 func TestRestoreReconciliationGateRequiresCompleteConfiguration(t *testing.T) {
 	base := map[string]string{
 		"GHIF_RESTORE_RECONCILIATION_REQUIRED": "true",
-		"GHIF_TOMBSTONE_REGISTER_PATH": "/recovery/tombstones.jsonl",
+		"GHIF_RESTORE_TOMBSTONE_REGISTER_PATH": "/recovery/tombstones.jsonl",
 		"GHIF_TOMBSTONE_RECEIPT_PATH": "/recovery/receipts.jsonl",
 		"GHIF_TOMBSTONE_PUBLIC_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_RESTORE_BACKUP_ID": "backup-2026-12-06T120000Z",
@@ -18,7 +18,7 @@ func TestRestoreReconciliationGateRequiresCompleteConfiguration(t *testing.T) {
 	}
 
 	for _, key := range []string{
-		"GHIF_TOMBSTONE_REGISTER_PATH",
+		"GHIF_RESTORE_TOMBSTONE_REGISTER_PATH",
 		"GHIF_TOMBSTONE_RECEIPT_PATH",
 		"GHIF_TOMBSTONE_PUBLIC_KEY",
 		"GHIF_RESTORE_BACKUP_ID",
@@ -48,8 +48,8 @@ func TestRestoreReconciliationGateRejectsInvalidPathsAndKey(t *testing.T) {
 		name string
 		mutate func(map[string]string)
 	}{
-		{name: "relative register path", mutate: func(v map[string]string) { v["GHIF_TOMBSTONE_REGISTER_PATH"] = "tombstones.jsonl" }},
-		{name: "same paths", mutate: func(v map[string]string) { v["GHIF_TOMBSTONE_RECEIPT_PATH"] = v["GHIF_TOMBSTONE_REGISTER_PATH"] }},
+		{name: "relative register path", mutate: func(v map[string]string) { v["GHIF_RESTORE_TOMBSTONE_REGISTER_PATH"] = "tombstones.jsonl" }},
+		{name: "same paths", mutate: func(v map[string]string) { v["GHIF_TOMBSTONE_RECEIPT_PATH"] = v["GHIF_RESTORE_TOMBSTONE_REGISTER_PATH"] }},
 		{name: "invalid public key", mutate: func(v map[string]string) { v["GHIF_TOMBSTONE_PUBLIC_KEY"] = base64.StdEncoding.EncodeToString([]byte("short")) }},
 		{name: "invalid enable flag", mutate: func(v map[string]string) { v["GHIF_RESTORE_RECONCILIATION_REQUIRED"] = "sometimes" }},
 	}
