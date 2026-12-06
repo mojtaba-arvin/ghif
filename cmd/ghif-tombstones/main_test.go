@@ -96,7 +96,12 @@ func TestVerifyCommandFailsClosedForMissingSource(t *testing.T) {
 }
 
 func TestVerifyReceiptsCommandReportsAggregateMetadataOnly(t *testing.T) {
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	_, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identifierKey := bytes.Repeat([]byte{0x42}, 32)
+	receiptPrivateKey, err := tombstones.DeriveReceiptSigningKey(identifierKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,12 +124,12 @@ func TestVerifyReceiptsCommandReportsAggregateMetadataOnly(t *testing.T) {
 			{Sequence: 4, EventID: strings.Repeat("2", 64), Operation: "cleanup_recording", Result: "applied"},
 		},
 	}
-	if _, err = tombstones.AppendReceipt(path, receipt, privateKey); err != nil {
+	if _, err = tombstones.AppendReceipt(path, receipt, receiptPrivateKey); err != nil {
 		t.Fatal(err)
 	}
 	env := map[string]string{
 		"GHIF_TOMBSTONE_RECEIPT_PATH": path,
-		"GHIF_TOMBSTONE_PUBLIC_KEY":   base64.StdEncoding.EncodeToString(publicKey),
+		"GHIF_RESTORE_IDENTIFIER_HMAC_KEY": base64.StdEncoding.EncodeToString(identifierKey),
 	}
 	var output bytes.Buffer
 	if err = run([]string{"verify-receipts"}, func(key string) string { return env[key] }, &output); err != nil {
@@ -147,14 +152,11 @@ func TestVerifyReceiptsCommandReportsAggregateMetadataOnly(t *testing.T) {
 }
 
 func TestVerifyReceiptsCommandFailsClosedForMissingSource(t *testing.T) {
-	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	identifierKey := bytes.Repeat([]byte{0x24}, 32)
 	path := filepath.Join(t.TempDir(), "missing-receipts.jsonl")
 	env := map[string]string{
 		"GHIF_TOMBSTONE_RECEIPT_PATH": path,
-		"GHIF_TOMBSTONE_PUBLIC_KEY":   base64.StdEncoding.EncodeToString(publicKey),
+		"GHIF_RESTORE_IDENTIFIER_HMAC_KEY": base64.StdEncoding.EncodeToString(identifierKey),
 	}
 	var output bytes.Buffer
 	if err = run([]string{"verify-receipts"}, func(key string) string { return env[key] }, &output); err == nil {
