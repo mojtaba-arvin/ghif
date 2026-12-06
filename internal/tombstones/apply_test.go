@@ -246,7 +246,7 @@ func TestApplyReadOnlyPlanPartialFailureIsResumableWithoutReceipt(t *testing.T) 
 
 	target.failAt = 0
 	receipt, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.privateKey, fixture.plan.PlanHash, time.Time{})
+		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.identifierKey, fixture.plan.PlanHash, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,13 +264,13 @@ func TestApplyReadOnlyPlanExistingReceiptVerifiesInsteadOfReapplying(t *testing.
 	target := newFakeRestoreApplyTarget()
 	receiptPath := applyFixtureReceiptPath(t)
 	first, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.privateKey, fixture.plan.PlanHash, time.Time{})
+		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.identifierKey, fixture.plan.PlanHash, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	applyCalls := target.applyCalls
 	second, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.privateKey, fixture.plan.PlanHash, time.Time{})
+		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.identifierKey, fixture.plan.PlanHash, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,17 +288,17 @@ func TestApplyReadOnlyPlanRejectsTamperedOrUnconfirmedPlanBeforeMutation(t *test
 	tampered.Actions = append([]PlanAction(nil), fixture.plan.Actions...)
 	tampered.Actions[0].Outcome = "already_absent"
 	if _, err := ApplyReadOnlyPlan(context.Background(), tampered, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.privateKey,
+		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.identifierKey,
 		fixture.plan.PlanHash, time.Time{}); !errors.Is(err, ErrApplyBlocked) {
 		t.Fatalf("tampered plan must fail closed, got %v", err)
 	}
 	if _, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.privateKey,
+		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.identifierKey,
 		strings.Repeat("0", 64), time.Time{}); !errors.Is(err, ErrPlanConfirmationRequired) {
 		t.Fatalf("missing exact plan confirmation must fail closed, got %v", err)
 	}
 	if _, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.privateKey,
+		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.identifierKey,
 		strings.ToUpper(fixture.plan.PlanHash), time.Time{}); !errors.Is(err, ErrPlanConfirmationRequired) {
 		t.Fatalf("non-exact plan hash confirmation must fail closed, got %v", err)
 	}
@@ -317,7 +317,7 @@ func TestApplyReadOnlyPlanBlocksLegacyHoldManualRecovery(t *testing.T) {
 	)
 	target := newFakeRestoreApplyTarget()
 	if _, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.privateKey,
+		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.identifierKey,
 		fixture.plan.PlanHash, time.Time{}); !errors.Is(err, ErrApplyBlocked) {
 		t.Fatalf("legacy hold requiring manual recovery must block apply, got %v", err)
 	}
