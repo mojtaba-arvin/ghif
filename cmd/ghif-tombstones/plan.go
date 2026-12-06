@@ -22,8 +22,8 @@ type restoreSnapshotInput struct {
 	BackupID         string                     `json:"backup_id"`
 	RegisterSequence *uint64                    `json:"register_sequence"`
 	RegisterHash     *string                    `json:"register_hash"`
-	Accounts         []restoreSnapshotAccount    `json:"accounts"`
-	Recordings       []restoreSnapshotRecording  `json:"recordings"`
+	Accounts         []restoreSnapshotAccount   `json:"accounts"`
+	Recordings       []restoreSnapshotRecording `json:"recordings"`
 }
 
 type restoreSnapshotAccount struct {
@@ -31,11 +31,11 @@ type restoreSnapshotAccount struct {
 }
 
 type restoreSnapshotRecording struct {
-	Ref                string               `json:"ref"`
-	AccountRef         string               `json:"account_ref"`
-	ObjectPresent      *bool                `json:"object_present"`
-	ResultRows         *int                 `json:"result_rows"`
-	ProviderReferences *int                 `json:"provider_references"`
+	Ref                string                `json:"ref"`
+	AccountRef         string                `json:"account_ref"`
+	ObjectPresent      *bool                 `json:"object_present"`
+	ResultRows         *int                  `json:"result_rows"`
+	ProviderReferences *int                  `json:"provider_references"`
 	Holds              []restoreSnapshotHold `json:"holds"`
 }
 

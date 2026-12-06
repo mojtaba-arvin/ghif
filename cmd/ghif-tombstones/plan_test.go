@@ -98,7 +98,6 @@ func TestRunPlanRejectsTrailingSnapshotDocument(t *testing.T) {
 	}
 }
 
-
 func TestRunPlanRejectsRecordingWithoutExplicitHoldInventory(t *testing.T) {
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
