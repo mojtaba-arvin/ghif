@@ -246,6 +246,11 @@ func TestApplyReadOnlyPlanRejectsTamperedOrUnconfirmedPlanBeforeMutation(t *test
 		strings.Repeat("0", 64), time.Time{}); !errors.Is(err, ErrPlanConfirmationRequired) {
 		t.Fatalf("missing exact plan confirmation must fail closed, got %v", err)
 	}
+	if _, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
+		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.privateKey,
+		strings.ToUpper(fixture.plan.PlanHash), time.Time{}); !errors.Is(err, ErrPlanConfirmationRequired) {
+		t.Fatalf("non-exact plan hash confirmation must fail closed, got %v", err)
+	}
 	if target.applyCalls != 0 {
 		t.Fatalf("invalid plan must not mutate target, calls=%d", target.applyCalls)
 	}

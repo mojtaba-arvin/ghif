@@ -171,11 +171,14 @@ func ApplyReadOnlyPlan(
 			if verifyErr != nil {
 				return ReconciliationReceipt{}, fmt.Errorf("verify deduplicated event %d: %w", sequence, verifyErr)
 			}
-			if err := validateApplyResult(result, true); err != nil {
+			if err := validateVerifiedEventResult(result); err != nil {
 				return ReconciliationReceipt{}, fmt.Errorf("invalid deduplicated event result at sequence %d: %w", sequence, err)
 			}
+			if result.Result == "preserved" && event.RecordingRef == "" {
+				return ReconciliationReceipt{}, ErrApplyBlocked
+			}
 			results = append(results, result)
-			if result.Result == "preserved" && event.RecordingRef != "" {
+			if result.Result == "preserved" {
 				preservedRecordings[event.RecordingRef] = struct{}{}
 			}
 		} else {
@@ -300,6 +303,13 @@ func validateApplyResult(result ApplyActionResult, allowPreserved bool) error {
 	return nil
 }
 
+func validateVerifiedEventResult(result ApplyActionResult) error {
+	if result.Result != "already_applied" && result.Result != "preserved" {
+		return ErrApplyBlocked
+	}
+	return validateApplyResult(result, true)
+}
+
 func aggregateEventResults(results []ApplyActionResult) (string, string) {
 	allAlready := len(results) > 0
 	for _, result := range results {
@@ -369,6 +379,9 @@ func verifyTargetForExistingReceipt(
 		if len(actions) == 0 {
 			result, err := target.VerifyEvent(ctx, event, plan)
 			if err != nil {
+				return err
+			}
+			if err := validateVerifiedEventResult(result); err != nil {
 				return err
 			}
 			if result.Result != outcome.Result || result.ReasonCode != outcome.ReasonCode {
