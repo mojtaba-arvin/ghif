@@ -44,6 +44,24 @@ docker compose exec -T api /ghif-tombstones verify
 
 The verifier reports aggregate event counts and sequence only. It must not print canonical account, recording or hold IDs, media, transcripts or credentials.
 
+## Enforce the restore startup gate
+
+Every restored deployment must enable the startup gate independently in **both** the API container and the processing-worker container. Configure these non-secret values in each process environment:
+
+```sh
+GHIF_RESTORE_RECONCILIATION_REQUIRED=true
+GHIF_RESTORE_TOMBSTONE_REGISTER_PATH=/recovery/tombstones.jsonl
+GHIF_TOMBSTONE_RECEIPT_PATH=/recovery/receipts.jsonl
+GHIF_TOMBSTONE_PUBLIC_KEY=BASE64_ED25519_PUBLIC_KEY
+GHIF_RESTORE_BACKUP_ID=the-exact-restored-backup-id
+```
+
+The public key is the base64-encoded Ed25519 verification key; it is not the signing private key. The restore-specific register path is read-only configuration, so the processing worker does not need the tombstone signing or identifier-HMAC private keys merely to verify startup. The API may separately receive the writer configuration required for normal account/recording deletion.
+
+With the gate enabled, the API verifies the signed register and latest receipt before database migrations, object-store initialization, listener creation or its managed workers. The processing worker verifies before opening its health listener or starting job polling. Missing files, invalid signatures/chains, a receipt that does not cover the current register head, or a backup-ID mismatch stop that process. Do not set the flag to false to work around a failed restore; keep the restored environment isolated and repair/re-run reconciliation.
+
+The setting is intentionally opt-in for ordinary non-restored installations. It is mandatory for every restored deployment and must be applied to both independently launched processes; setting it only on the API does not fence a separately deployed worker.
+
 ## Hold lifecycle
 
 The signed event format supports hold-created and hold-released events. The operator create/release service and shipped command are merged in #111 / PR #114. Do not use manual SQL to create or release a hold; use the commands in [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md).
