@@ -66,7 +66,7 @@ func ApplyReadOnlyPlan(
 		len(publicKey) != ed25519.PublicKeySize || len(privateKey) != ed25519.PrivateKeySize {
 		return ReconciliationReceipt{}, ErrInvalidReceipt
 	}
-	if !strings.EqualFold(strings.TrimSpace(confirmedPlanHash), plan.PlanHash) ||
+	if strings.TrimSpace(confirmedPlanHash) != plan.PlanHash ||
 		!validReferenceHash(plan.PlanHash) {
 		return ReconciliationReceipt{}, ErrPlanConfirmationRequired
 	}
@@ -144,6 +144,9 @@ func ApplyReadOnlyPlan(
 			}
 			if index != len(existing)-1 || !receiptMatchesPlan(receipt, plan, checkpoint) {
 				return ReconciliationReceipt{}, ErrReceiptAlreadyAdvanced
+			}
+			if err := validateReceiptOutcomesAgainstEvents(receipt, events); err != nil {
+				return ReconciliationReceipt{}, ErrApplyTargetMismatch
 			}
 			if err := verifyTargetForExistingReceipt(ctx, target, plan, events, actionsBySequence, receipt); err != nil {
 				return ReconciliationReceipt{}, err
