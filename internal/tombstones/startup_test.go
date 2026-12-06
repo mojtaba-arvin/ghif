@@ -30,7 +30,7 @@ func TestVerifyRestoreReceiptRejectsWrongBackupAndStaleRegisterHead(t *testing.T
 	}, fixture.privateKey); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, fixture.snapshot.BackupID); !errors.Is(err, ErrRestoreNotReconciled) {
+	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, fixture.identifierKey, fixture.snapshot.BackupID); !errors.Is(err, ErrRestoreNotReconciled) {
 		t.Fatalf("receipt that does not cover the current register head must fail, got %v", err)
 	}
 }
