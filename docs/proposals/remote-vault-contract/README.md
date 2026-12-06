@@ -1,42 +1,53 @@
-# Remote Vault Contract proposal
+# Remote Vault Contract integration
 
-**Status: draft only — not a published API and not a compatibility promise.**
+**Status:** opt-in GHIF adapter in progress; full contract conformance is not claimed.  
+**GHIF baseline reviewed:** `main` at `26b68256e510ed1686596902f4194ceb276c8fa9` (2026-12-06).  
+**Normative upstream snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.4`, exact commit `2d4a6a08f0faf50f0530585bd2782a8bb4c57bcf`.
 
-This package is being prepared in Ghif only as a review artifact for Issue #2. It is not the standalone contract repository, and neither Android, iOS nor Ghif should claim v1 conformance from this draft.
+## Contract source and versioning
 
-## Proposed repository decisions (owner approval required)
+The standalone `remote-vault-contract` repository now exists. Its current main snapshot identifies itself as `1.0.0-draft.4`; it is still a draft, not a stable v1 contract.
 
-- Proposed repository name: `remote-vault-contract` (not created).
-- License: **not selected**. MIT and Apache-2.0 are candidates; no license file is supplied pending explicit owner approval.
-- Contract identifier: `remote-vault`.
-- First contract version: `1.0.0-draft.1`.
-- API base path: `/v1` relative to the optional Ghif mount prefix `/remote-vault`.
+For implementation and conformance work, use the exact upstream commit above rather than following the upstream `main` branch implicitly. The `spec/v1.md`, `openapi/v1.yaml`, fixtures, and conformance cases in that repository are the normative snapshot for this pin. The copies retained under this GHIF proposal directory are historical proposal material and may lag; they must not silently override the pinned upstream source.
 
-## Contents
+Any contract-version change must be an explicit compatibility review: record the old and new exact commits, identify endpoint/schema/error changes, update the adapter and fixtures, and rerun the applicable conformance tests. Do not describe this draft as a stable public API or claim full conformance while required operations and vectors remain incomplete.
 
-- [Normative draft](spec/v1.md)
-- [OpenAPI draft](openapi/v1.yaml)
-- [Language-neutral fixtures](fixtures/)
-- [Conformance cases](conformance/CASES.md)
+## Optional GHIF mount
 
-## Ghif opt-in mount
+The adapter is mounted below `/remote-vault`, so contract paths such as `/v1/session` are exposed as `/remote-vault/v1/session`.
 
-Ghif keeps its existing self-hosted `/v1` routes unchanged. The draft adapter is mounted separately at `/remote-vault/v1` only when `GHIF_REMOTE_VAULT_API_ENABLED=true`; the flag defaults to `false` and requires `GHIF_AUTH_ENABLED=true` plus the existing owner-supplied identity configuration. Contract clients should use the Ghif base URL ending in `/remote-vault`, so their normative `/v1/...` paths resolve without colliding with Ghif's core API.
+- `GHIF_REMOTE_VAULT_API_ENABLED` defaults to `false`.
+- Enabling the adapter requires `GHIF_AUTH_ENABLED=true`; configuration validation rejects enabling Remote Vault without authentication.
+- The optional mount uses the Remote Vault identity projection and recording metadata/upload handlers. It does not create a second account, OTP, tenant, or storage system; GHIF's existing identity and recording services remain authoritative.
+- Keep the flag disabled in default Compose/local installations unless an operator explicitly configures the required authentication and storage dependencies.
 
-The current implementation slices expose the session projection and a read-only device-list projection. The flag must remain disabled in default Compose and production configurations until the full public conformance suite passes.
+### Routes currently registered on GHIF main
 
-## Device write projection
+| Contract path | Current GHIF implementation |
+|---|---|
+| `GET /v1/session`, `DELETE /v1/session` | Remote Vault session projection/logout |
+| `GET /v1/devices`, `POST /v1/devices`, `DELETE /v1/devices/{deviceID}` | Authenticated device list/register/revoke projection |
+| `POST /v1/recordings`, `GET /v1/recordings`, `GET /v1/recordings/{recordingID}` | Recording metadata projection |
+| `POST /v1/recordings/{recordingID}/uploads` | Upload-session creation |
+| `GET /v1/uploads/{uploadID}` | Upload-session and received-part projection |
+| `PUT /v1/uploads/{uploadID}/parts/{partNumber}` | Part transfer with range/digest validation |
+| `DELETE /v1/uploads/{uploadID}` | Upload cancellation |
 
-The optional adapter exposes these device operations under `/remote-vault/v1`:
+**Known missing operation:** `POST /v1/uploads/{uploadID}/complete` is not registered on the reviewed main baseline. Consequently the adapter does not yet implement the complete resumable-upload lifecycle in draft.4.
 
-- `GET /devices`: list only devices owned by the authenticated subject, including their revoked state.
-- `POST /devices`: require `Idempotency-Key` (16–128 characters). The key is scoped to the authenticated subject and `device.create` operation. The first creation returns `201`; a replay returns the same device with `200`; reusing the key with a different normalized request returns `409 IDEMPOTENCY_CONFLICT`.
-- `DELETE /devices/{device_id}`: revoke the subject-owned device and its bound sessions. Repeated revocation remains `204`; unknown or cross-subject IDs return `404 NOT_FOUND`.
+## Known conformance gaps
 
-The idempotency ledger stores keyed hashes and the resulting device reference in the same database transaction as registration. Raw idempotency keys are not persisted. Error responses use the contract envelope and include an opaque `request_id`. These routes do not change Ghif's core `/v1` API.
+1. **Completion:** implement the contract's complete operation, including its required `Idempotency-Key`, durable replay behavior, missing-part handling, and full-object size/SHA-256 verification.
+2. **Stable error mapping:** the reviewed recording adapter currently maps the general `ErrConflict` to `IDEMPOTENCY_CONFLICT`. The core recording service also uses that general conflict for part-byte conflicts, missing parts during finalization, and other state conflicts. These cases must be represented by distinct typed errors and mapped to the contract's `PART_CONFLICT`, `IDEMPOTENCY_CONFLICT`, and `STATE_CONFLICT` codes respectively. Do not infer the error code from HTTP status alone.
+3. **Conformance vectors:** consume the pinned upstream fixtures/cases and verify exact request/response/error envelopes. A local copy of a fixture is not evidence that the shared contract suite has passed.
+4. **Lifecycle/integration coverage:** add finalize replay, missing parts, expiry, cross-user access, cancellation, restart/recovery, cleanup, and full-object integrity tests. Run disposable PostgreSQL/MinIO integration tests; do not use production data or buckets.
+5. **Cross-client parity:** the standalone contract's Go/Kotlin/Swift vectors must remain the shared behavioral reference. GHIF's Go adapter can claim only the cases it actually executes.
 
-## Review boundary
+The current implementation work is tracked in [Issue #99](https://github.com/mojtaba-arvin/ghif/issues/99) and resumable upload work in [Issue #108](https://github.com/mojtaba-arvin/ghif/issues/108). The incomplete legacy branch `feat/issue-108-remote-vault-part-transfer` is not a release or conformance artifact.
 
-The draft intentionally keeps authentication credential issuance outside the contract. The service validates a bearer credential and derives the subject from its verified claims. It also excludes Ghif database models, VoxPipe identifiers, storage keys, model outputs and mobile-specific implementation details.
+## Release and safety boundary
 
-Before publication, review identity/session lifecycle, resumable upload edge cases, retention/deletion, pagination, errors, compatibility and security. Then move this package unchanged into the owner-approved standalone repository and add a mock server plus Kotlin, Swift and Go conformance adapters. No public repository, stable API or license decision is made by this draft.
+- Keep the optional adapter disabled by default.
+- Do not expose it without authenticated subject/tenant binding and the required storage configuration.
+- Do not claim draft.4 conformance until the missing completion operation, exact error semantics, shared vectors, and lifecycle integration tests pass.
+- Do not change the upstream contract from this repository. Contract changes belong in `remote-vault-contract` and must be adopted here through an explicit pinned-version review.
