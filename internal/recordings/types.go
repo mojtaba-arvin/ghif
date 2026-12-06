@@ -103,10 +103,11 @@ type MediaValidation struct {
 }
 
 type PartReceipt struct {
-	PartNumber int    `json:"part_number"`
-	Size       int64  `json:"size"`
-	SHA256     string `json:"sha256"`
-	Status     string `json:"status"`
+	PartNumber int       `json:"part_number"`
+	Size       int64     `json:"size"`
+	SHA256     string    `json:"sha256"`
+	Status     string    `json:"status"`
+	ReceivedAt time.Time `json:"-"`
 }
 
 type RecordingDeletionTombstoneWriter interface {

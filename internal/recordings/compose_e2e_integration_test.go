@@ -187,3 +187,83 @@ func TestComposeProcessingEndToEnd(t *testing.T) {
 		t.Fatalf("cross-user result status=%d, want 404", crossUser.Code)
 	}
 }
+
+func TestComposeRemoteVaultPartTransferUsesMinIO(t *testing.T) {
+	recordingService, _, _, pool, owner, _, ctx, authService := newRecordingIntegrationWithAuth(t)
+	metadataService, err := NewMetadataService(pool, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
+	audio := syntheticWAV()
+	audioHash := sha256.Sum256(audio)
+	durationMS := int64(1)
+
+	metadata := remoteVaultRecordingRequest(t, handler, http.MethodPost, "/v1/recordings", owner, `{}`, "remote-vault-compose-metadata-0001")
+	if metadata.Code != http.StatusCreated {
+		t.Fatalf("metadata create status=%d body=%s", metadata.Code, metadata.Body.String())
+	}
+	var createdRecording remoteVaultRecordingResponse
+	if err = json.Unmarshal(metadata.Body.Bytes(), &createdRecording); err != nil {
+		t.Fatal(err)
+	}
+	sessionBody, err := json.Marshal(remoteVaultUploadCreateRequest{
+		ExpectedSizeBytes: int64(len(audio)),
+		ExpectedSHA256:    hex.EncodeToString(audioHash[:]),
+		ContentTypeHint:   "audio/wav",
+		DurationMS:        &durationMS,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdSession := remoteVaultRecordingRequest(t, handler, http.MethodPost,
+		"/v1/recordings/"+createdRecording.RecordingID+"/uploads", owner, string(sessionBody),
+		"remote-vault-compose-session-0001")
+	if createdSession.Code != http.StatusCreated {
+		t.Fatalf("upload session create status=%d body=%s", createdSession.Code, createdSession.Body.String())
+	}
+	var session remoteVaultUploadSessionResponse
+	if err = json.Unmarshal(createdSession.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+
+	expectedParts := (len(audio) + 15) / 16
+	for partNumber, start := 1, 0; start < len(audio); partNumber, start = partNumber+1, start+16 {
+		end := start + 16
+		if end > len(audio) {
+			end = len(audio)
+		}
+		part := audio[start:end]
+		contentRange := "bytes " + strconv.Itoa(start) + "-" + strconv.Itoa(end-1) + "/" + strconv.Itoa(len(audio))
+		response := remoteVaultPartRequest(t, handler, owner, session.UploadID, partNumber, part,
+			contentRange, remoteVaultContentDigest(part), nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("Remote Vault part %d status=%d body=%s", partNumber, response.Code, response.Body.String())
+		}
+	}
+
+	_, parts, err := recordingService.GetSession(ctx, owner.userID, owner.deviceID, session.UploadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) != expectedParts {
+		t.Fatalf("stored part count=%d, want %d", len(parts), expectedParts)
+	}
+	for _, part := range parts {
+		if part.Status != "stored" || part.ReceivedAt.IsZero() {
+			t.Fatalf("part was not durably stored in MinIO: %+v", part)
+		}
+	}
+
+	get := remoteVaultRecordingRequest(t, handler, http.MethodGet, "/v1/uploads/"+session.UploadID, owner, "", "")
+	if get.Code != http.StatusOK {
+		t.Fatalf("Remote Vault upload GET status=%d body=%s", get.Code, get.Body.String())
+	}
+	var projected remoteVaultUploadSessionResponse
+	if err = json.Unmarshal(get.Body.Bytes(), &projected); err != nil {
+		t.Fatal(err)
+	}
+	if len(projected.ReceivedParts) != expectedParts {
+		t.Fatalf("Remote Vault received_parts=%d, want %d", len(projected.ReceivedParts), expectedParts)
+	}
+}
