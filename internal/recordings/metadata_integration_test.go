@@ -288,7 +288,6 @@ func TestMetadataListCursorIsStableAndSubjectScoped(t *testing.T) {
 	}
 }
 
-
 func TestRemoteVaultUploadSessionAttachesToExistingMetadataRecording(t *testing.T) {
 	metadataService, pool, owner, other, ctx, authService := newMetadataIntegration(t)
 	recordingService, err := NewService(pool, newFakeStore(), Limits{
@@ -430,4 +429,3 @@ func TestRemoteVaultUploadSessionInheritsOptionalMetadataHints(t *testing.T) {
 		t.Fatalf("upload did not preserve optional metadata hints: type=%v duration=%v recorded_at=%v", contentType, durationMS, recordedAt)
 	}
 }
-

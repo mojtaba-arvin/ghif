@@ -40,7 +40,6 @@ type CreateRequest struct {
 	DurationMS     int64  `json:"duration_ms"`
 }
 
-
 // AttachUploadRequest declares the upload metadata for an existing metadata-only recording.
 type AttachUploadRequest struct {
 	ExpectedSizeBytes int64

@@ -122,7 +122,6 @@ func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempoten
 		ExpectedParts: partCount, ExpiresAt: expiresAt, CreatedAt: now}, nil
 }
 
-
 func (s *Service) CreateSessionForRecording(
 	ctx context.Context,
 	userID, deviceID, recordingID, idempotencyKey string,

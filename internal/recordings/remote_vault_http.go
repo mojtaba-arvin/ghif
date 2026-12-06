@@ -38,20 +38,20 @@ type remoteVaultUploadCreateRequest struct {
 }
 
 type remoteVaultUploadSessionResponse struct {
-	UploadID       string                          `json:"upload_id"`
-	RecordingID    string                          `json:"recording_id"`
-	State          string                          `json:"state"`
-	PartSizeBytes  int64                           `json:"part_size_bytes"`
-	PartCount      int                             `json:"part_count"`
-	ExpiresAt      time.Time                       `json:"expires_at"`
-	ReceivedParts  []remoteVaultPartReceiptResponse `json:"received_parts"`
+	UploadID      string                           `json:"upload_id"`
+	RecordingID   string                           `json:"recording_id"`
+	State         string                           `json:"state"`
+	PartSizeBytes int64                            `json:"part_size_bytes"`
+	PartCount     int                              `json:"part_count"`
+	ExpiresAt     time.Time                        `json:"expires_at"`
+	ReceivedParts []remoteVaultPartReceiptResponse `json:"received_parts"`
 }
 
 type remoteVaultPartReceiptResponse struct {
-	PartNumber  int       `json:"part_number"`
-	SizeBytes   int64     `json:"size_bytes"`
-	SHA256      string    `json:"sha256"`
-	ReceivedAt  time.Time `json:"received_at"`
+	PartNumber int       `json:"part_number"`
+	SizeBytes  int64     `json:"size_bytes"`
+	SHA256     string    `json:"sha256"`
+	ReceivedAt time.Time `json:"received_at"`
 }
 
 
@@ -80,7 +80,6 @@ func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadS
 	return mux
 }
 
-
 func (s *Service) handleRemoteVaultUploadCreate(w http.ResponseWriter, r *http.Request) {
 	principal, ok := identity.PrincipalFromContext(r.Context())
 	if !ok {
@@ -101,10 +100,10 @@ func (s *Service) handleRemoteVaultUploadCreate(w http.ResponseWriter, r *http.R
 		r.Header.Get("Idempotency-Key"),
 		AttachUploadRequest{
 			ExpectedSizeBytes: request.ExpectedSizeBytes,
-			ExpectedSHA256: request.ExpectedSHA256,
-			ContentTypeHint: request.ContentTypeHint,
-			RecordedAt: request.RecordedAt,
-			DurationMS: request.DurationMS,
+			ExpectedSHA256:    request.ExpectedSHA256,
+			ContentTypeHint:   request.ContentTypeHint,
+			RecordedAt:        request.RecordedAt,
+			DurationMS:        request.DurationMS,
 		},
 	)
 	if err != nil {

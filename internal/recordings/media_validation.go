@@ -13,7 +13,6 @@ import (
 const mediaValidationTimeout = 15 * time.Second
 const maxMediaMetadataBytes = 1 << 20
 
-
 func mediaHintMismatches(declaredType, verifiedType string, declaredDurationMS, verifiedDurationMS int64) (bool, bool) {
 	normalizedDeclared := normalizeContentType(declaredType)
 	normalizedVerified := normalizeContentType(verifiedType)
