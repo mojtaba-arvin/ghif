@@ -14,13 +14,13 @@ import (
 )
 
 type fakeRestoreApplyTarget struct {
-	applied             map[string]bool
-	applyCalls          int
-	verifyCalls         int
-	failAt              int
-	verifyFailure       bool
-	providerPending     int
-	eventResults        map[uint64]ApplyActionResult
+	applied         map[string]bool
+	applyCalls      int
+	verifyCalls     int
+	failAt          int
+	verifyFailure   bool
+	providerPending int
+	eventResults    map[uint64]ApplyActionResult
 }
 
 func newFakeRestoreApplyTarget() *fakeRestoreApplyTarget {
