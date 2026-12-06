@@ -42,6 +42,7 @@ type Config struct {
 	TombstoneReceiptPath        string
 	RestoreTombstoneRegisterPath string
 	TombstonePublicKey          []byte
+	RestoreIdentifierHMACKey    []byte
 	RestoreBackupID             string
 	RestoreReconciliationRequired bool
 
@@ -336,6 +337,12 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.TombstoneReceiptPath = strings.TrimSpace(getenv("GHIF_TOMBSTONE_RECEIPT_PATH"))
 	cfg.RestoreTombstoneRegisterPath = strings.TrimSpace(getenv("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH"))
 	cfg.RestoreBackupID = strings.TrimSpace(getenv("GHIF_RESTORE_BACKUP_ID"))
+	if encodedIdentifierKey := strings.TrimSpace(getenv("GHIF_RESTORE_IDENTIFIER_HMAC_KEY")); encodedIdentifierKey != "" {
+		cfg.RestoreIdentifierHMACKey, err = decodeSecret(encodedIdentifierKey, 32)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_RESTORE_IDENTIFIER_HMAC_KEY: %w", err)
+		}
+	}
 	if encodedPublicKey := strings.TrimSpace(getenv("GHIF_TOMBSTONE_PUBLIC_KEY")); encodedPublicKey != "" {
 		cfg.TombstonePublicKey, err = base64.StdEncoding.DecodeString(encodedPublicKey)
 		if err != nil || len(cfg.TombstonePublicKey) != ed25519.PublicKeySize {
@@ -344,8 +351,8 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.RestoreReconciliationRequired {
 		if cfg.RestoreTombstoneRegisterPath == "" || cfg.TombstoneReceiptPath == "" ||
-			len(cfg.TombstonePublicKey) != ed25519.PublicKeySize || cfg.RestoreBackupID == "" {
-			return Config{}, fmt.Errorf("restore reconciliation requires GHIF_RESTORE_TOMBSTONE_REGISTER_PATH, GHIF_TOMBSTONE_RECEIPT_PATH, GHIF_TOMBSTONE_PUBLIC_KEY and GHIF_RESTORE_BACKUP_ID")
+			len(cfg.TombstonePublicKey) != ed25519.PublicKeySize || len(cfg.RestoreIdentifierHMACKey) < 32 || cfg.RestoreBackupID == "" {
+			return Config{}, fmt.Errorf("restore reconciliation requires GHIF_RESTORE_TOMBSTONE_REGISTER_PATH, GHIF_TOMBSTONE_RECEIPT_PATH, GHIF_TOMBSTONE_PUBLIC_KEY, GHIF_RESTORE_IDENTIFIER_HMAC_KEY and GHIF_RESTORE_BACKUP_ID")
 		}
 		if !filepath.IsAbs(cfg.RestoreTombstoneRegisterPath) || !filepath.IsAbs(cfg.TombstoneReceiptPath) ||
 			cfg.RestoreTombstoneRegisterPath == cfg.TombstoneReceiptPath {
