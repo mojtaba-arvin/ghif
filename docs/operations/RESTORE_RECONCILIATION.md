@@ -1,6 +1,6 @@
 # Restore reconciliation operator runbook
 
-Status: **draft / fail-closed**. Read-only planning, the append-only signed receipt ledger and receipt-chain verification are implemented. The #116 core coordinator and current-head receipt verifier are in progress, but no concrete PostgreSQL/MinIO apply target, operator apply command or API/worker startup wiring is available yet. This is not permission to expose a restored instance.
+Status: **draft / fail-closed**. Read-only planning, the append-only signed receipt ledger and receipt-chain verification are implemented. The #116 core coordinator and current-head receipt verifier are implemented, and both API and processing-worker startup paths now enforce the opt-in receipt gate. The concrete PostgreSQL/MinIO apply target and operator apply command remain outstanding. This is not permission to expose a restored instance.
 
 Parent: Ghif #88. Delivery is split across #111 (signed hold lifecycle), #115 (read-only plan), #116 (explicit apply and signed receipt), #117 (disposable restore harness) and this runbook (#118).
 
@@ -26,7 +26,7 @@ Do not expose a partially restored database or bucket. Missing objects, hash mis
 
 ## Verify the independent register
 
-The register verifier checks signature, hash-chain integrity, schema and sequence continuity. The #116 core coordinator revalidates the signed register, checkpoint and complete plan before invoking an idempotent target interface, and `VerifyRestoreReceipt` checks that the latest signed receipt covers the current register head. The concrete database/object-store target and runtime startup integration are not yet available.
+The register verifier checks signature, hash-chain integrity, schema and sequence continuity. The #116 core coordinator revalidates the signed register, checkpoint and complete plan before invoking an idempotent target interface, and `VerifyRestoreReceipt` checks that the latest signed receipt covers the current register head. The runtime startup gate is wired into both the API and processing-worker processes; the concrete database/object-store target is still not available.
 
 For a source checkout, the current verifier is:
 
@@ -70,7 +70,7 @@ A schema-v2 hold created after the backup must be reconstructed with its validat
 
 ## Plan, review, apply and receipt
 
-The deterministic planner and `ghif-tombstones plan` CLI are available for a supplied content-free snapshot. The signed receipt ledger and `ghif-tombstones verify-receipts` are also available. The #116 core apply coordinator now enforces exact plan-hash confirmation, per-action verification, idempotent retry after partial failure, per-event outcomes and receipt append only after successful verification. `VerifyRestoreReceipt` rejects a receipt that does not cover the current register head. The repository still lacks an automated PostgreSQL/MinIO snapshot exporter, concrete apply target, operator apply command and API/worker startup wiring. A hand-written or incomplete snapshot is not recovery evidence. Do not start the restored service until the full workflow and restore drill pass.
+The deterministic planner and `ghif-tombstones plan` CLI are available for a supplied content-free snapshot. The signed receipt ledger and `ghif-tombstones verify-receipts` are also available. The #116 core apply coordinator now enforces exact plan-hash confirmation, per-action verification, idempotent retry after partial failure, per-event outcomes and receipt append only after successful verification. `VerifyRestoreReceipt` rejects a receipt that does not cover the current register head. The repository still lacks an automated PostgreSQL/MinIO snapshot exporter, concrete apply target and operator apply command; the startup gate is wired but cannot pass until a valid receipt has been produced. A hand-written or incomplete snapshot is not recovery evidence. Do not start the restored service until the full workflow and restore drill pass.
 
 1. **Plan (#115, partial):** the CLI verifies the independent signed register and exact backup checkpoint, then produces a deterministic plan and sanitized conflict list from a supplied JSON snapshot. The snapshot must contain only opaque HMAC references and aggregate state; never put canonical IDs, audio, transcript content or credentials in it. The snapshot's `backup_id`, `register_sequence` and `register_hash` must match the selected paired backup checkpoint.
 
@@ -107,7 +107,7 @@ GHIF_TOMBSTONE_PUBLIC_KEY="$TOMBSTONE_PUBLIC_KEY" \
 Use a fixed RFC3339 `--evaluated-at` value when comparing/repeating a plan; changing it can legitimately change expiry/hold outcomes and the plan hash. The command is read-only and requires only the public verification key.
 2. **Operator review:** confirm the exact plan hash, event sequence range, aggregate counts and hold exceptions. Approval must bind to that plan hash.
 3. **Apply (#116):** the core coordinator revalidates the exact approved plan and invokes an idempotent target, preserving active holds and refusing manual-recovery conflicts. The concrete PostgreSQL/MinIO target must use the existing cleanup/retention services and independently verify object absence before receipt append.
-4. **Receipt:** the signed append-only receipt ledger and chain verifier are implemented. The coordinator emits one outcome per replay event and appends only after all target actions are verified. The startup helper additionally checks backup ID, checkpoint hash and current register head; API/worker startup wiring remains pending.
+4. **Receipt:** the signed append-only receipt ledger and chain verifier are implemented. The coordinator emits one outcome per replay event and appends only after all target actions are verified. The startup helper additionally checks backup ID, checkpoint hash and current register head; API/worker startup verification is wired and remains mandatory in restored deployments.
 5. **Restore drill (#117):** restore a backup taken before deletion, replay the later tombstones, repeat the replay, inject partial failure and prove that deleted content cannot reappear while held content remains protected.
 
 Only after all five steps pass may the operator proceed to readiness checks and controlled ingress restoration. Enable processing workers last, after provider credentials and tenant mapping are separately validated.
