@@ -61,4 +61,3 @@ func TestVerifyRestoreReceiptRejectsMismatchedSummaryCounts(t *testing.T) {
 		t.Fatalf("mismatched signed summary must fail startup gate, got %v", err)
 	}
 }
-
