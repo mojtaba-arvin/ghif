@@ -96,10 +96,6 @@ func TestVerifyCommandFailsClosedForMissingSource(t *testing.T) {
 }
 
 func TestVerifyReceiptsCommandReportsAggregateMetadataOnly(t *testing.T) {
-	_, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
 	identifierKey := bytes.Repeat([]byte{0x42}, 32)
 	receiptPrivateKey, err := tombstones.DeriveReceiptSigningKey(identifierKey)
 	if err != nil {
