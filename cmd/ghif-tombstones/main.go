@@ -126,12 +126,15 @@ func runVerifyReceipts(args []string, getenv environment, output io.Writer) erro
 	if path == "" {
 		return errors.New("GHIF_TOMBSTONE_RECEIPT_PATH is required")
 	}
-	encodedKey := getenv("GHIF_TOMBSTONE_PUBLIC_KEY")
-	key, err := base64.StdEncoding.DecodeString(encodedKey)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		return errors.New("GHIF_TOMBSTONE_PUBLIC_KEY must be base64-encoded Ed25519 public key bytes")
+	identifierKey, err := base64.StdEncoding.DecodeString(getenv("GHIF_RESTORE_IDENTIFIER_HMAC_KEY"))
+	if err != nil || len(identifierKey) < 32 {
+		return errors.New("GHIF_RESTORE_IDENTIFIER_HMAC_KEY must be base64-encoded HMAC key bytes of at least 32 bytes")
 	}
-	receipts, err := tombstones.VerifyReceipts(path, ed25519.PublicKey(key))
+	receiptPrivateKey, err := tombstones.DeriveReceiptSigningKey(identifierKey)
+	if err != nil {
+		return fmt.Errorf("derive receipt verification key: %w", err)
+	}
+	receipts, err := tombstones.VerifyReceipts(path, receiptPrivateKey.Public().(ed25519.PublicKey))
 	if err != nil {
 		return fmt.Errorf("verify reconciliation receipts: %w", err)
 	}
