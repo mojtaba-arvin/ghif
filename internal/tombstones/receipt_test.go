@@ -20,7 +20,7 @@ func sampleReceiptIntent() ReconciliationReceipt {
 		EventThrough: 4,
 		RegisterHeadHash: strings.Repeat("b", 64),
 		SourceKeyFingerprint: strings.Repeat("c", 64),
-		PlanID: strings.Repeat("d", 64),
+		PlanID: "restore-" + strings.Repeat("d", 24),
 		PlanHash: strings.Repeat("e", 64),
 		AppliedThrough: 4,
 		Summary: ReceiptSummary{Applied: 1, Preserved: 1, RetentionExceptions: 1},
@@ -143,7 +143,7 @@ func TestReceiptChainLinksMultiplePlans(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	secondIntent := sampleReceiptIntent()
 	secondIntent.BackupID = "backup-2026-12-07"
-	secondIntent.PlanID = strings.Repeat("f", 64)
+	secondIntent.PlanID = "restore-" + strings.Repeat("f", 24)
 	secondIntent.PlanHash = strings.Repeat("9", 64)
 	secondIntent.Outcomes[0].EventID = strings.Repeat("3", 64)
 	secondIntent.Outcomes[1].EventID = strings.Repeat("4", 64)

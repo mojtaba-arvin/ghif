@@ -111,7 +111,7 @@ func TestVerifyReceiptsCommandReportsAggregateMetadataOnly(t *testing.T) {
 		EventThrough: 4,
 		RegisterHeadHash: strings.Repeat("b", 64),
 		SourceKeyFingerprint: strings.Repeat("c", 64),
-		PlanID: strings.Repeat("d", 64),
+		PlanID: "restore-" + strings.Repeat("d", 24),
 		PlanHash: strings.Repeat("e", 64),
 		AppliedThrough: 4,
 		Summary: tombstones.ReceiptSummary{Applied: 2},

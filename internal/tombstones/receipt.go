@@ -99,6 +99,14 @@ func receiptIDForPlanHash(planHash string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
+func validRestorePlanID(value string) bool {
+	if !strings.HasPrefix(value, "restore-") || len(value) != len("restore-")+24 {
+		return false
+	}
+	decoded, err := hex.DecodeString(strings.TrimPrefix(value, "restore-"))
+	return err == nil && len(decoded) == 12
+}
+
 func validReceiptOperation(value string) bool {
 	switch value {
 	case "fence_account", "cleanup_recording", "restore_hold", "release_hold", "preserve_held_recording":
@@ -136,7 +144,7 @@ func validReceiptContent(receipt ReconciliationReceipt) bool {
 	if receipt.Version != reconciliationReceiptVersion ||
 		receipt.ReceiptID != receiptIDForPlanHash(receipt.PlanHash) ||
 		!validBackupID(receipt.BackupID) ||
-		!validReferenceHash(receipt.PlanID) ||
+		!validRestorePlanID(receipt.PlanID) ||
 		!validReferenceHash(receipt.PlanHash) ||
 		!validReferenceHash(receipt.SourceKeyFingerprint) ||
 		receipt.EventFrom != receipt.CheckpointSequence+1 ||
