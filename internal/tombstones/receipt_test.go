@@ -233,14 +233,14 @@ func TestDeriveReceiptSigningKeyUsesDomainSeparatedIdentifierSecret(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !first.Equal(second) {
+	if !bytes.Equal(first, second) {
 		t.Fatal("same identifier key must derive the same restore receipt key")
 	}
 	other, err := DeriveReceiptSigningKey(bytes.Repeat([]byte{0x6b}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Equal(other) {
+	if bytes.Equal(first, other) {
 		t.Fatal("different identifier keys must derive different receipt keys")
 	}
 	if _, err := DeriveReceiptSigningKey([]byte("short")); err == nil {
