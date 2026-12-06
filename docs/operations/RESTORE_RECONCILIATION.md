@@ -53,12 +53,15 @@ GHIF_RESTORE_RECONCILIATION_REQUIRED=true
 GHIF_RESTORE_TOMBSTONE_REGISTER_PATH=/recovery/tombstones.jsonl
 GHIF_TOMBSTONE_RECEIPT_PATH=/recovery/receipts.jsonl
 GHIF_TOMBSTONE_PUBLIC_KEY=BASE64_ED25519_PUBLIC_KEY
+GHIF_RESTORE_IDENTIFIER_HMAC_KEY=BASE64_IDENTIFIER_HMAC_KEY
 GHIF_RESTORE_BACKUP_ID=the-exact-restored-backup-id
 ```
 
-The public key is the base64-encoded Ed25519 verification key; it is not the signing private key. The restore-specific register path is read-only configuration, so the processing worker does not need the tombstone signing or identifier-HMAC private keys merely to verify startup. The API may separately receive the writer configuration required for normal account/recording deletion.
+The public key is the base64-encoded Ed25519 register-verification key; it is not the signing private key. The restore-specific identifier HMAC key is a base64-encoded secret of at least 32 bytes and is used to derive a domain-separated Ed25519 receipt-signing key in memory. The original tombstone register private key is never needed in the restore CLI, API or worker. The restore-specific register path is read-only configuration; the processing worker receives only the verification public key and identifier HMAC key, not the register signing private key. The API may separately receive writer configuration for normal account/recording deletion.
 
 With the gate enabled, the API verifies the signed register and latest receipt before database migrations, object-store initialization, listener creation or its managed workers. The processing worker verifies before opening its health listener or starting job polling. Missing files, invalid signatures/chains, a receipt that does not cover the current register head, or a backup-ID mismatch stop that process. Do not set the flag to false to work around a failed restore; keep the restored environment isolated and repair/re-run reconciliation.
+
+The restore CLI uses the identifier HMAC key to sign the receipt with a derived key; API and worker derive the matching public key for verification. The register public key remains dedicated to verifying the external tombstone register and is never reused as the receipt signer.
 
 The setting is intentionally opt-in for ordinary non-restored installations. It is mandatory for every restored deployment and must be applied to both independently launched processes; setting it only on the API does not fence a separately deployed worker.
 
