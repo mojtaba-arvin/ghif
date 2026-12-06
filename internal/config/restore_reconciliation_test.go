@@ -44,6 +44,7 @@ func TestRestoreReconciliationGateRejectsInvalidPathsAndKey(t *testing.T) {
 		"GHIF_RESTORE_TOMBSTONE_REGISTER_PATH": "/recovery/tombstones.jsonl",
 		"GHIF_TOMBSTONE_RECEIPT_PATH": "/recovery/receipts.jsonl",
 		"GHIF_TOMBSTONE_PUBLIC_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_RESTORE_IDENTIFIER_HMAC_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_RESTORE_BACKUP_ID": "backup-2026-12-06T120000Z",
 	}
 	cases := []struct {
