@@ -50,11 +50,43 @@ The signed event format supports hold-created and hold-released events. The oper
 
 A schema-v2 hold created after the backup must be reconstructed with its validated reference hash, operator role and stable `register_hold_ref` before any deletion replay. The apply phase may generate a new local row UUID, but must preserve the exact opaque register reference so later release events still join the original event stream. A currently active hold blocks destructive replay. A release event records the releasing operator role and does not erase the earlier hold event. Legacy v1 hold events remain verifiable, but if an active v1 hold lacks reconstruction metadata the planner must return `manual_recovery_required`; no replacement hash or actor may be fabricated.
 
-## Plan, review, apply and receipt — not yet available
+## Plan, review, apply and receipt
 
-The following operations are deliberately **not available yet**. Do not invent a command, mark a database row completed manually, or start the restored service in their absence.
+The deterministic planner and `ghif-tombstones plan` CLI are now available for a supplied content-free snapshot. The repository does **not** yet provide an automated PostgreSQL/MinIO snapshot exporter, and the apply/replay and signed receipt path remain unavailable. A hand-written or incomplete snapshot is not recovery evidence. Do not start the restored service until the full workflow and restore drill pass.
 
-1. **Plan (#115):** verify the signed event stream and exact backup checkpoint; produce a deterministic content-free plan and sanitized conflict list. It must be read-only.
+1. **Plan (#115, partial):** the CLI verifies the independent signed register and exact backup checkpoint, then produces a deterministic plan and sanitized conflict list from a supplied JSON snapshot. The snapshot must contain only opaque HMAC references and aggregate state; never put canonical IDs, audio, transcript content or credentials in it. The snapshot's `backup_id`, `register_sequence` and `register_hash` must match the selected paired backup checkpoint.
+
+Example snapshot shape (all references are opaque 64-character HMAC values):
+```json
+{
+  "backup_id": "backup-2026-12-05T120000Z",
+  "register_sequence": 12,
+  "register_hash": "64-character-event-hash",
+  "accounts": [{"ref": "64-character-account-reference"}],
+  "recordings": [{
+    "ref": "64-character-recording-reference",
+    "account_ref": "64-character-account-reference",
+    "object_present": true,
+    "result_rows": 2,
+    "provider_references": 1,
+    "holds": []
+  }]
+}
+```
+
+Run the shipped binary inside an isolated container with the register and snapshot mounted read-only:
+```sh
+GHIF_TOMBSTONE_REGISTER_PATH=/recovery/tombstones.jsonl \
+GHIF_TOMBSTONE_PUBLIC_KEY="$TOMBSTONE_PUBLIC_KEY" \
+/ghif-tombstones plan \
+  --snapshot-file /recovery/restore-snapshot.json \
+  --backup-id backup-2026-12-05T120000Z \
+  --checkpoint-sequence 12 \
+  --checkpoint-event-hash "$BACKUP_CHECKPOINT_EVENT_HASH" \
+  --evaluated-at 2026-12-06T07:00:00Z
+```
+
+Use a fixed RFC3339 `--evaluated-at` value when comparing/repeating a plan; changing it can legitimately change expiry/hold outcomes and the plan hash. The command is read-only and requires only the public verification key.
 2. **Operator review:** confirm the exact plan hash, event sequence range, aggregate counts and hold exceptions. Approval must bind to that plan hash.
 3. **Apply (#116):** replay the exact approved plan idempotently through existing cleanup/retention services. Preserve active holds and fail closed on missing/corrupt source, gaps, unknown event types, tenant mismatch or unverified object absence.
 4. **Receipt:** append and verify a signed reconciliation receipt containing the backup ID, applied-through sequence, resulting chain hash and aggregate outcomes. It must contain no canonical identifiers or content.

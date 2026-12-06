@@ -159,9 +159,11 @@ func Verify(path string, publicKey ed25519.PublicKey) ([]Event, error) {
 func openRegister(path string, create bool) (*os.File, error) {
 	// O_NOFOLLOW closes the Lstat/OpenFile symlink race for the final path
 	// component. The parent directory must still be operator-controlled.
-	flags := syscall.O_RDWR | syscall.O_NOFOLLOW
+	flags := syscall.O_NOFOLLOW
 	if create {
-		flags |= syscall.O_CREAT
+		flags |= syscall.O_RDWR | syscall.O_CREAT
+	} else {
+		flags |= syscall.O_RDONLY
 	}
 	fd, err := syscall.Open(path, flags, 0600)
 	if err != nil {
@@ -180,9 +182,11 @@ func openRegister(path string, create bool) (*os.File, error) {
 		file.Close()
 		return nil, ErrInvalidRegister
 	}
-	if err = file.Chmod(0600); err != nil {
-		file.Close()
-		return nil, err
+	if create {
+		if err = file.Chmod(0600); err != nil {
+			file.Close()
+			return nil, err
+		}
 	}
 	return file, nil
 }
