@@ -36,7 +36,7 @@ func main() {
 	if cfg.RestoreReconciliationRequired {
 		if _, verifyErr := tombstones.VerifyRestoreReceipt(
 			cfg.RestoreTombstoneRegisterPath, cfg.TombstoneReceiptPath,
-			ed25519.PublicKey(cfg.TombstonePublicKey), cfg.RestoreBackupID,
+			ed25519.PublicKey(cfg.TombstonePublicKey), cfg.RestoreIdentifierHMACKey, cfg.RestoreBackupID,
 		); verifyErr != nil {
 			fmt.Fprintln(os.Stderr, "restore reconciliation verification failed; API and workers remain stopped:", verifyErr)
 			os.Exit(2)
