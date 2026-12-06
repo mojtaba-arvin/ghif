@@ -105,6 +105,16 @@ func main() {
 			logger.Error("identity service initialization failed", "error", serviceErr)
 			os.Exit(2)
 		}
+		if storage != nil {
+			recordingService, serviceErr = recordings.NewService(dbPool, storage, recordings.Limits{
+				MaxBytes: cfg.RecordingMaxBytes, PartBytes: cfg.RecordingPartBytes, MaxParts: cfg.RecordingMaxParts,
+				SessionTTL: cfg.RecordingSessionTTL, Retention: cfg.RecordingRetention, MaxDuration: cfg.RecordingMaxDuration,
+			})
+			if serviceErr != nil {
+				logger.Error("recording service initialization failed", "error", serviceErr)
+				os.Exit(2)
+			}
+		}
 		v1Routes := http.NewServeMux()
 		identityRoutes := identity.NewHTTPHandler(identityService)
 		v1Routes.Handle("/v1/auth/", identityRoutes)
@@ -120,21 +130,13 @@ func main() {
 				logger.Error("recording metadata service initialization failed", "error", metadataErr)
 				os.Exit(2)
 			}
-			metadataProjection := recordings.NewRemoteVaultRecordingHandler(metadataService, identityService)
+			metadataProjection := recordings.NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, identityService)
 			v1Routes.Handle("/remote-vault/v1/recordings", http.StripPrefix("/remote-vault", metadataProjection))
 			v1Routes.Handle("/remote-vault/v1/recordings/", http.StripPrefix("/remote-vault", metadataProjection))
 			logger.Info("Remote Vault draft projections enabled", "base_path", "/remote-vault")
 		}
 
 		if storage != nil {
-			recordingService, serviceErr = recordings.NewService(dbPool, storage, recordings.Limits{
-				MaxBytes: cfg.RecordingMaxBytes, PartBytes: cfg.RecordingPartBytes, MaxParts: cfg.RecordingMaxParts,
-				SessionTTL: cfg.RecordingSessionTTL, Retention: cfg.RecordingRetention, MaxDuration: cfg.RecordingMaxDuration,
-			})
-			if serviceErr != nil {
-				logger.Error("recording service initialization failed", "error", serviceErr)
-				os.Exit(2)
-			}
 			if deletionTombstoneWriter != nil {
 				recordingService.SetRecordingDeletionTombstoneWriter(deletionTombstoneWriter)
 			}

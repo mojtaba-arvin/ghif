@@ -16,7 +16,8 @@ import (
 var (
 	ErrInvalidInput       = errors.New("invalid recording request")
 	ErrNotFound           = errors.New("recording not found")
-	ErrConflict           = errors.New("recording state conflict")
+	ErrConflict           = errors.New("recording idempotency conflict")
+	ErrStateConflict      = errors.New("recording lifecycle state conflict")
 	ErrTooLarge           = errors.New("recording upload too large")
 	ErrChecksumMismatch   = errors.New("recording checksum mismatch")
 	ErrStorageUnavailable = errors.New("recording storage unavailable")
@@ -37,6 +38,16 @@ type CreateRequest struct {
 	ExpectedSize   int64  `json:"expected_size"`
 	ExpectedSHA256 string `json:"expected_sha256"`
 	DurationMS     int64  `json:"duration_ms"`
+}
+
+
+// AttachUploadRequest declares the upload metadata for an existing metadata-only recording.
+type AttachUploadRequest struct {
+	ExpectedSizeBytes int64
+	ExpectedSHA256    string
+	ContentTypeHint   string
+	RecordedAt        *time.Time
+	DurationMS        *int64
 }
 
 type Session struct {

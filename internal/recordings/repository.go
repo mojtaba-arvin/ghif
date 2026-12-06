@@ -2,6 +2,7 @@ package recordings
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -119,6 +120,214 @@ func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempoten
 	return Session{ID: sessionID, RecordingID: recordingID, Status: "open", ContentType: request.ContentType,
 		ExpectedSize: request.ExpectedSize, ExpectedSHA256: request.ExpectedSHA256, PartSize: s.limits.PartBytes,
 		ExpectedParts: partCount, ExpiresAt: expiresAt, CreatedAt: now}, nil
+}
+
+
+func (s *Service) CreateSessionForRecording(
+	ctx context.Context,
+	userID, deviceID, recordingID, idempotencyKey string,
+	request AttachUploadRequest,
+) (Session, bool, error) {
+	recordingID = strings.ToLower(strings.TrimSpace(recordingID))
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if !validUUID(userID) || !validUUID(deviceID) || !validUUID(recordingID) {
+		return Session{}, false, ErrNotFound
+	}
+	if !validMetadataIdempotencyKey(idempotencyKey) {
+		return Session{}, false, ErrInvalidInput
+	}
+	if request.ExpectedSizeBytes < 1 {
+		return Session{}, false, ErrInvalidInput
+	}
+	if request.ExpectedSizeBytes > s.limits.MaxBytes {
+		return Session{}, false, ErrTooLarge
+	}
+	request.ExpectedSHA256 = strings.ToLower(strings.TrimSpace(request.ExpectedSHA256))
+	if !validSHA256(request.ExpectedSHA256) {
+		return Session{}, false, ErrInvalidInput
+	}
+	normalizedMetadata, err := normalizeMetadataCreateRequest(MetadataCreateRequest{
+		RecordedAt: request.RecordedAt, DurationMS: request.DurationMS, ContentTypeHint: request.ContentTypeHint,
+	}, s.limits.MaxDuration)
+	if err != nil {
+		return Session{}, false, err
+	}
+	request.RecordedAt = normalizedMetadata.RecordedAt
+	request.DurationMS = normalizedMetadata.DurationMS
+	request.ContentTypeHint = normalizedMetadata.ContentTypeHint
+
+	fingerprintPayload := struct {
+		RecordingID       string     `json:"recording_id"`
+		ExpectedSizeBytes int64      `json:"expected_size_bytes"`
+		ExpectedSHA256    string     `json:"expected_sha256"`
+		ContentTypeHint   string     `json:"content_type_hint,omitempty"`
+		RecordedAt        *time.Time `json:"recorded_at,omitempty"`
+		DurationMS        *int64     `json:"duration_ms,omitempty"`
+	}{
+		RecordingID: recordingID, ExpectedSizeBytes: request.ExpectedSizeBytes,
+		ExpectedSHA256: request.ExpectedSHA256, ContentTypeHint: request.ContentTypeHint,
+		RecordedAt: request.RecordedAt, DurationMS: request.DurationMS,
+	}
+	fingerprintBytes, err := json.Marshal(fingerprintPayload)
+	if err != nil {
+		return Session{}, false, err
+	}
+	fingerprint := digest(fingerprintBytes)
+	partCount := int((request.ExpectedSizeBytes-1)/s.limits.PartBytes + 1)
+	now := time.Now().UTC()
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Session{}, false, fmt.Errorf("begin attached upload session: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var lockedDeviceID string
+	err = tx.QueryRow(ctx, "SELECT id::text FROM devices WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL FOR UPDATE", deviceID, userID).Scan(&lockedDeviceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Session{}, false, ErrNotFound
+	}
+	if err != nil {
+		return Session{}, false, fmt.Errorf("lock upload device: %w", err)
+	}
+
+	existing, loadErr := scanSession(tx.QueryRow(ctx, `SELECT id,recording_id,status,content_type,expected_size,expected_sha256,part_size,expected_parts,expires_at,created_at
+		FROM upload_sessions WHERE user_id=$1 AND device_id=$2 AND idempotency_key=$3 FOR UPDATE`, userID, deviceID, idempotencyKey))
+	if loadErr == nil {
+		var storedFingerprint []byte
+		if err = tx.QueryRow(ctx, "SELECT request_fingerprint FROM upload_sessions WHERE id=$1", existing.ID).Scan(&storedFingerprint); err != nil {
+			return Session{}, false, fmt.Errorf("load attached upload fingerprint: %w", err)
+		}
+		if string(storedFingerprint) != fingerprint {
+			return Session{}, false, ErrConflict
+		}
+		if existing.RecordingID != recordingID {
+			return Session{}, false, ErrConflict
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return Session{}, false, err
+		}
+		return existing, true, nil
+	}
+	if !errors.Is(loadErr, pgx.ErrNoRows) {
+		return Session{}, false, fmt.Errorf("check attached upload idempotency: %w", loadErr)
+	}
+
+	var status string
+	var existingHint *string
+	var existingRecordedAt *time.Time
+	var existingDuration *int64
+	err = tx.QueryRow(ctx, `SELECT status,content_type_hint,recorded_at,duration_ms
+		FROM recordings
+		WHERE id=$1 AND user_id=$2 AND device_id=$3 AND deleted_at IS NULL
+		FOR UPDATE`, recordingID, userID, deviceID).Scan(&status, &existingHint, &existingRecordedAt, &existingDuration)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Session{}, false, ErrNotFound
+	}
+	if err != nil {
+		return Session{}, false, fmt.Errorf("lock metadata recording for upload: %w", err)
+	}
+	if status != "created" {
+		return Session{}, false, ErrStateConflict
+	}
+
+	effectiveHint := request.ContentTypeHint
+	if existingHint != nil {
+		storedHint := normalizeContentType(*existingHint)
+		if effectiveHint != "" && storedHint != "" && effectiveHint != storedHint {
+			return Session{}, false, ErrStateConflict
+		}
+		if effectiveHint == "" {
+			effectiveHint = storedHint
+		}
+	}
+	effectiveRecordedAt := request.RecordedAt
+	if existingRecordedAt != nil {
+		if effectiveRecordedAt != nil && !effectiveRecordedAt.UTC().Equal(existingRecordedAt.UTC()) {
+			return Session{}, false, ErrStateConflict
+		}
+		if effectiveRecordedAt == nil {
+			value := existingRecordedAt.UTC()
+			effectiveRecordedAt = &value
+		}
+	}
+	effectiveDuration := request.DurationMS
+	if existingDuration != nil {
+		if effectiveDuration != nil && *effectiveDuration != *existingDuration {
+			return Session{}, false, ErrStateConflict
+		}
+		if effectiveDuration == nil {
+			value := *existingDuration
+			effectiveDuration = &value
+		}
+	}
+
+	var existingUploadID string
+	err = tx.QueryRow(ctx, "SELECT id::text FROM upload_sessions WHERE recording_id=$1 FOR UPDATE", recordingID).Scan(&existingUploadID)
+	if err == nil {
+		return Session{}, false, ErrStateConflict
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Session{}, false, fmt.Errorf("check existing recording upload: %w", err)
+	}
+
+	var openCount int
+	if err = tx.QueryRow(ctx, "SELECT count(*) FROM upload_sessions WHERE user_id=$1 AND device_id=$2 AND status IN ('open','finalizing') AND expires_at>$3", userID, deviceID, now).Scan(&openCount); err != nil {
+		return Session{}, false, fmt.Errorf("count open upload sessions: %w", err)
+	}
+	if openCount >= 3 {
+		return Session{}, false, ErrStateConflict
+	}
+
+	sessionID, err := newUUID()
+	if err != nil {
+		return Session{}, false, err
+	}
+	expiresAt := now.Add(s.limits.SessionTTL)
+	var contentTypeValue any
+	if effectiveHint != "" {
+		contentTypeValue = effectiveHint
+	}
+	var recordedAtValue any
+	if effectiveRecordedAt != nil {
+		recordedAtValue = *effectiveRecordedAt
+	}
+	var durationValue any
+	if effectiveDuration != nil {
+		durationValue = *effectiveDuration
+	}
+	tag, err := tx.Exec(ctx, `UPDATE recordings
+		SET status='uploading',content_type=$2,expected_size=$3,expected_sha256=$4,
+			duration_ms=$5,recorded_at=$6,content_type_hint=$7
+		WHERE id=$1 AND user_id=$8 AND device_id=$9 AND status='created'`,
+		recordingID, contentTypeValue, request.ExpectedSizeBytes, request.ExpectedSHA256,
+		durationValue, recordedAtValue, contentTypeValue, userID, deviceID)
+	if err != nil {
+		return Session{}, false, fmt.Errorf("attach upload metadata to recording: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return Session{}, false, ErrStateConflict
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO upload_sessions(id,recording_id,user_id,device_id,idempotency_key,request_fingerprint,status,
+		expected_size,expected_sha256,content_type,duration_ms,part_size,expected_parts,expires_at)
+		VALUES($1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11,$12,$13)`,
+		sessionID, recordingID, userID, deviceID, idempotencyKey, []byte(fingerprint),
+		request.ExpectedSizeBytes, request.ExpectedSHA256, effectiveHint, durationValue,
+		s.limits.PartBytes, partCount, expiresAt)
+	if err != nil {
+		return Session{}, false, fmt.Errorf("create attached upload session: %w", err)
+	}
+	if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "upload_started", "created", "uploading", "user"); err != nil {
+		return Session{}, false, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Session{}, false, fmt.Errorf("commit attached upload session: %w", err)
+	}
+	return Session{
+		ID: sessionID, RecordingID: recordingID, Status: "open", ContentType: effectiveHint,
+		ExpectedSize: request.ExpectedSizeBytes, ExpectedSHA256: request.ExpectedSHA256,
+		PartSize: s.limits.PartBytes, ExpectedParts: partCount, ExpiresAt: expiresAt, CreatedAt: now,
+	}, false, nil
 }
 
 func scanSession(row pgx.Row) (Session, error) {

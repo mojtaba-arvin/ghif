@@ -30,7 +30,39 @@ type remoteVaultRecordingPageResponse struct {
 }
 
 // NewRemoteVaultRecordingHandler exposes the opt-in Remote Vault recording projection.
+
+type remoteVaultUploadCreateRequest struct {
+	ExpectedSizeBytes int64      `json:"expected_size_bytes"`
+	ExpectedSHA256    string     `json:"expected_sha256"`
+	ContentTypeHint   string     `json:"content_type_hint,omitempty"`
+	RecordedAt        *time.Time `json:"recorded_at,omitempty"`
+	DurationMS        *int64     `json:"duration_ms,omitempty"`
+}
+
+type remoteVaultUploadSessionResponse struct {
+	UploadID       string                          `json:"upload_id"`
+	RecordingID    string                          `json:"recording_id"`
+	State          string                          `json:"state"`
+	PartSizeBytes  int64                           `json:"part_size_bytes"`
+	PartCount      int                             `json:"part_count"`
+	ExpiresAt      time.Time                       `json:"expires_at"`
+	ReceivedParts  []remoteVaultPartReceiptResponse `json:"received_parts"`
+}
+
+type remoteVaultPartReceiptResponse struct {
+	PartNumber  int       `json:"part_number"`
+	SizeBytes   int64     `json:"size_bytes"`
+	SHA256      string    `json:"sha256"`
+	ReceivedAt  time.Time `json:"received_at"`
+}
+
+
 func NewRemoteVaultRecordingHandler(service *MetadataService, authentication *identity.Service) http.Handler {
+	return NewRemoteVaultRecordingHandlerWithUploads(service, nil, authentication)
+}
+
+// NewRemoteVaultRecordingHandlerWithUploads adds the opt-in upload-session projection to metadata routes.
+func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadService *Service, authentication *identity.Service) http.Handler {
 	mux := http.NewServeMux()
 	authenticated := func(handler http.Handler) http.Handler {
 		return authentication.RequireRemoteVaultAuth(handler)
@@ -38,7 +70,57 @@ func NewRemoteVaultRecordingHandler(service *MetadataService, authentication *id
 	mux.Handle("POST /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultCreate)))
 	mux.Handle("GET /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultList)))
 	mux.Handle("GET /v1/recordings/{recordingID}", authenticated(http.HandlerFunc(service.handleRemoteVaultGet)))
+	uploadHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if uploadService == nil {
+			identity.WriteRemoteVaultError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", true)
+			return
+		}
+		uploadService.handleRemoteVaultUploadCreate(w, r)
+	})
+	mux.Handle("POST /v1/recordings/{recordingID}/uploads", authenticated(uploadHandler))
 	return mux
+}
+
+
+func (s *Service) handleRemoteVaultUploadCreate(w http.ResponseWriter, r *http.Request) {
+	principal, ok := identity.PrincipalFromContext(r.Context())
+	if !ok {
+		identity.WriteRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+		return
+	}
+	if principal.DeviceID == "" {
+		identity.WriteRemoteVaultError(w, http.StatusForbidden, "FORBIDDEN", false)
+		return
+	}
+	var request remoteVaultUploadCreateRequest
+	if err := decodeRecordingJSON(w, r, &request); err != nil {
+		identity.WriteRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
+		return
+	}
+	session, replayed, err := s.CreateSessionForRecording(
+		r.Context(), principal.UserID, principal.DeviceID, r.PathValue("recordingID"),
+		r.Header.Get("Idempotency-Key"),
+		AttachUploadRequest{
+			ExpectedSizeBytes: request.ExpectedSizeBytes,
+			ExpectedSHA256: request.ExpectedSHA256,
+			ContentTypeHint: request.ContentTypeHint,
+			RecordedAt: request.RecordedAt,
+			DurationMS: request.DurationMS,
+		},
+	)
+	if err != nil {
+		writeRemoteVaultRecordingError(w, err)
+		return
+	}
+	status := http.StatusCreated
+	if replayed {
+		status = http.StatusOK
+	}
+	writeRemoteVaultRecordingJSON(w, status, remoteVaultUploadSessionResponse{
+		UploadID: session.ID, RecordingID: session.RecordingID, State: session.Status,
+		PartSizeBytes: session.PartSize, PartCount: session.ExpectedParts, ExpiresAt: session.ExpiresAt,
+		ReceivedParts: []remoteVaultPartReceiptResponse{},
+	})
 }
 
 func (s *MetadataService) handleRemoteVaultCreate(w http.ResponseWriter, r *http.Request) {
@@ -171,8 +253,14 @@ func writeRemoteVaultRecordingError(w http.ResponseWriter, err error) {
 		identity.WriteRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
 	case errors.Is(err, ErrNotFound):
 		identity.WriteRemoteVaultError(w, http.StatusNotFound, "NOT_FOUND", false)
+	case errors.Is(err, ErrStateConflict):
+		identity.WriteRemoteVaultError(w, http.StatusConflict, "STATE_CONFLICT", false)
 	case errors.Is(err, ErrConflict):
 		identity.WriteRemoteVaultError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", false)
+	case errors.Is(err, ErrTooLarge):
+		identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", false)
+	case errors.Is(err, ErrStorageUnavailable):
+		identity.WriteRemoteVaultError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", true)
 	default:
 		identity.WriteRemoteVaultError(w, http.StatusInternalServerError, "INTERNAL_ERROR", true)
 	}

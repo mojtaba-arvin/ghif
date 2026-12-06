@@ -13,6 +13,19 @@ import (
 const mediaValidationTimeout = 15 * time.Second
 const maxMediaMetadataBytes = 1 << 20
 
+
+func mediaHintMismatches(declaredType, verifiedType string, declaredDurationMS, verifiedDurationMS int64) (bool, bool) {
+	normalizedDeclared := normalizeContentType(declaredType)
+	normalizedVerified := normalizeContentType(verifiedType)
+	typeMismatch := normalizedDeclared != "" && normalizedDeclared != normalizedVerified
+	durationMismatch := false
+	if declaredDurationMS > 0 {
+		delta := declaredDurationMS - verifiedDurationMS
+		durationMismatch = delta > 250 || delta < -250
+	}
+	return typeMismatch, durationMismatch
+}
+
 func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork) error {
 	var declaredDuration int64
 	if err := s.pool.QueryRow(ctx, "SELECT COALESCE(duration_ms,0) FROM recordings WHERE id=$1", work.Session.RecordingID).Scan(&declaredDuration); err != nil {
@@ -46,9 +59,7 @@ func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork
 	}
 	declaredType := normalizeContentType(work.Session.ContentType)
 	verifiedMS := int64((metadata.Duration + time.Millisecond - 1) / time.Millisecond)
-	typeMismatch := declaredType != metadata.MIMEType
-	durationDelta := declaredDuration - verifiedMS
-	durationMismatch := durationDelta > 250 || durationDelta < -250
+	typeMismatch, durationMismatch := mediaHintMismatches(declaredType, metadata.MIMEType, declaredDuration, verifiedMS)
 	_, err = s.pool.Exec(ctx, `INSERT INTO recording_media_validations(
 		recording_id,state,declared_content_type,declared_duration_ms,verified_content_type,container_format,codec,
 		sample_rate,channels,bits_per_sample,verified_duration_ms,data_bytes,metadata_bytes,
