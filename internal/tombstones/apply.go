@@ -57,21 +57,23 @@ func ApplyReadOnlyPlan(
 	snapshot RestoreSnapshot,
 	target RestoreApplyTarget,
 	receiptPath string,
-	privateKey ed25519.PrivateKey,
+	identifierKey []byte,
 	confirmedPlanHash string,
 	appliedAt time.Time,
 ) (ReconciliationReceipt, error) {
 	if ctx == nil || target == nil || !filepath.IsAbs(receiptPath) ||
-		len(publicKey) != ed25519.PublicKeySize || len(privateKey) != ed25519.PrivateKeySize {
+		len(publicKey) != ed25519.PublicKeySize || len(identifierKey) < 32 {
 		return ReconciliationReceipt{}, ErrInvalidReceipt
 	}
 	if confirmedPlanHash != plan.PlanHash ||
 		!validReferenceHash(plan.PlanHash) {
 		return ReconciliationReceipt{}, ErrPlanConfirmationRequired
 	}
-	if !reflect.DeepEqual(privateKey.Public().(ed25519.PublicKey), publicKey) {
-		return ReconciliationReceipt{}, ErrInvalidReceipt
+	receiptPrivateKey, err := DeriveReceiptSigningKey(identifierKey)
+	if err != nil {
+		return ReconciliationReceipt{}, err
 	}
+	receiptPublicKey := receiptPrivateKey.Public().(ed25519.PublicKey)
 	if plan.EvaluatedAt.IsZero() {
 		return ReconciliationReceipt{}, ErrApplyBlocked
 	}
@@ -132,7 +134,7 @@ func ApplyReadOnlyPlan(
 		actionsBySequence[action.Sequence] = append(actionsBySequence[action.Sequence], action)
 	}
 
-	existing, err := VerifyReceipts(receiptPath, publicKey)
+	existing, err := VerifyReceipts(receiptPath, receiptPublicKey)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return ReconciliationReceipt{}, err
 	}
@@ -266,7 +268,7 @@ func ApplyReadOnlyPlan(
 		},
 		Outcomes: outcomes,
 	}
-	return AppendReceipt(receiptPath, receipt, privateKey)
+	return AppendReceipt(receiptPath, receipt, receiptPrivateKey)
 }
 
 func actionOperationAllowed(eventType, operation string) bool {
@@ -278,7 +280,7 @@ func actionOperationAllowed(eventType, operation string) bool {
 	case "retention_hold_created":
 		return operation == "restore_hold"
 	case "retention_hold_released":
-		return operation == "release_hold"
+		return operation == "release_hold" || operation == "cleanup_recording"
 	default:
 		return false
 	}

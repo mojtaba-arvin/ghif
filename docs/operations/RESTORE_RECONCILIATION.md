@@ -1,6 +1,6 @@
 # Restore reconciliation operator runbook
 
-Status: **draft / fail-closed**. Read-only planning, the append-only signed receipt ledger and receipt-chain verification are implemented. The #116 core coordinator and current-head receipt verifier are in progress, but no concrete PostgreSQL/MinIO apply target, operator apply command or API/worker startup wiring is available yet. This is not permission to expose a restored instance.
+Status: **draft / fail-closed**. Read-only planning, the append-only signed receipt ledger and receipt-chain verification are implemented. The #116 core coordinator and current-head receipt verifier are implemented, and both API and processing-worker startup paths now enforce the opt-in receipt gate. The concrete PostgreSQL/MinIO apply target and operator apply command remain outstanding. This is not permission to expose a restored instance.
 
 Parent: Ghif #88. Delivery is split across #111 (signed hold lifecycle), #115 (read-only plan), #116 (explicit apply and signed receipt), #117 (disposable restore harness) and this runbook (#118).
 
@@ -26,7 +26,7 @@ Do not expose a partially restored database or bucket. Missing objects, hash mis
 
 ## Verify the independent register
 
-The register verifier checks signature, hash-chain integrity, schema and sequence continuity. The #116 core coordinator revalidates the signed register, checkpoint and complete plan before invoking an idempotent target interface, and `VerifyRestoreReceipt` checks that the latest signed receipt covers the current register head. The concrete database/object-store target and runtime startup integration are not yet available.
+The register verifier checks signature, hash-chain integrity, schema and sequence continuity. The #116 core coordinator revalidates the signed register, checkpoint and complete plan before invoking an idempotent target interface, and `VerifyRestoreReceipt` checks that the latest signed receipt covers the current register head. The runtime startup gate is wired into both the API and processing-worker processes; the concrete database/object-store target is still not available.
 
 For a source checkout, the current verifier is:
 
@@ -44,6 +44,27 @@ docker compose exec -T api /ghif-tombstones verify
 
 The verifier reports aggregate event counts and sequence only. It must not print canonical account, recording or hold IDs, media, transcripts or credentials.
 
+## Enforce the restore startup gate
+
+Every restored deployment must enable the startup gate independently in **both** the API container and the processing-worker container. Configure these non-secret values in each process environment:
+
+```sh
+GHIF_RESTORE_RECONCILIATION_REQUIRED=true
+GHIF_RESTORE_TOMBSTONE_REGISTER_PATH=/recovery/tombstones.jsonl
+GHIF_TOMBSTONE_RECEIPT_PATH=/recovery/receipts.jsonl
+GHIF_TOMBSTONE_PUBLIC_KEY=BASE64_ED25519_PUBLIC_KEY
+GHIF_RESTORE_IDENTIFIER_HMAC_KEY=BASE64_IDENTIFIER_HMAC_KEY
+GHIF_RESTORE_BACKUP_ID=the-exact-restored-backup-id
+```
+
+The public key is the base64-encoded Ed25519 register-verification key; it is not the signing private key. The restore-specific identifier HMAC key is a base64-encoded secret of at least 32 bytes and is used to derive a domain-separated Ed25519 receipt-signing key in memory. The original tombstone register private key is never needed in the restore CLI, API or worker. The restore-specific register path is read-only configuration; the processing worker receives only the verification public key and identifier HMAC key, not the register signing private key. The API may separately receive writer configuration for normal account/recording deletion.
+
+With the gate enabled, the API verifies the signed register and latest receipt before database migrations, object-store initialization, listener creation or its managed workers. The processing worker verifies before opening its health listener or starting job polling. Missing files, invalid signatures/chains, a receipt that does not cover the current register head, or a backup-ID mismatch stop that process. Do not set the flag to false to work around a failed restore; keep the restored environment isolated and repair/re-run reconciliation.
+
+The restore CLI uses the identifier HMAC key to sign the receipt with a derived key; API and worker derive the matching public key for verification. The register public key remains dedicated to verifying the external tombstone register and is never reused as the receipt signer.
+
+The setting is intentionally opt-in for ordinary non-restored installations. It is mandatory for every restored deployment and must be applied to both independently launched processes; setting it only on the API does not fence a separately deployed worker.
+
 ## Hold lifecycle
 
 The signed event format supports hold-created and hold-released events. The operator create/release service and shipped command are merged in #111 / PR #114. Do not use manual SQL to create or release a hold; use the commands in [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md).
@@ -52,7 +73,7 @@ A schema-v2 hold created after the backup must be reconstructed with its validat
 
 ## Plan, review, apply and receipt
 
-The deterministic planner and `ghif-tombstones plan` CLI are available for a supplied content-free snapshot. The signed receipt ledger and `ghif-tombstones verify-receipts` are also available. The #116 core apply coordinator now enforces exact plan-hash confirmation, per-action verification, idempotent retry after partial failure, per-event outcomes and receipt append only after successful verification. `VerifyRestoreReceipt` rejects a receipt that does not cover the current register head. The repository still lacks an automated PostgreSQL/MinIO snapshot exporter, concrete apply target, operator apply command and API/worker startup wiring. A hand-written or incomplete snapshot is not recovery evidence. Do not start the restored service until the full workflow and restore drill pass.
+The deterministic planner and `ghif-tombstones plan` CLI are available for a supplied content-free snapshot. The signed receipt ledger and `ghif-tombstones verify-receipts` are also available. The #116 core apply coordinator now enforces exact plan-hash confirmation, per-action verification, idempotent retry after partial failure, per-event outcomes and receipt append only after successful verification. `VerifyRestoreReceipt` rejects a receipt that does not cover the current register head. The repository still lacks an automated PostgreSQL/MinIO snapshot exporter, concrete apply target and operator apply command; the startup gate is wired but cannot pass until a valid receipt has been produced. A hand-written or incomplete snapshot is not recovery evidence. Do not start the restored service until the full workflow and restore drill pass.
 
 1. **Plan (#115, partial):** the CLI verifies the independent signed register and exact backup checkpoint, then produces a deterministic plan and sanitized conflict list from a supplied JSON snapshot. The snapshot must contain only opaque HMAC references and aggregate state; never put canonical IDs, audio, transcript content or credentials in it. The snapshot's `backup_id`, `register_sequence` and `register_hash` must match the selected paired backup checkpoint.
 
@@ -89,7 +110,7 @@ GHIF_TOMBSTONE_PUBLIC_KEY="$TOMBSTONE_PUBLIC_KEY" \
 Use a fixed RFC3339 `--evaluated-at` value when comparing/repeating a plan; changing it can legitimately change expiry/hold outcomes and the plan hash. The command is read-only and requires only the public verification key.
 2. **Operator review:** confirm the exact plan hash, event sequence range, aggregate counts and hold exceptions. Approval must bind to that plan hash.
 3. **Apply (#116):** the core coordinator revalidates the exact approved plan and invokes an idempotent target, preserving active holds and refusing manual-recovery conflicts. The concrete PostgreSQL/MinIO target must use the existing cleanup/retention services and independently verify object absence before receipt append.
-4. **Receipt:** the signed append-only receipt ledger and chain verifier are implemented. The coordinator emits one outcome per replay event and appends only after all target actions are verified. The startup helper additionally checks backup ID, checkpoint hash and current register head; API/worker startup wiring remains pending.
+4. **Receipt:** the signed append-only receipt ledger and chain verifier are implemented. The coordinator emits one outcome per replay event and appends only after all target actions are verified. The startup helper additionally checks backup ID, checkpoint hash and current register head; API/worker startup verification is wired and remains mandatory in restored deployments.
 5. **Restore drill (#117):** restore a backup taken before deletion, replay the later tombstones, repeat the replay, inject partial failure and prove that deleted content cannot reappear while held content remains protected.
 
 Only after all five steps pass may the operator proceed to readiness checks and controlled ingress restoration. Enable processing workers last, after provider credentials and tenant mapping are separately validated.

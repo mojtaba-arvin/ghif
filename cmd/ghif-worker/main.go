@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 	"github.com/mojtaba-arvin/ghif/internal/observability"
 	"github.com/mojtaba-arvin/ghif/internal/processing"
+	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 )
 
 func main() {
@@ -30,6 +32,15 @@ func run() error {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
+	}
+
+	if cfg.RestoreReconciliationRequired {
+		if _, verifyErr := tombstones.VerifyRestoreReceipt(
+			cfg.RestoreTombstoneRegisterPath, cfg.TombstoneReceiptPath,
+			ed25519.PublicKey(cfg.TombstonePublicKey), cfg.RestoreIdentifierHMACKey, cfg.RestoreBackupID,
+		); verifyErr != nil {
+			return fmt.Errorf("restore reconciliation verification failed; processing worker remains stopped: %w", verifyErr)
+		}
 	}
 	if !cfg.ProcessingEnabled {
 		return errors.New("processing worker is disabled; set GHIF_PROCESSING_ENABLED=true with owner-managed VoxPipe credentials")

@@ -15,14 +15,18 @@ func TestVerifyRestoreReceiptRejectsWrongBackupAndStaleRegisterHead(t *testing.T
 	receiptPath := applyFixtureReceiptPath(t)
 	target := newFakeRestoreApplyTarget()
 	if _, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.privateKey, fixture.plan.PlanHash, time.Time{}); err != nil {
+		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.identifierKey, fixture.plan.PlanHash, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, "another-backup"); !errors.Is(err, ErrRestoreNotReconciled) {
+	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, fixture.identifierKey, "another-backup"); !errors.Is(err, ErrRestoreNotReconciled) {
 		t.Fatalf("wrong backup ID must fail startup gate, got %v", err)
 	}
-	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, fixture.snapshot.BackupID); err != nil {
+	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, fixture.identifierKey, fixture.snapshot.BackupID); err != nil {
 		t.Fatalf("matching backup and register head should pass: %v", err)
+	}
+	wrongIdentifierKey := strings.Repeat("x", 32)
+	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, []byte(wrongIdentifierKey), fixture.snapshot.BackupID); !errors.Is(err, ErrRestoreNotReconciled) {
+		t.Fatalf("wrong identifier key must fail startup gate, got %v", err)
 	}
 	if _, err := Append(fixture.registerPath, Event{
 		EventID: strings.Repeat("d", 64), EventType: "recording_deleted",
@@ -30,7 +34,7 @@ func TestVerifyRestoreReceiptRejectsWrongBackupAndStaleRegisterHead(t *testing.T
 	}, fixture.privateKey); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, fixture.snapshot.BackupID); !errors.Is(err, ErrRestoreNotReconciled) {
+	if _, err := VerifyRestoreReceipt(fixture.registerPath, receiptPath, fixture.publicKey, fixture.identifierKey, fixture.snapshot.BackupID); !errors.Is(err, ErrRestoreNotReconciled) {
 		t.Fatalf("receipt that does not cover the current register head must fail, got %v", err)
 	}
 }
@@ -41,7 +45,7 @@ func TestVerifyRestoreReceiptRejectsMismatchedSummaryCounts(t *testing.T) {
 	)
 	target := newFakeRestoreApplyTarget()
 	receipt, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.privateKey,
+		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.identifierKey,
 		fixture.plan.PlanHash, time.Time{})
 	if err != nil {
 		t.Fatal(err)
@@ -54,10 +58,14 @@ func TestVerifyRestoreReceiptRejectsMismatchedSummaryCounts(t *testing.T) {
 	receipt.Summary.Applied = 0
 	receipt.Summary.AlreadyApplied = 1
 	invalidPath := applyFixtureReceiptPath(t)
-	if _, err := AppendReceipt(invalidPath, receipt, fixture.privateKey); err != nil {
+	receiptPrivateKey, err := DeriveReceiptSigningKey(fixture.identifierKey)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyRestoreReceipt(fixture.registerPath, invalidPath, fixture.publicKey, fixture.snapshot.BackupID); !errors.Is(err, ErrRestoreNotReconciled) {
+	if _, err := AppendReceipt(invalidPath, receipt, receiptPrivateKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyRestoreReceipt(fixture.registerPath, invalidPath, fixture.publicKey, fixture.identifierKey, fixture.snapshot.BackupID); !errors.Is(err, ErrRestoreNotReconciled) {
 		t.Fatalf("mismatched signed summary must fail startup gate, got %v", err)
 	}
 }

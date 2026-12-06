@@ -21,6 +21,20 @@ const reconciliationReceiptVersion = 1
 
 var ErrInvalidReceipt = errors.New("restore reconciliation receipt log is invalid")
 
+const receiptSigningKeyContext = "ghif:restore-reconciliation:receipt-signing:ed25519:v1"
+
+// DeriveReceiptSigningKey creates a domain-separated, restore-only Ed25519
+// receipt key from the operator-managed identifier HMAC key. The tombstone
+// register private key never enters the restore environment.
+func DeriveReceiptSigningKey(identifierKey []byte) (ed25519.PrivateKey, error) {
+	if len(identifierKey) < 32 {
+		return nil, ErrInvalidReceipt
+	}
+	mac := hmac.New(sha256.New, identifierKey)
+	_, _ = mac.Write([]byte(receiptSigningKeyContext))
+	return ed25519.NewKeyFromSeed(mac.Sum(nil)), nil
+}
+
 type ReceiptOutcome struct {
 	Sequence   uint64 `json:"sequence"`
 	EventID    string `json:"event_id"`

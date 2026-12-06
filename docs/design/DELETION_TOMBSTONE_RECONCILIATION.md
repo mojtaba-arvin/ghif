@@ -1,6 +1,6 @@
 # Deletion tombstone reconciliation after restore
 
-Status: partial implementation for Ghif #88. The signed append-only register, opaque HMAC references, verification CLI, write-before-delete deletion hooks, operator hold lifecycle (#111), schema-v2 hold evidence metadata (#121), read-only restore plan (#115), signed receipt log and receipt-verification CLI are implemented. The current #116 work adds a fail-closed idempotent apply coordinator and current-register-head receipt verifier. A concrete PostgreSQL/MinIO target, operator apply command, API/worker startup wiring and the pre-deletion restore drill (#117) remain outstanding; this document does not claim end-to-end restore replay.
+Status: partial implementation for Ghif #88. The signed append-only register, opaque HMAC references, verification CLI, write-before-delete deletion hooks, operator hold lifecycle (#111), schema-v2 hold evidence metadata (#121), read-only restore plan (#115), signed receipt log and receipt-verification CLI are implemented. The #116 work adds a fail-closed idempotent apply coordinator, current-register-head receipt verifier and API/worker startup gate. A concrete PostgreSQL/MinIO target, operator apply command and the pre-deletion restore drill (#117) remain outstanding; this document does not claim end-to-end restore replay.
 
 ## Problem and safety boundary
 
@@ -22,7 +22,7 @@ Define a versioned, append-only register with a monotonic sequence and a hash-li
 - A minimal reason code, optional expiry, and for hold events only the validated SHA-256 external-reference hash and finite operator role. Never store the raw case reference or person identity. New events use schema v2; existing v1 events remain verifiable.
 - An Ed25519 signature over the canonical event bytes.
 
-Persist the opaque hold reference in `recording_retention_exceptions.register_hold_ref`; this stable register identity survives regeneration of a local row UUID during restore. The signing private key and HMAC key are operator-managed secrets kept outside Ghif's database/object-store backup set. The restore environment receives only the verification public key and the matching HMAC key through its secret manager. Key rotation must retain verification capability for every still-retained event. The event register must support immutable/versioned retention or an equivalent append-only guarantee in a separate failure domain.
+Persist the opaque hold reference in `recording_retention_exceptions.register_hold_ref`; this stable register identity survives regeneration of a local row UUID during restore. The tombstone-register signing private key and identifier HMAC key are operator-managed secrets kept outside Ghif's database/object-store backup set. The restore environment receives only the register verification public key and matching identifier HMAC key through its secret manager. The restore receipt uses a domain-separated Ed25519 key derived in memory from the identifier HMAC key; the original register signing private key is never required by the restore CLI, API or worker. API and worker derive the same receipt verification public key from the HMAC key. The register public key remains dedicated to verifying the external signed register. Key rotation must retain verification capability for every still-retained event. The event register must support immutable/versioned retention or an equivalent append-only guarantee in a separate failure domain.
 
 ### 2. Write-before-delete rule
 
@@ -41,7 +41,7 @@ The command has two explicit modes:
 - plan: verify the signature, chain continuity, schema versions and sequence checkpoint; resolve opaque identifiers against the restored database; print only aggregate counts and sanitized action categories. It performs no writes.
 - apply: repeat all verification, then replay events idempotently using the existing deletion/cleanup services and fenced job transitions. It must not bypass normal retention/legal-hold checks.
 
-A successful apply writes a signed reconciliation receipt to the independent register, containing the applied-through sequence, resulting event-chain hash, target backup ID and aggregate outcome counts. It does not contain personal data or object keys.
+A successful apply writes an Ed25519-signed reconciliation receipt to the independent receipt log, using the domain-separated key derived from the identifier HMAC key. It contains the applied-through sequence, resulting event-chain hash, target backup ID and aggregate outcome counts. It does not contain personal data or object keys.
 
 ### 4. Replay behavior
 

@@ -1,6 +1,7 @@
 package tombstones
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -219,5 +220,30 @@ func TestReceiptChainLinksMultiplePlans(t *testing.T) {
 	verified, err := VerifyReceipts(path, publicKey)
 	if err != nil || len(verified) != 2 {
 		t.Fatalf("verify receipt chain: %v, count=%d", err, len(verified))
+	}
+}
+
+func TestDeriveReceiptSigningKeyUsesDomainSeparatedIdentifierSecret(t *testing.T) {
+	identifierKey := bytes.Repeat([]byte{0x5a}, 32)
+	first, err := DeriveReceiptSigningKey(identifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := DeriveReceiptSigningKey(identifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Fatal("same identifier key must derive the same restore receipt key")
+	}
+	other, err := DeriveReceiptSigningKey(bytes.Repeat([]byte{0x6b}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(first, other) {
+		t.Fatal("different identifier keys must derive different receipt keys")
+	}
+	if _, err := DeriveReceiptSigningKey([]byte("short")); err == nil {
+		t.Fatal("short identifier key must be rejected")
 	}
 }
