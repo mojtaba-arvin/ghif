@@ -153,6 +153,7 @@ func TestVerifyReceiptsCommandReportsAggregateMetadataOnly(t *testing.T) {
 
 func TestVerifyReceiptsCommandFailsClosedForMissingSource(t *testing.T) {
 	identifierKey := bytes.Repeat([]byte{0x24}, 32)
+	var err error
 	path := filepath.Join(t.TempDir(), "missing-receipts.jsonl")
 	env := map[string]string{
 		"GHIF_TOMBSTONE_RECEIPT_PATH": path,
