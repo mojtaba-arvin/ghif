@@ -27,6 +27,15 @@ type verificationSummary struct {
 	ByType   map[string]int `json:"events_by_type"`
 }
 
+type receiptVerificationSummary struct {
+	Verified       bool   `json:"verified"`
+	Receipts       int    `json:"verified_receipts"`
+	LatestSequence uint64 `json:"latest_receipt_sequence"`
+	LatestPlanHash string `json:"latest_plan_hash,omitempty"`
+	LatestBackupID string `json:"latest_backup_id,omitempty"`
+	AppliedThrough uint64 `json:"applied_through_sequence,omitempty"`
+}
+
 type commandResult struct {
 	Result string `json:"result"`
 }
@@ -40,13 +49,15 @@ func main() {
 
 func run(args []string, getenv environment, output io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: ghif-tombstones verify | plan | public-key | hold-create | hold-release")
+		return errors.New("usage: ghif-tombstones verify | verify-receipts | plan | public-key | hold-create | hold-release")
 	}
 	switch args[0] {
 	case "plan":
 		return runPlan(args[1:], getenv, output)
 	case "verify":
 		return runVerify(args[1:], getenv, output)
+	case "verify-receipts":
+		return runVerifyReceipts(args[1:], getenv, output)
 	case "public-key":
 		return runPublicKey(args[1:], getenv, output)
 	case "hold-create":
@@ -54,7 +65,7 @@ func run(args []string, getenv environment, output io.Writer) error {
 	case "hold-release":
 		return runHoldRelease(args[1:], getenv, output)
 	default:
-		return errors.New("usage: ghif-tombstones verify | plan | public-key | hold-create | hold-release")
+		return errors.New("usage: ghif-tombstones verify | verify-receipts | plan | public-key | hold-create | hold-release")
 	}
 }
 
@@ -103,6 +114,39 @@ func runVerify(args []string, getenv environment, output io.Writer) error {
 	encoder.SetIndent("", "  ")
 	if err = encoder.Encode(summary); err != nil {
 		return fmt.Errorf("write verification summary: %w", err)
+	}
+	return nil
+}
+
+func runVerifyReceipts(args []string, getenv environment, output io.Writer) error {
+	if len(args) != 0 {
+		return errors.New("usage: ghif-tombstones verify-receipts")
+	}
+	path := getenv("GHIF_TOMBSTONE_RECEIPT_PATH")
+	if path == "" {
+		return errors.New("GHIF_TOMBSTONE_RECEIPT_PATH is required")
+	}
+	encodedKey := getenv("GHIF_TOMBSTONE_PUBLIC_KEY")
+	key, err := base64.StdEncoding.DecodeString(encodedKey)
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		return errors.New("GHIF_TOMBSTONE_PUBLIC_KEY must be base64-encoded Ed25519 public key bytes")
+	}
+	receipts, err := tombstones.VerifyReceipts(path, ed25519.PublicKey(key))
+	if err != nil {
+		return fmt.Errorf("verify reconciliation receipts: %w", err)
+	}
+	summary := receiptVerificationSummary{Verified: true, Receipts: len(receipts)}
+	if len(receipts) > 0 {
+		latest := receipts[len(receipts)-1]
+		summary.LatestSequence = latest.Sequence
+		summary.LatestPlanHash = latest.PlanHash
+		summary.LatestBackupID = latest.BackupID
+		summary.AppliedThrough = latest.AppliedThrough
+	}
+	encoder := json.NewEncoder(output)
+	encoder.SetIndent("", "  ")
+	if err = encoder.Encode(summary); err != nil {
+		return fmt.Errorf("write receipt verification summary: %w", err)
 	}
 	return nil
 }
