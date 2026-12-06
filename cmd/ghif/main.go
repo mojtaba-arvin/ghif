@@ -32,6 +32,16 @@ func main() {
 		fmt.Fprintln(os.Stderr, "configuration error:", err)
 		os.Exit(2)
 	}
+
+	if cfg.RestoreReconciliationRequired {
+		if _, verifyErr := tombstones.VerifyRestoreReceipt(
+			cfg.RestoreTombstoneRegisterPath, cfg.TombstoneReceiptPath,
+			ed25519.PublicKey(cfg.TombstonePublicKey), cfg.RestoreBackupID,
+		); verifyErr != nil {
+			fmt.Fprintln(os.Stderr, "restore reconciliation verification failed; API and workers remain stopped:", verifyErr)
+			os.Exit(2)
+		}
+	}
 	logger := observability.NewLogger(os.Stderr, cfg.LogLevel)
 	var deletionTombstoneWriter *tombstones.Writer
 	if cfg.TombstoneRegisterPath != "" {
