@@ -29,8 +29,6 @@ type remoteVaultRecordingPageResponse struct {
 	Limit      int                            "json:\"limit\""
 }
 
-// NewRemoteVaultRecordingHandler exposes the opt-in Remote Vault recording projection.
-
 type remoteVaultUploadCreateRequest struct {
 	ExpectedSizeBytes int64      `json:"expected_size_bytes"`
 	ExpectedSHA256    string     `json:"expected_sha256"`
@@ -57,6 +55,7 @@ type remoteVaultPartReceiptResponse struct {
 }
 
 
+// NewRemoteVaultRecordingHandler exposes the opt-in Remote Vault recording projection.
 func NewRemoteVaultRecordingHandler(service *MetadataService, authentication *identity.Service) http.Handler {
 	return NewRemoteVaultRecordingHandlerWithUploads(service, nil, authentication)
 }

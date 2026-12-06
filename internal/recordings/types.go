@@ -16,7 +16,7 @@ import (
 var (
 	ErrInvalidInput       = errors.New("invalid recording request")
 	ErrNotFound           = errors.New("recording not found")
-	ErrConflict           = errors.New("recording idempotency conflict")
+	ErrConflict           = errors.New("recording state conflict")
 	ErrStateConflict      = errors.New("recording lifecycle state conflict")
 	ErrTooLarge           = errors.New("recording upload too large")
 	ErrChecksumMismatch   = errors.New("recording checksum mismatch")

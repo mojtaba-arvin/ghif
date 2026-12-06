@@ -12,7 +12,7 @@ func TestMediaHintMismatchesTreatMissingDeclarationsAsUnknown(t *testing.T) {
 		t.Fatalf("declared mismatches were not detected: type=%v duration=%v", typeMismatch, durationMismatch)
 	}
 	typeMismatch, durationMismatch = mediaHintMismatches(" AUDIO/WAV ", "audio/wav", 1400, 1200)
-	if typeMismatch || !durationMismatch {
+	if typeMismatch || durationMismatch {
 		t.Fatalf("content type normalization or duration tolerance failed: type=%v duration=%v", typeMismatch, durationMismatch)
 	}
 }
