@@ -75,7 +75,6 @@ func TestVerifyRestorePlanRejectsMissingSnapshotTargets(t *testing.T) {
 	}
 }
 
-
 func TestVerifyRestorePlanRejectsInvalidEventSequences(t *testing.T) {
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
