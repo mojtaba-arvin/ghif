@@ -190,6 +190,42 @@ func TestApplyReadOnlyPlanPreservesActiveHoldAsReceiptException(t *testing.T) {
 	}
 }
 
+func TestApplyReadOnlyPlanCleansRecordingAfterHoldRelease(t *testing.T) {
+	fixture := newApplyFixture(t,
+		Event{SchemaVersion: SchemaVersion, EventID: strings.Repeat("c", 64), EventType: "retention_hold_created",
+			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), HoldRef: strings.Repeat("d", 64),
+			ReasonCode: "legal_hold", ReferenceHash: strings.Repeat("e", 64), ActorRole: "privacy-operator"},
+		Event{EventID: strings.Repeat("f", 64), EventType: "recording_deleted",
+			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), ReasonCode: "user_requested"},
+		Event{EventID: strings.Repeat("1", 64), EventType: "retention_hold_released",
+			AccountRef: strings.Repeat("a", 64), RecordingRef: strings.Repeat("b", 64), HoldRef: strings.Repeat("d", 64),
+			ReasonCode: "hold_lifted", ActorRole: "privacy-operator"},
+	)
+	var releaseCleanup bool
+	for _, action := range fixture.plan.Actions {
+		if action.Sequence == 3 && action.Operation == "cleanup_recording" && action.Outcome == "apply" {
+			releaseCleanup = true
+		}
+	}
+	if !releaseCleanup {
+		t.Fatalf("plan must schedule cleanup after release in the same event sequence: %+v", fixture.plan.Actions)
+	}
+	target := newFakeRestoreApplyTarget()
+	receipt, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
+		fixture.checkpoint, fixture.snapshot, target, applyFixtureReceiptPath(t), fixture.identifierKey,
+		fixture.plan.PlanHash, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.applyCalls != 3 || target.verifyCalls != 4 {
+		t.Fatalf("hold create, release and deferred cleanup must all be applied and verified: apply=%d verify=%d", target.applyCalls, target.verifyCalls)
+	}
+	if len(receipt.Outcomes) != 3 || receipt.Outcomes[2].Sequence != 3 ||
+		receipt.Outcomes[2].Operation != "retention_hold_released" || receipt.Outcomes[2].Result != "applied" {
+		t.Fatalf("release event must have one aggregate outcome after both actions: %+v", receipt.Outcomes)
+	}
+}
+
 func TestApplyReadOnlyPlanPartialFailureIsResumableWithoutReceipt(t *testing.T) {
 	fixture := newApplyFixture(t,
 		Event{EventID: strings.Repeat("5", 64), EventType: "account_deleted", AccountRef: strings.Repeat("a", 64)},
@@ -201,7 +237,7 @@ func TestApplyReadOnlyPlanPartialFailureIsResumableWithoutReceipt(t *testing.T) 
 	receiptPath := applyFixtureReceiptPath(t)
 
 	if _, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
-		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.privateKey, fixture.plan.PlanHash, time.Time{}); err == nil {
+		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.identifierKey, fixture.plan.PlanHash, time.Time{}); err == nil {
 		t.Fatal("injected partial apply failure must not produce a receipt")
 	}
 	if _, err := os.Stat(receiptPath); !errors.Is(err, os.ErrNotExist) {
