@@ -47,3 +47,21 @@ func TestReadinessChecksConfiguredDependencies(t *testing.T) {
 		t.Fatal("readiness must fail when a configured dependency fails")
 	}
 }
+
+
+func TestApplicationRoutesIncludeRemoteVaultMount(t *testing.T) {
+	readiness := NewReadiness()
+	readiness.SetReady(true)
+	application := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Application-Path", r.URL.Path)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	handler := NewHandler(readiness, application)
+	for _, path := range []string{"/v1/session", "/remote-vault/v1/session"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusNoContent || response.Header().Get("X-Application-Path") != path {
+			t.Fatalf("application route %q was not dispatched: status=%d headers=%v", path, response.Code, response.Header())
+		}
+	}
+}
