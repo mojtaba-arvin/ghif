@@ -77,8 +77,7 @@ func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadS
 	mux.Handle("POST /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultCreate)))
 	mux.Handle("GET /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultList)))
 	mux.Handle("GET /v1/recordings/{recordingID}", authenticated(http.HandlerFunc(service.handleRemoteVaultGet)))
-	mux.Handle("GET /v1/recordings/{recordingID}/content", uploadRoute((*Service).handleRemoteVaultMedia))
-	uploadRoute := func(handler func(*Service, http.ResponseWriter, *http.Request)) http.Handler {
+		uploadRoute := func(handler func(*Service, http.ResponseWriter, *http.Request)) http.Handler {
 		return authenticated(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if uploadService == nil {
 				identity.WriteRemoteVaultError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", true)
@@ -87,6 +86,7 @@ func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadS
 			handler(uploadService, w, r)
 		}))
 	}
+	mux.Handle("GET /v1/recordings/{recordingID}/content", uploadRoute((*Service).handleRemoteVaultMedia))
 	mux.Handle("POST /v1/recordings/{recordingID}/uploads", uploadRoute((*Service).handleRemoteVaultUploadCreate))
 	mux.Handle("GET /v1/uploads/{uploadID}", uploadRoute((*Service).handleRemoteVaultUploadGet))
 	mux.Handle("PUT /v1/uploads/{uploadID}/parts/{partNumber}", uploadRoute((*Service).handleRemoteVaultUploadPart))
@@ -364,9 +364,9 @@ func (s *Service) materializeVerifiedMedia(ctx context.Context, userID, deviceID
 	}
 	var objectKey, state, sha256Hex, contentType string
 	var size int64
-	err := s.pool.QueryRow(ctx, \`SELECT COALESCE(object_key,''),status,COALESCE(actual_size,0),
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE(object_key,''),status,COALESCE(actual_size,0),
 		COALESCE(sha256_hex,''),COALESCE(content_type,'')
-		FROM recordings WHERE id=$1 AND user_id=$2 AND device_id=$3\`, recordingID, userID, deviceID).
+		FROM recordings WHERE id=$1 AND user_id=$2 AND device_id=$3`, recordingID, userID, deviceID).
 		Scan(&objectKey, &state, &size, &sha256Hex, &contentType)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, 0, "", ErrNotFound
