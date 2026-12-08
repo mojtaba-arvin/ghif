@@ -35,16 +35,18 @@ The adapter is mounted below `/remote-vault`, so contract paths such as `/v1/ses
 | `POST /v1/uploads/{uploadID}/complete` | Durable completion-key reservation, full object verification and idempotent finalization |
 | `DELETE /v1/recordings/{recordingID}` | Durable local deletion scheduling; returns deletion status |
 | `GET /v1/recording-deletions/{deletionID}` | Subject/device-scoped local deletion status |
+| `POST /v1/account/deletions` | Receipt-bound, idempotent account deletion request |
+| `GET /v1/account/deletions/status` | Receipt-only account deletion polling after session revocation |
 
 Upload and deletion routes are mounted by the proposed implementation branch. The completion operation binds one upload session to a durable, hashed idempotency key; retries with that key resume the same operation and a different key is rejected. Recording deletion status is derived from the durable recording state, cleanup ledger, provider-job references, and active retention-hold register. A provider job with an accepted/attempted external operation remains `pending` after local object cleanup until a provider erasure receipt can be verified; an active hold remains `retention_exception`. The `deletion_id` is the opaque recording ID; it reveals no storage identifiers.
 
 ## Known conformance gaps
 
-1. **Completion:** implement the contract's complete operation, including its required `Idempotency-Key`, durable replay behavior, missing-part handling, and full-object size/SHA-256 verification.
-2. **Stable error mapping:** the implementation branch introduces distinct `PART_CONFLICT` and `IDEMPOTENCY_CONFLICT` domain errors; lifecycle conflicts and incomplete uploads map to `STATE_CONFLICT`. Size and unsupported-media failures map to `SIZE_LIMIT` and `UNSUPPORTED_MEDIA`. Unknown routes use the standard sanitized error envelope and request ID. Exact upstream vectors still need to run against the resulting PR head.
-3. **Conformance vectors:** consume the pinned upstream fixtures/cases and verify exact request/response/error envelopes. A local copy of a fixture is not evidence that the shared contract suite has passed.
-4. **Lifecycle/integration coverage:** the implementation branch adds missing-part completion replay, conflicting completion-key, cross-user completion, recording deletion status, cleanup completion, and repeated deletion tests. Exact-head CI and disposable PostgreSQL/MinIO integration tests remain authoritative; shared Go/Kotlin/Swift vectors, restart/recovery, expiry and full-object integrity coverage must all pass before claiming conformance.
-5. **Cross-client parity:** the standalone contract's Go/Kotlin/Swift vectors must remain the shared behavioral reference. GHIF's Go adapter can claim only the cases it actually executes.
+1. **Shared conformance vectors:** execute the pinned upstream draft.4 Go/Kotlin/Swift vectors against the adapter and verify exact request/response/error envelopes. Local copies of fixtures are not evidence that the shared suite passed.
+2. **Upload lifecycle evidence (#108):** retain the successful complete/replay, typed conflict, cross-user and full-object verification tests; add the remaining expiry, cancellation, restart/recovery and end-to-end lifecycle vectors against disposable PostgreSQL/MinIO.
+3. **Deletion lifecycle evidence (#109):** recording deletion status, stable subject-scoped keyset pagination, account deletion receipt projection and idempotency-key binding are implemented in incremental slices. Run the shared deletion/pagination/error vectors and restart/reconciliation coverage.
+4. **Provider/backup boundary:** account and recording deletion remain pending while local cleanup or provider erasure is outstanding. Backup-retention evidence is not represented by a fabricated zero; provider-side erasure and backup expiry remain tracked by Ghif #68 and VoxPipe.
+5. **Cross-client parity:** the standalone contract's Go/Kotlin/Swift vectors remain the shared behavioral reference. GHIF's Go adapter can claim only the cases it actually executes.
 
 The current implementation work is tracked in [Issue #99](https://github.com/mojtaba-arvin/ghif/issues/99), resumable upload work in [Issue #108](https://github.com/mojtaba-arvin/ghif/issues/108), and deletion/pagination/error projections in [Issue #109](https://github.com/mojtaba-arvin/ghif/issues/109). The incomplete legacy branch `feat/issue-108-remote-vault-part-transfer` is not a release or conformance artifact.
 
