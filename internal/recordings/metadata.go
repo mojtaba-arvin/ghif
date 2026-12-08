@@ -97,11 +97,6 @@ type metadataCursor struct {
 	ExpiresAt   time.Time `json:"exp"`
 }
 
-// NewMetadataService constructs the database-only metadata service. A cursor keyring is mandatory.
-func NewMetadataService(pool *pgxpool.Pool, maxDuration time.Duration) (*MetadataService, error) {
-	return nil, errors.New("Remote Vault metadata requires an explicit cursor keyring")
-}
-
 // NewMetadataServiceWithCursorKeys constructs the metadata service with an AEAD cursor keyring.
 // Keep old keys during the cursor TTL when rotating; new cursors always use activeKeyID.
 func NewMetadataServiceWithCursorKeys(pool *pgxpool.Pool, maxDuration time.Duration, activeKeyID string, keys map[string][]byte) (*MetadataService, error) {
