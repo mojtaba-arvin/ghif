@@ -152,6 +152,7 @@ jobs:
             -include-runtime -d /tmp/remote-vault-kotlin.jar
 
       - name: Run Kotlin live conformance
+        working-directory: remote-vault-contract
         run: |
           set -euo pipefail
           export REMOTE_VAULT_TOKEN_A="$REMOTE_VAULT_TOKEN_A_KOTLIN"
