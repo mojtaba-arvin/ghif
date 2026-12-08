@@ -266,4 +266,33 @@ func TestComposeRemoteVaultPartTransferUsesMinIO(t *testing.T) {
 	if len(projected.ReceivedParts) != expectedParts {
 		t.Fatalf("Remote Vault received_parts=%d, want %d", len(projected.ReceivedParts), expectedParts)
 	}
+
+	// Reconstruct the service over the same durable PostgreSQL and MinIO dependencies.
+	// A process restart must not lose the upload session or its staged part receipts.
+	restartedService, err := NewService(pool, store, Limits{
+		MaxBytes: 1024, PartBytes: 16, MaxParts: 64, SessionTTL: time.Hour,
+		Retention: 24 * time.Hour, MaxDuration: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recoveredSession, recoveredParts, err := restartedService.GetSession(ctx, owner.userID, owner.deviceID, session.UploadID)
+	if err != nil {
+		t.Fatalf("recover upload session after service restart: %v", err)
+	}
+	if recoveredSession.Status != "open" || len(recoveredParts) != expectedParts {
+		t.Fatalf("recovered upload session state=%q parts=%d, want open/%d", recoveredSession.Status, len(recoveredParts), expectedParts)
+	}
+	for _, part := range recoveredParts {
+		if part.Status != "stored" || part.ReceivedAt.IsZero() {
+			t.Fatalf("recovered part receipt is not durable: %+v", part)
+		}
+	}
+	finalizedAfterRestart, err := restartedService.Finalize(ctx, owner.userID, owner.deviceID, session.UploadID)
+	if err != nil {
+		t.Fatalf("finalize recovered upload after service restart: %v", err)
+	}
+	if finalizedAfterRestart.Status != "uploaded" || finalizedAfterRestart.SHA256 == nil || *finalizedAfterRestart.SHA256 != hex.EncodeToString(audioHash[:]) {
+		t.Fatalf("recovered finalization did not verify the complete object: %+v", finalizedAfterRestart)
+	}
 }
