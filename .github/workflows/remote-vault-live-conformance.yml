@@ -1,0 +1,205 @@
+name: Remote Vault live conformance
+
+on:
+  pull_request:
+    paths:
+      - "cmd/ghif/**"
+      - "internal/identity/**"
+      - "internal/recordings/**"
+      - "internal/mediadelivery/**"
+      - "internal/httpapi/**"
+      - "internal/retentionholds/**"
+      - "scripts/remote-vault-conformance-fixture/**"
+      - ".github/workflows/remote-vault-live-conformance.yml"
+      - "go.mod"
+      - "go.sum"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-conformance:
+    name: Kotlin and Swift adapters against disposable Ghif
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17.2
+        env:
+          POSTGRES_DB: ghif
+          POSTGRES_USER: ghif
+          POSTGRES_PASSWORD: ghif-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ghif -d ghif"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      GHIF_DATABASE_URL: postgres://ghif:ghif-ci-only@127.0.0.1:5432/ghif?sslmode=disable
+      GHIF_S3_ENDPOINT: 127.0.0.1:9000
+      GHIF_S3_ACCESS_KEY: ghif-conformance
+      GHIF_S3_BUCKET: ghif-conformance
+      GHIF_S3_REGION: us-east-1
+      GHIF_S3_USE_SSL: "false"
+      GHIF_AUTH_ENABLED: "true"
+      GHIF_OTP_PROVIDER: kavenegar
+      GHIF_KAVENEGAR_API_KEY: disposable-ci-fixture
+      GHIF_KAVENEGAR_TEMPLATE: disposable-ci-fixture
+      GHIF_AUTH_ACCESS_TOKEN_KEY_ID: conformance
+      GHIF_AUTH_ISSUER: ghif-conformance
+      GHIF_AUTH_AUDIENCE: ghif-api
+      GHIF_REMOTE_VAULT_API_ENABLED: "true"
+      GHIF_REMOTE_VAULT_CURSOR_ACTIVE_KEY_ID: conformance
+      GHIF_TOMBSTONE_REGISTER_PATH: /tmp/ghif-conformance/tombstones.jsonl
+      GHIF_TOMBSTONE_RECEIPT_PATH: /tmp/ghif-conformance/receipts.jsonl
+      GHIF_RESTORE_RECONCILIATION_REQUIRED: "false"
+      GHIF_HTTP_ADDR: ":8080"
+      GHIF_LOG_LEVEL: error
+      REMOTE_VAULT_BASE_URL: http://127.0.0.1:8080/remote-vault
+      REMOTE_VAULT_LIVE_SERVER: "true"
+      REMOTE_VAULT_ALLOW_MUTATING_CONFORMANCE: "true"
+      REMOTE_VAULT_DISPOSABLE_IDENTITIES: "true"
+
+    steps:
+      - name: Check out Ghif
+        uses: actions/checkout@v4
+
+      - name: Check out pinned Remote Vault Contract
+        uses: actions/checkout@v4
+        with:
+          repository: mojtaba-arvin/remote-vault-contract
+          ref: 404e2cab57659b0fd9e407c8de30ff6523aa938a
+          path: remote-vault-contract
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Generate ephemeral signing and storage credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ghif-conformance
+          for name in GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY GHIF_AUTH_OTP_PEPPER GHIF_AUTH_REFRESH_PEPPER GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY; do
+            value="$(openssl rand -base64 32 | tr -d '\n')"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          cursor_key="$(openssl rand -base64 32 | tr -d '\n')"
+          echo "GHIF_REMOTE_VAULT_CURSOR_KEYS=conformance:$cursor_key" >> "$GITHUB_ENV"
+          minio_password="$(openssl rand -base64 32 | tr -d '\n')"
+          echo "GHIF_S3_SECRET_KEY=$minio_password" >> "$GITHUB_ENV"
+          echo "MINIO_ROOT_PASSWORD=$minio_password" >> "$GITHUB_ENV"
+
+      - name: Start disposable MinIO
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name ghif-conformance-minio \
+            -p 9000:9000 \
+            -e MINIO_ROOT_USER=ghif-conformance \
+            -e MINIO_ROOT_PASSWORD="$MINIO_ROOT_PASSWORD" \
+            ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9 \
+            server /data --console-address :9001
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          docker logs ghif-conformance-minio
+          exit 1
+
+      - name: Build and start Ghif
+        shell: bash
+        run: |
+          set -euo pipefail
+          go build -o /tmp/ghif ./cmd/ghif
+          /tmp/ghif > /tmp/ghif-conformance/server.log 2>&1 &
+          echo "$!" > /tmp/ghif-conformance/server.pid
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/readyz >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/ghif-conformance/server.log
+          exit 1
+
+      - name: Create four disposable authenticated subjects
+        run: go run ./scripts/remote-vault-conformance-fixture/main.go
+
+      - name: Compile Kotlin adapter
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler_version="2.5.0"
+          compiler_sha256="eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27"
+          archive="/tmp/kotlin-compiler-${compiler_version}.zip"
+          curl --fail --location --silent --show-error --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 240 \
+            "https://github.com/JetBrains/kotlin/releases/download/v${compiler_version}/kotlin-compiler-${compiler_version}.zip" \
+            --output "$archive"
+          echo "${compiler_sha256}  $archive" | sha256sum --check --status
+          unzip -q "$archive" -d /tmp/kotlin-compiler
+          /tmp/kotlin-compiler/kotlinc/bin/kotlinc \
+            remote-vault-contract/adapters/kotlin/Conformance.kt \
+            -include-runtime -d /tmp/remote-vault-kotlin.jar
+
+      - name: Run Kotlin live conformance
+        working-directory: remote-vault-contract
+        run: |
+          set -euo pipefail
+          export REMOTE_VAULT_TOKEN_A="$REMOTE_VAULT_TOKEN_A_KOTLIN"
+          export REMOTE_VAULT_TOKEN_B="$REMOTE_VAULT_TOKEN_B_KOTLIN"
+          java -jar /tmp/remote-vault-kotlin.jar
+
+      - name: Run Swift live conformance
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE/remote-vault-contract:/work" \
+            -w /work \
+            -e REMOTE_VAULT_BASE_URL="$REMOTE_VAULT_BASE_URL" \
+            -e REMOTE_VAULT_LIVE_SERVER="$REMOTE_VAULT_LIVE_SERVER" \
+            -e REMOTE_VAULT_ALLOW_MUTATING_CONFORMANCE="$REMOTE_VAULT_ALLOW_MUTATING_CONFORMANCE" \
+            -e REMOTE_VAULT_DISPOSABLE_IDENTITIES="$REMOTE_VAULT_DISPOSABLE_IDENTITIES" \
+            -e REMOTE_VAULT_TOKEN_A="$REMOTE_VAULT_TOKEN_A_SWIFT" \
+            -e REMOTE_VAULT_TOKEN_B="$REMOTE_VAULT_TOKEN_B_SWIFT" \
+            swift:6.0.3-jammy \
+            bash -lc 'swiftc -parse-as-library adapters/swift/Conformance.swift -o /tmp/remote-vault-swift && /tmp/remote-vault-swift'
+
+      - name: Print sanitized Ghif diagnostics on failure
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          path = Path("/tmp/ghif-conformance/server.log")
+          if path.exists():
+              value = path.read_text(errors="replace")
+              for key in (
+                  "REMOTE_VAULT_TOKEN_A_KOTLIN", "REMOTE_VAULT_TOKEN_B_KOTLIN",
+                  "REMOTE_VAULT_TOKEN_A_SWIFT", "REMOTE_VAULT_TOKEN_B_SWIFT",
+                  "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY", "GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY",
+                  "GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY", "GHIF_S3_SECRET_KEY",
+              ):
+                  secret = os.environ.get(key, "")
+                  if secret:
+                      value = value.replace(secret, "[REDACTED]")
+              print(value[-20000:])
+          PY
+
+      - name: Stop disposable services
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/ghif-conformance/server.pid ]; then kill "$(cat /tmp/ghif-conformance/server.pid)" || true; fi
+          docker stop ghif-conformance-minio >/dev/null 2>&1 || true
