@@ -89,7 +89,7 @@ type MediaValidation struct {
 	RecordingID         string    `json:"recording_id"`
 	State               string    `json:"state"`
 	DeclaredContentType string    `json:"declared_content_type"`
-	DeclaredDurationMS  int64     `json:"declared_duration_ms"`
+	DeclaredDurationMS  *int64    `json:"declared_duration_ms"`
 	VerifiedContentType string    `json:"verified_content_type,omitempty"`
 	ContainerFormat     string    `json:"container_format,omitempty"`
 	Codec               string    `json:"codec,omitempty"`
