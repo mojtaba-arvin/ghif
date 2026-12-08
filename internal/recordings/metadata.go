@@ -12,8 +12,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"strings"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -30,11 +30,11 @@ const (
 
 // MetadataService creates and reads durable recording metadata without depending on object storage.
 type MetadataService struct {
-	pool                  *pgxpool.Pool
-	maxDuration           time.Duration
-	cursorActiveKeyID     string
-	cursorKeys            map[string][]byte
-	cursorTTL             time.Duration
+	pool              *pgxpool.Pool
+	maxDuration       time.Duration
+	cursorActiveKeyID string
+	cursorKeys        map[string][]byte
+	cursorTTL         time.Duration
 }
 
 // MetadataCreateRequest contains client declarations; none of these fields are verified media facts.
