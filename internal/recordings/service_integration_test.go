@@ -837,3 +837,49 @@ func TestRetentionHoldLifecycleIsWriteBeforeCommitAndFailsClosed(t *testing.T) {
 		t.Fatal("database hold was released despite external register failure")
 	}
 }
+
+
+func TestDeleteMetadataOnlyRecordingCompletesImmediately(t *testing.T) {
+	service, handler, _, pool, owner, _, ctx, _ := newRecordingIntegrationWithAuth(t)
+	recordingID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO recordings(
+		id,user_id,device_id,status,content_type,object_key
+	) VALUES($1,$2,$3,'created','audio/wav','')`, recordingID, owner.userID, owner.deviceID); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var deletedAt *time.Time
+	if err = pool.QueryRow(ctx, "SELECT status,deleted_at FROM recordings WHERE id=$1", recordingID).Scan(&status, &deletedAt); err != nil {
+		t.Fatal(err)
+	}
+	if status != "deleted" || deletedAt == nil {
+		t.Fatalf("metadata-only deletion status=%q deleted_at=%v, want deleted with completion timestamp", status, deletedAt)
+	}
+	var cleanupJobs int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1", recordingID).Scan(&cleanupJobs); err != nil {
+		t.Fatal(err)
+	}
+	if cleanupJobs != 0 {
+		t.Fatalf("metadata-only deletion created %d storage cleanup jobs, want 0", cleanupJobs)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/v1/recording-deletions/"+recordingID, nil)
+	req.Header.Set("Authorization", "Bearer "+owner.token)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("deletion status response=%d %s", recorder.Code, recorder.Body)
+	}
+	var response map[string]any
+	if err = json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response["state"] != "completed" {
+		t.Fatalf("metadata-only deletion state=%v, want completed", response["state"])
+	}
+}
