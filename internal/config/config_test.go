@@ -152,6 +152,13 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	if !cfg.AuthEnabled || !cfg.RemoteVaultAPIEnabled || len(cfg.OTPPepper) != 32 || len(cfg.RefreshTokenPepper) != 32 || len(cfg.AccessTokenPrivateKey) != 64 {
 		t.Fatalf("identity configuration was not loaded: %+v", cfg)
 	}
+	if cfg.RemoteVaultCursorActiveKeyID != "cursor-2026" || len(cfg.RemoteVaultCursorKeys["cursor-2026"]) != 32 {
+		t.Fatalf("Remote Vault cursor keyring was not loaded: active=%q keys=%v", cfg.RemoteVaultCursorActiveKeyID, len(cfg.RemoteVaultCursorKeys))
+	}
+	delete(values, "GHIF_REMOTE_VAULT_CURSOR_KEYS")
+	if _, err = Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("Remote Vault must reject startup without an owner-provided cursor AEAD keyring")
+	}
 }
 
 func TestRecordingLimitsDefaultsAndValidation(t *testing.T) {
