@@ -26,9 +26,13 @@ func mediaHintMismatches(declaredType, verifiedType string, declaredDurationMS, 
 }
 
 func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork) error {
-	var declaredDuration int64
-	if err := s.pool.QueryRow(ctx, "SELECT COALESCE(duration_ms,0) FROM recordings WHERE id=$1", work.Session.RecordingID).Scan(&declaredDuration); err != nil {
+	var declaredDuration *int64
+	if err := s.pool.QueryRow(ctx, "SELECT duration_ms FROM recordings WHERE id=$1", work.Session.RecordingID).Scan(&declaredDuration); err != nil {
 		return err
+	}
+	var declaredDurationMS int64
+	if declaredDuration != nil {
+		declaredDurationMS = *declaredDuration
 	}
 	validationCtx, cancel := context.WithTimeout(ctx, mediaValidationTimeout)
 	defer cancel()
@@ -58,7 +62,7 @@ func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork
 	}
 	declaredType := normalizeContentType(work.Session.ContentType)
 	verifiedMS := int64((metadata.Duration + time.Millisecond - 1) / time.Millisecond)
-	typeMismatch, durationMismatch := mediaHintMismatches(declaredType, metadata.MIMEType, declaredDuration, verifiedMS)
+	typeMismatch, durationMismatch := mediaHintMismatches(declaredType, metadata.MIMEType, declaredDurationMS, verifiedMS)
 	_, err = s.pool.Exec(ctx, `INSERT INTO recording_media_validations(
 		recording_id,state,declared_content_type,declared_duration_ms,verified_content_type,container_format,codec,
 		sample_rate,channels,bits_per_sample,verified_duration_ms,data_bytes,metadata_bytes,
@@ -76,7 +80,7 @@ func (s *Service) validateFinalObject(ctx context.Context, work finalizationWork
 	return err
 }
 
-func (s *Service) persistRejectedMediaValidation(ctx context.Context, work finalizationWork, declaredDuration int64, code string) error {
+func (s *Service) persistRejectedMediaValidation(ctx context.Context, work finalizationWork, declaredDuration *int64, code string) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO recording_media_validations(
 		recording_id,state,declared_content_type,declared_duration_ms,error_code,validated_at)
 		VALUES($1,'rejected',$2,$3,$4,now())
