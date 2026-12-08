@@ -1,0 +1,129 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mojtaba-arvin/ghif/internal/identity"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "remote-vault conformance fixture failed:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	databaseURL := os.Getenv("GHIF_DATABASE_URL")
+	seedValue := os.Getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY")
+	keyID := os.Getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID")
+	issuer := os.Getenv("GHIF_AUTH_ISSUER")
+	audience := os.Getenv("GHIF_AUTH_AUDIENCE")
+	envPath := os.Getenv("GITHUB_ENV")
+	if databaseURL == "" || seedValue == "" || keyID == "" || issuer == "" || audience == "" || envPath == "" {
+		return fmt.Errorf("required database, signing, or GitHub Actions environment is missing")
+	}
+	seed, err := base64.StdEncoding.DecodeString(seedValue)
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return fmt.Errorf("access-token signing seed is invalid")
+	}
+	manager, err := identity.NewTokenManager(ed25519.NewKeyFromSeed(seed), keyID, issuer, audience)
+	if err != nil {
+		return fmt.Errorf("access-token manager could not be initialized")
+	}
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return fmt.Errorf("database pool could not be initialized")
+	}
+	defer pool.Close()
+	if err := pool.Ping(ctx); err != nil {
+		return fmt.Errorf("database is not ready")
+	}
+
+	fixtures := []struct {
+		name     string
+		platform string
+		envKey   string
+	}{
+		{name: "kotlin-a", platform: "android", envKey: "REMOTE_VAULT_TOKEN_A_KOTLIN"},
+		{name: "kotlin-b", platform: "android", envKey: "REMOTE_VAULT_TOKEN_B_KOTLIN"},
+		{name: "swift-a", platform: "ios", envKey: "REMOTE_VAULT_TOKEN_A_SWIFT"},
+		{name: "swift-b", platform: "ios", envKey: "REMOTE_VAULT_TOKEN_B_SWIFT"},
+	}
+	envFile, err := os.OpenFile(envPath, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return fmt.Errorf("GitHub Actions environment file could not be opened")
+	}
+	defer envFile.Close()
+
+	for index, fixture := range fixtures {
+		userID, err := randomUUID()
+		if err != nil { return err }
+		deviceID, err := randomUUID()
+		if err != nil { return err }
+		sessionID, err := randomUUID()
+		if err != nil { return err }
+		familyID, err := randomUUID()
+		if err != nil { return err }
+		refreshHash := make([]byte, 32)
+		if _, err := rand.Read(refreshHash); err != nil {
+			return fmt.Errorf("session fixture entropy unavailable")
+		}
+		phone := fmt.Sprintf("+1555123%06d", index+1)
+		clientDeviceID := "live-conformance-" + fixture.name
+
+		tx, err := pool.Begin(ctx)
+		if err != nil { return fmt.Errorf("fixture transaction could not start") }
+		rollback := func() { _ = tx.Rollback(ctx) }
+		if _, err = tx.Exec(ctx, "INSERT INTO users (id,phone_e164) VALUES ($1,$2)", userID, phone); err != nil {
+			rollback()
+			return fmt.Errorf("fixture user could not be created")
+		}
+		if _, err = tx.Exec(ctx, "INSERT INTO devices (id,user_id,client_device_id,display_name,platform) VALUES ($1,$2,$3,$4,$5)",
+			deviceID, userID, clientDeviceID, "Disposable contract fixture", fixture.platform); err != nil {
+			rollback()
+			return fmt.Errorf("fixture device could not be created")
+		}
+		expiresAt := time.Now().UTC().Add(20 * time.Minute)
+		if _, err = tx.Exec(ctx, "INSERT INTO sessions (id,user_id,device_id,family_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,$4,$5,$6)",
+			sessionID, userID, deviceID, familyID, refreshHash, expiresAt); err != nil {
+			rollback()
+			return fmt.Errorf("fixture session could not be created")
+		}
+		token, _, err := manager.Issue(userID, sessionID)
+		if err != nil {
+			rollback()
+			return fmt.Errorf("fixture access token could not be issued")
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return fmt.Errorf("fixture transaction could not be committed")
+		}
+		fmt.Fprintf(os.Stdout, "::add-mask::%s\n", token)
+		if _, err = fmt.Fprintf(envFile, "%s=%s\n", fixture.envKey, token); err != nil {
+			return fmt.Errorf("fixture token could not be exported")
+		}
+	}
+	fmt.Fprintln(os.Stdout, "created four disposable, isolated live-conformance identities")
+	return nil
+}
+
+func randomUUID() (string, error) {
+	var value [16]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return "", fmt.Errorf("fixture identifier entropy unavailable")
+	}
+	value[6] = (value[6] & 0x0f) | 0x40
+	value[8] = (value[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		value[0:4], value[4:6], value[6:8], value[8:10], value[10:16]), nil
+}
