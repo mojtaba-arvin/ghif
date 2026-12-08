@@ -879,6 +879,9 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 	if err != nil {
 		return err
 	}
+	if currentStatus == "deleted" {
+		return tx.Commit(ctx)
+	}
 	if currentStatus != "uploaded" && currentStatus != "deletion_pending" {
 		return ErrNotFound
 	}
