@@ -606,3 +606,26 @@ func TestRemoteVaultAccountDeletionReceiptProjection(t *testing.T) {
 		t.Fatalf("receipt poll changed deletion operation: accepted=%+v polled=%+v", accepted, polled)
 	}
 }
+
+
+func TestRemoteVaultAccountDeletionProjectionFailsClosedForBackupUnknown(t *testing.T) {
+	now := time.Now().UTC()
+	cases := []struct {
+		name   string
+		status AccountDeletionStatus
+		state  string
+	}{
+		{name: "local cleanup", status: AccountDeletionStatus{LocalRecordingsRemaining: 1}, state: "local_cleanup_pending"},
+		{name: "provider erasure", status: AccountDeletionStatus{ProviderErasurePending: 2}, state: "provider_pending"},
+		{name: "retention exception", status: AccountDeletionStatus{RetentionExceptions: 1}, state: "retention_exception"},
+		{name: "backup inventory unknown", status: AccountDeletionStatus{CompletedAt: &now}, state: "backup_retention_pending"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := projectRemoteVaultAccountDeletion(tc.status)
+			if got.State != tc.state || got.BackupRetentionPending != nil || got.CompletedAt != nil {
+				t.Fatalf("projection must preserve unknown backup state: got=%+v want_state=%s", got, tc.state)
+			}
+		})
+	}
+}
