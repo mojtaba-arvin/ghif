@@ -1,9 +1,9 @@
 package identity
 
 import (
+	"errors"
 	"net/http"
 	"time"
-	"errors"
 )
 
 type accountDeletionRequest struct {
@@ -50,7 +50,7 @@ type remoteVaultAccountDeletionStatus struct {
 
 func projectRemoteVaultAccountDeletion(status AccountDeletionStatus) remoteVaultAccountDeletionStatus {
 	localRemaining := status.LocalRecordingsRemaining + status.PendingStorageCleanup
-	state := "completed"
+	state := "provider_pending"
 	var completedAt *time.Time
 	if localRemaining > 0 {
 		state = "local_cleanup_pending"
@@ -61,7 +61,8 @@ func projectRemoteVaultAccountDeletion(status AccountDeletionStatus) remoteVault
 		// A held recording remains in LocalRecordingsRemaining and therefore
 		// cannot reach this branch unless the underlying ledger is inconsistent.
 		state = "provider_pending"
-	} else {
+	} else if status.CompletedAt != nil {
+		state = "completed"
 		completedAt = status.CompletedAt
 	}
 	return remoteVaultAccountDeletionStatus{
