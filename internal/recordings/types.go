@@ -14,14 +14,17 @@ import (
 )
 
 var (
-	ErrInvalidInput       = errors.New("invalid recording request")
-	ErrNotFound           = errors.New("recording not found")
-	ErrConflict           = errors.New("recording state conflict")
-	ErrStateConflict      = errors.New("recording lifecycle state conflict")
-	ErrTooLarge           = errors.New("recording upload too large")
-	ErrChecksumMismatch   = errors.New("recording checksum mismatch")
-	ErrStorageUnavailable = errors.New("recording storage unavailable")
-	ErrInvalidMedia       = errors.New("recording media validation failed")
+	ErrInvalidInput        = errors.New("invalid recording request")
+	ErrNotFound            = errors.New("recording not found")
+	ErrConflict            = errors.New("recording state conflict")
+	ErrPartConflict        = errors.New("upload part conflicts with an already stored part")
+	ErrIdempotencyConflict = errors.New("idempotency key conflicts with an earlier request")
+	ErrMissingParts        = errors.New("upload is missing one or more durable parts")
+	ErrStateConflict       = errors.New("recording lifecycle state conflict")
+	ErrTooLarge            = errors.New("recording upload too large")
+	ErrChecksumMismatch    = errors.New("recording checksum mismatch")
+	ErrStorageUnavailable  = errors.New("recording storage unavailable")
+	ErrInvalidMedia        = errors.New("recording media validation failed")
 )
 
 type Limits struct {
