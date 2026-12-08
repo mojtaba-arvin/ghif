@@ -79,6 +79,13 @@ func (s *Service) GetAccountDeletionStatus(ctx context.Context, receipt string) 
 	return s.repository.AccountDeletionStatus(ctx, hash[:])
 }
 
+func nullableIdempotencyHash(value []byte) any {
+	if len(value) == 0 {
+		return nil
+	}
+	return value
+}
+
 func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, receiptHash []byte) error {
 	return r.RequestAccountDeletionWithIdempotency(ctx, userID, receiptHash, nil)
 }
