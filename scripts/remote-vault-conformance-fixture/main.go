@@ -68,7 +68,9 @@ func run() error {
 
 	for index, fixture := range fixtures {
 		userID, err := randomUUID()
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		deviceID, err := randomUUID()
 		if err != nil { return err }
 		sessionID, err := randomUUID()
@@ -83,7 +85,9 @@ func run() error {
 		clientDeviceID := "live-conformance-" + fixture.name
 
 		tx, err := pool.Begin(ctx)
-		if err != nil { return fmt.Errorf("fixture transaction could not start") }
+		if err != nil {
+			return fmt.Errorf("fixture transaction could not start")
+		}
 		rollback := func() { _ = tx.Rollback(ctx) }
 		if _, err = tx.Exec(ctx, "INSERT INTO users (id,phone_e164) VALUES ($1,$2)", userID, phone); err != nil {
 			rollback()
