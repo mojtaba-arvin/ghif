@@ -139,7 +139,11 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/v1/recording-downloads/") {
 		disposition = "attachment"
 	}
-	w.Header().Set("Content-Type", item.mimeType)
+	contentType := item.mimeType
+	if strings.HasPrefix(r.URL.Path, "/remote-vault/") {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("Cache-Control", "private, no-store")
@@ -277,8 +281,14 @@ func writeStorageError(w http.ResponseWriter, err error) {
 }
 
 func writeError(w http.ResponseWriter, status int, code string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_, _ = io.WriteString(w, `{"error":"`+code+`"}`)
+	remoteCode := "INTERNAL_ERROR"
+	switch code {
+	case "unauthorized":
+		remoteCode = "UNAUTHENTICATED"
+	case "not_found":
+		remoteCode = "NOT_FOUND"
+	case "invalid_range":
+		remoteCode = "INVALID_RANGE"
+	}
+	identity.WriteRemoteVaultError(w, status, remoteCode, status >= http.StatusInternalServerError)
 }
