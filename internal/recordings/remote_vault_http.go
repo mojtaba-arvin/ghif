@@ -319,7 +319,7 @@ func (s *Service) handleRemoteVaultMedia(w http.ResponseWriter, r *http.Request)
 		_ = os.Remove(file.Name())
 	}()
 
-	etag := "\"" + sha256Hex + "\""
+	etag := "\"sha256-" + sha256Hex + "\""
 	start, length, status := int64(0), size, http.StatusOK
 	rangeHeader := strings.TrimSpace(r.Header.Get("Range"))
 	if rangeHeader != "" && (r.Header.Get("If-Range") == "" || r.Header.Get("If-Range") == etag) {
