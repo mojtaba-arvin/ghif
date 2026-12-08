@@ -551,3 +551,56 @@ func TestAccountDeletionReportsLegalHoldAsRetentionException(t *testing.T) {
 		t.Fatalf("held recording cleanup should remain paused: recording=%s cleanup=%s", recordingState, cleanupState)
 	}
 }
+
+
+func TestRemoteVaultAccountDeletionReceiptProjection(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0187", "192.0.2.87", &DeviceInput{
+		ClientDeviceID: "remote-vault-delete-device", DisplayName: "Remote Vault test", Platform: "ios",
+	})
+	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x39}, 32))
+	handler := NewRemoteVaultProjectionHandler(service)
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/account/deletions", strings.NewReader(`{"confirm":true}`))
+	request.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "remote-vault-delete-0001")
+	request.Header.Set("X-Deletion-Receipt", receipt)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("Remote Vault account deletion status=%d body=%s", response.Code, response.Body.String())
+	}
+	var accepted remoteVaultAccountDeletionStatus
+	if err := json.Unmarshal(response.Body.Bytes(), &accepted); err != nil {
+		t.Fatal(err)
+	}
+	if accepted.DeletionID == "" || accepted.State != "completed" || accepted.RequestedAt.IsZero() ||
+		accepted.LocalCleanupRemaining != 0 || accepted.ProviderErasurePending != 0 || accepted.CompletedAt == nil {
+		t.Fatalf("unexpected contract account-deletion projection: %+v", accepted)
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"phone", "recording_id", "storage_key", "provider_session_id", "receipt"} {
+		if _, exists := envelope[forbidden]; exists {
+			t.Fatalf("account deletion projection leaked forbidden field %q: %v", forbidden, envelope)
+		}
+	}
+
+	poll := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
+	poll.Header.Set("X-Deletion-Receipt", receipt)
+	pollResponse := httptest.NewRecorder()
+	handler.ServeHTTP(pollResponse, poll)
+	if pollResponse.Code != http.StatusOK {
+		t.Fatalf("receipt-only status poll=%d body=%s", pollResponse.Code, pollResponse.Body.String())
+	}
+	var polled remoteVaultAccountDeletionStatus
+	if err := json.Unmarshal(pollResponse.Body.Bytes(), &polled); err != nil {
+		t.Fatal(err)
+	}
+	if polled.DeletionID != accepted.DeletionID || polled.State != accepted.State {
+		t.Fatalf("receipt poll changed deletion operation: accepted=%+v polled=%+v", accepted, polled)
+	}
+}
