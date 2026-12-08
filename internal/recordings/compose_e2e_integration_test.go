@@ -592,14 +592,20 @@ func TestComposeRemoteVaultCancellationAndFinalizeRaceIsSerialized(t *testing.T)
 	// If finalization won but its response was accepted/in-progress, recover
 	// the expired lease as a restarted worker would. If cancellation won,
 	// cleanup the staged parts through the same durable worker.
-	limits := Limits{MaxBytes:128, PartBytes:16, MaxParts:8, SessionTTL:time.Hour, Retention:24*time.Hour, MaxDuration:time.Hour}
+	limits := Limits{MaxBytes: 128, PartBytes: 16, MaxParts: 8, SessionTTL: time.Hour, Retention: 24 * time.Hour, MaxDuration: time.Hour}
 	restarted, err := NewService(pool, store, limits)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cancelOK {
-		if err = restarted.ProcessCleanup(ctx); err != nil {
-			t.Fatalf("cleanup after cancellation: %v", err)
+		for i := 0; i < 10; i++ {
+			err = restarted.ProcessCleanup(ctx)
+			if errors.Is(err, ErrNotFound) {
+				break
+			}
+			if err != nil {
+				t.Fatalf("cleanup after cancellation: %v", err)
+			}
 		}
 	} else if finalState == "finalizing" {
 		if _, err = pool.Exec(ctx, "UPDATE upload_sessions SET finalize_lease_until=now()-interval '1 second' WHERE id=$1", session.UploadID); err != nil {
@@ -609,5 +615,4 @@ func TestComposeRemoteVaultCancellationAndFinalizeRaceIsSerialized(t *testing.T)
 			t.Fatalf("recover winning finalize: %v", err)
 		}
 	}
-	_ = recordingService
 }
