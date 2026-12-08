@@ -122,7 +122,7 @@ func (s *Service) handleRemoteVaultUploadPart(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if r.ContentLength > expectedSize {
-		identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", false)
+		identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "SIZE_LIMIT", false)
 		return
 	}
 	partHash, err := parseRemoteVaultContentDigest(r.Header.Get("Content-Digest"))
