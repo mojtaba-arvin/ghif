@@ -429,7 +429,6 @@ func TestRemoteVaultUploadSessionInheritsOptionalMetadataHints(t *testing.T) {
 	}
 }
 
-
 func newTestMetadataService(t *testing.T, pool *pgxpool.Pool, maxDuration time.Duration) *MetadataService {
 	t.Helper()
 	service, err := NewMetadataServiceWithCursorKeys(pool, maxDuration, "test-2026", map[string][]byte{
