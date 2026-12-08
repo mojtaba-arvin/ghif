@@ -113,6 +113,17 @@ func TestAccountDeletionRevokesIdentityAndReturnsReceiptStatus(t *testing.T) {
 	if err != nil || repeated.State != "completed" {
 		t.Fatalf("same receipt must be idempotent: status=%+v err=%v", repeated, err)
 	}
+	remoteReplay, err := service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, receipt, "remote-vault-delete-0001")
+	if err != nil || remoteReplay.DeletionID == "" || remoteReplay.State != "completed" {
+		t.Fatalf("Remote Vault receipt/idempotency binding: status=%+v err=%v", remoteReplay, err)
+	}
+	remoteReplayAgain, err := service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, receipt, "remote-vault-delete-0001")
+	if err != nil || remoteReplayAgain.DeletionID != remoteReplay.DeletionID {
+		t.Fatalf("same Remote Vault key must replay the same operation: first=%+v replay=%+v err=%v", remoteReplay, remoteReplayAgain, err)
+	}
+	if _, err = service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, receipt, "remote-vault-delete-0002"); !errors.Is(err, ErrDeletionConflict) {
+		t.Fatalf("different Remote Vault key for the same deletion must conflict: %v", err)
+	}
 	if _, err = service.RequestAccountDeletion(ctx, principal.UserID, base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x6b}, 32))); !errors.Is(err, ErrDeletionConflict) {
 		t.Fatalf("different receipt for existing deletion = %v, want conflict", err)
 	}
