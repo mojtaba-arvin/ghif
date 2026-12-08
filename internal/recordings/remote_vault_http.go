@@ -84,6 +84,9 @@ func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadS
 	mux.Handle("POST /v1/uploads/{uploadID}/complete", uploadRoute((*Service).handleRemoteVaultUploadComplete))
 	mux.Handle("DELETE /v1/recordings/{recordingID}", uploadRoute((*Service).handleRemoteVaultRecordingDelete))
 	mux.Handle("GET /v1/recording-deletions/{deletionID}", uploadRoute((*Service).handleRemoteVaultDeletionStatus))
+	mux.Handle("/", authenticated(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity.WriteRemoteVaultError(w, http.StatusNotFound, "NOT_FOUND", false)
+	})))
 	return mux
 }
 
