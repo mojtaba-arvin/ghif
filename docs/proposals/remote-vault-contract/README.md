@@ -38,6 +38,8 @@ The adapter is mounted below `/remote-vault`, so contract paths such as `/v1/ses
 | `POST /v1/account/deletions` | Receipt-bound, idempotent account deletion request |
 | `GET /v1/account/deletions/status` | Receipt-only account deletion polling after session revocation |
 
+Account deletion responses expose the contract's aggregate local/provider/retention fields. Ghif currently has no durable backup-retention inventory, so `backup_retention_pending` is returned as `null` and state remains `backup_retention_pending`; it is never fabricated as zero or `completed`. This requires the upstream contract clarification tracked in [remote-vault-contract #59](https://github.com/mojtaba-arvin/remote-vault-contract/issues/59).
+
 Upload and deletion routes are mounted by the proposed implementation branch. The completion operation binds one upload session to a durable, hashed idempotency key; retries with that key resume the same operation and a different key is rejected. Recording deletion status is derived from the durable recording state, cleanup ledger, provider-job references, and active retention-hold register. A provider job with an accepted/attempted external operation remains `pending` after local object cleanup until a provider erasure receipt can be verified; an active hold remains `retention_exception`. The `deletion_id` is the opaque recording ID; it reveals no storage identifiers.
 
 ## Known conformance gaps
