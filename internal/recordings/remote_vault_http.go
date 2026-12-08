@@ -1,10 +1,16 @@
 package recordings
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mojtaba-arvin/ghif/internal/identity"
@@ -68,6 +74,7 @@ func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadS
 	mux.Handle("POST /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultCreate)))
 	mux.Handle("GET /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultList)))
 	mux.Handle("GET /v1/recordings/{recordingID}", authenticated(http.HandlerFunc(service.handleRemoteVaultGet)))
+	mux.Handle("GET /v1/recordings/{recordingID}/content", uploadRoute((*Service).handleRemoteVaultMedia))
 	uploadRoute := func(handler func(*Service, http.ResponseWriter, *http.Request)) http.Handler {
 		return authenticated(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if uploadService == nil {
@@ -285,4 +292,170 @@ func writeRemoteVaultRecordingJSON(w http.ResponseWriter, status int, value any)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+
+const remoteVaultMaxRangeBytes int64 = 8 << 20
+
+func (s *Service) handleRemoteVaultMedia(w http.ResponseWriter, r *http.Request) {
+	principal, ok := identity.PrincipalFromContext(r.Context())
+	if !ok {
+		identity.WriteRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+		return
+	}
+	if principal.DeviceID == "" {
+		identity.WriteRemoteVaultError(w, http.StatusForbidden, "FORBIDDEN", false)
+		return
+	}
+	file, size, sha256Hex, err := s.materializeVerifiedMedia(r.Context(), principal.UserID, principal.DeviceID, r.PathValue("recordingID"))
+	if err != nil {
+		writeRemoteVaultRecordingError(w, err)
+		return
+	}
+	defer func() {
+		_ = file.Close()
+		_ = os.Remove(file.Name())
+	}()
+
+	etag := "\"" + sha256Hex + "\""
+	start, length, status := int64(0), size, http.StatusOK
+	rangeHeader := strings.TrimSpace(r.Header.Get("Range"))
+	if rangeHeader != "" && (r.Header.Get("If-Range") == "" || r.Header.Get("If-Range") == etag) {
+		var rangeErr error
+		start, length, rangeErr = parseRemoteVaultByteRange(rangeHeader, size)
+		if rangeErr != nil {
+			w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
+			identity.WriteRemoteVaultError(w, http.StatusRequestedRangeNotSatisfiable, "INVALID_REQUEST", false)
+			return
+		}
+		status = http.StatusPartialContent
+	}
+
+	section := io.NewSectionReader(file, start, length)
+	digest := sha256.New()
+	if _, err = io.Copy(digest, section); err != nil {
+		identity.WriteRemoteVaultError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", true)
+		return
+	}
+	if _, err = file.Seek(start, io.SeekStart); err != nil {
+		identity.WriteRemoteVaultError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", true)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Content-Digest", "sha-256=:"+base64.StdEncoding.EncodeToString(digest.Sum(nil))+":")
+	w.Header().Set("Cache-Control", "private, no-store")
+	if status == http.StatusPartialContent {
+		w.Header().Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(start+length-1, 10)+"/"+strconv.FormatInt(size, 10))
+	}
+	w.WriteHeader(status)
+	_, _ = io.CopyN(w, file, length)
+}
+
+func (s *Service) materializeVerifiedMedia(ctx context.Context, userID, deviceID, recordingID string) (*os.File, int64, string, error) {
+	if !validUUID(recordingID) {
+		return nil, 0, "", ErrNotFound
+	}
+	var objectKey, state, sha256Hex, contentType string
+	var size int64
+	err := s.pool.QueryRow(ctx, \`SELECT COALESCE(object_key,''),status,COALESCE(actual_size,0),
+		COALESCE(sha256_hex,''),COALESCE(content_type,'')
+		FROM recordings WHERE id=$1 AND user_id=$2 AND device_id=$3\`, recordingID, userID, deviceID).
+		Scan(&objectKey, &state, &size, &sha256Hex, &contentType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, 0, "", ErrNotFound
+	}
+	if err != nil {
+		return nil, 0, "", err
+	}
+	if state != "uploaded" || objectKey == "" || size <= 0 || size > s.limits.MaxBytes || len(sha256Hex) != 64 || contentType == "" {
+		return nil, 0, "", ErrConflict
+	}
+	if _, err = hex.DecodeString(sha256Hex); err != nil {
+		return nil, 0, "", ErrChecksumMismatch
+	}
+	head, err := s.store.Head(ctx, objectKey)
+	if err != nil {
+		return nil, 0, "", ErrStorageUnavailable
+	}
+	if head.Size != size || !storageInfoHasHash(head, sha256Hex) {
+		return nil, 0, "", ErrChecksumMismatch
+	}
+	reader, err := s.store.Get(ctx, objectKey)
+	if err != nil {
+		return nil, 0, "", ErrStorageUnavailable
+	}
+	defer reader.Close()
+
+	file, err := os.CreateTemp("", "ghif-remote-vault-media-*")
+	if err != nil {
+		return nil, 0, "", ErrStorageUnavailable
+	}
+	cleanup := func() {
+		_ = file.Close()
+		_ = os.Remove(file.Name())
+	}
+	hash := sha256.New()
+	written, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(reader, s.limits.MaxBytes+1))
+	if copyErr != nil {
+		cleanup()
+		return nil, 0, "", ErrStorageUnavailable
+	}
+	if written != size || hex.EncodeToString(hash.Sum(nil)) != sha256Hex {
+		cleanup()
+		return nil, 0, "", ErrChecksumMismatch
+	}
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		cleanup()
+		return nil, 0, "", ErrStorageUnavailable
+	}
+	return file, size, sha256Hex, nil
+}
+
+func parseRemoteVaultByteRange(value string, size int64) (int64, int64, error) {
+	if size <= 0 || !strings.HasPrefix(value, "bytes=") || strings.Contains(value, ",") {
+		return 0, 0, ErrInvalidInput
+	}
+	spec := strings.TrimPrefix(value, "bytes=")
+	parts := strings.Split(spec, "-")
+	if len(parts) != 2 {
+		return 0, 0, ErrInvalidInput
+	}
+	var start, end int64
+	if parts[0] == "" {
+		suffix, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil || suffix <= 0 {
+			return 0, 0, ErrInvalidInput
+		}
+		if suffix > size {
+			suffix = size
+		}
+		start, end = size-suffix, size-1
+	} else {
+		parsedStart, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil || parsedStart < 0 || parsedStart >= size {
+			return 0, 0, ErrInvalidInput
+		}
+		start = parsedStart
+		if parts[1] == "" {
+			end = size - 1
+		} else {
+			parsedEnd, parseErr := strconv.ParseInt(parts[1], 10, 64)
+			if parseErr != nil || parsedEnd < start {
+				return 0, 0, ErrInvalidInput
+			}
+			end = parsedEnd
+			if end >= size {
+				end = size - 1
+			}
+		}
+	}
+	length := end - start + 1
+	if length <= 0 || length > remoteVaultMaxRangeBytes {
+		return 0, 0, ErrInvalidInput
+	}
+	return start, length, nil
 }
