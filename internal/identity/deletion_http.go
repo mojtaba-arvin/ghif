@@ -34,20 +34,19 @@ func (s *Service) handleGetAccountDeletionStatus(w http.ResponseWriter, r *http.
 	writeAuthJSON(w, http.StatusOK, status)
 }
 
-
 type remoteVaultAccountDeletionRequest struct {
 	Confirm bool `json:"confirm"`
 }
 
 type remoteVaultAccountDeletionStatus struct {
-	DeletionID             string     `json:"deletion_id"`
-	State                  string     `json:"state"`
-	RequestedAt            time.Time  `json:"requested_at"`
-	LocalCleanupRemaining  int        `json:"local_cleanup_remaining"`
-	ProviderErasurePending int        `json:"provider_erasure_pending"`
-	BackupRetentionPending *int       `json:"backup_retention_pending"`
-	RetentionExceptionCount int       `json:"retention_exception_count"`
-	CompletedAt            *time.Time `json:"completed_at"`
+	DeletionID              string     `json:"deletion_id"`
+	State                   string     `json:"state"`
+	RequestedAt             time.Time  `json:"requested_at"`
+	LocalCleanupRemaining   int        `json:"local_cleanup_remaining"`
+	ProviderErasurePending  int        `json:"provider_erasure_pending"`
+	BackupRetentionPending  *int       `json:"backup_retention_pending"`
+	RetentionExceptionCount int        `json:"retention_exception_count"`
+	CompletedAt             *time.Time `json:"completed_at"`
 }
 
 func projectRemoteVaultAccountDeletion(status AccountDeletionStatus) remoteVaultAccountDeletionStatus {
