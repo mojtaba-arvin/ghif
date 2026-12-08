@@ -113,6 +113,17 @@ func TestAccountDeletionRevokesIdentityAndReturnsReceiptStatus(t *testing.T) {
 	if err != nil || repeated.State != "completed" {
 		t.Fatalf("same receipt must be idempotent: status=%+v err=%v", repeated, err)
 	}
+	remoteReplay, err := service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, receipt, "remote-vault-delete-0001")
+	if err != nil || remoteReplay.DeletionID == "" || remoteReplay.State != "completed" {
+		t.Fatalf("Remote Vault receipt/idempotency binding: status=%+v err=%v", remoteReplay, err)
+	}
+	remoteReplayAgain, err := service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, receipt, "remote-vault-delete-0001")
+	if err != nil || remoteReplayAgain.DeletionID != remoteReplay.DeletionID {
+		t.Fatalf("same Remote Vault key must replay the same operation: first=%+v replay=%+v err=%v", remoteReplay, remoteReplayAgain, err)
+	}
+	if _, err = service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, receipt, "remote-vault-delete-0002"); !errors.Is(err, ErrDeletionConflict) {
+		t.Fatalf("different Remote Vault key for the same deletion must conflict: %v", err)
+	}
 	if _, err = service.RequestAccountDeletion(ctx, principal.UserID, base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x6b}, 32))); !errors.Is(err, ErrDeletionConflict) {
 		t.Fatalf("different receipt for existing deletion = %v, want conflict", err)
 	}
@@ -538,5 +549,81 @@ func TestAccountDeletionReportsLegalHoldAsRetentionException(t *testing.T) {
 	}
 	if recordingState != "deletion_pending" || cleanupState != "pending" {
 		t.Fatalf("held recording cleanup should remain paused: recording=%s cleanup=%s", recordingState, cleanupState)
+	}
+}
+
+func TestRemoteVaultAccountDeletionReceiptProjection(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0187", "192.0.2.87", &DeviceInput{
+		ClientDeviceID: "remote-vault-delete-device", DisplayName: "Remote Vault test", Platform: "ios",
+	})
+	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x39}, 32))
+	handler := NewRemoteVaultProjectionHandler(service)
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/account/deletions", strings.NewReader(`{"confirm":true}`))
+	request.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "remote-vault-delete-0001")
+	request.Header.Set("X-Deletion-Receipt", receipt)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("Remote Vault account deletion status=%d body=%s", response.Code, response.Body.String())
+	}
+	var accepted remoteVaultAccountDeletionStatus
+	if err := json.Unmarshal(response.Body.Bytes(), &accepted); err != nil {
+		t.Fatal(err)
+	}
+	if accepted.DeletionID == "" || accepted.State != "backup_retention_pending" || accepted.RequestedAt.IsZero() ||
+		accepted.LocalCleanupRemaining != 0 || accepted.ProviderErasurePending != 0 ||
+		accepted.BackupRetentionPending != nil || accepted.RetentionExceptionCount != 0 || accepted.CompletedAt != nil {
+		t.Fatalf("unexpected contract account-deletion projection: %+v", accepted)
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"phone", "recording_id", "storage_key", "provider_session_id", "receipt"} {
+		if _, exists := envelope[forbidden]; exists {
+			t.Fatalf("account deletion projection leaked forbidden field %q: %v", forbidden, envelope)
+		}
+	}
+
+	poll := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
+	poll.Header.Set("X-Deletion-Receipt", receipt)
+	pollResponse := httptest.NewRecorder()
+	handler.ServeHTTP(pollResponse, poll)
+	if pollResponse.Code != http.StatusOK {
+		t.Fatalf("receipt-only status poll=%d body=%s", pollResponse.Code, pollResponse.Body.String())
+	}
+	var polled remoteVaultAccountDeletionStatus
+	if err := json.Unmarshal(pollResponse.Body.Bytes(), &polled); err != nil {
+		t.Fatal(err)
+	}
+	if polled.DeletionID != accepted.DeletionID || polled.State != accepted.State ||
+		polled.BackupRetentionPending != nil || polled.CompletedAt != nil {
+		t.Fatalf("receipt poll changed deletion operation: accepted=%+v polled=%+v", accepted, polled)
+	}
+}
+
+func TestRemoteVaultAccountDeletionProjectionFailsClosedForBackupUnknown(t *testing.T) {
+	now := time.Now().UTC()
+	cases := []struct {
+		name   string
+		status AccountDeletionStatus
+		state  string
+	}{
+		{name: "local cleanup", status: AccountDeletionStatus{LocalRecordingsRemaining: 1}, state: "local_cleanup_pending"},
+		{name: "provider erasure", status: AccountDeletionStatus{ProviderErasurePending: 2}, state: "provider_pending"},
+		{name: "retention exception", status: AccountDeletionStatus{RetentionExceptions: 1}, state: "retention_exception"},
+		{name: "backup inventory unknown", status: AccountDeletionStatus{CompletedAt: &now}, state: "backup_retention_pending"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := projectRemoteVaultAccountDeletion(tc.status)
+			if got.State != tc.state || got.BackupRetentionPending != nil || got.CompletedAt != nil {
+				t.Fatalf("projection must preserve unknown backup state: got=%+v want_state=%s", got, tc.state)
+			}
+		})
 	}
 }
