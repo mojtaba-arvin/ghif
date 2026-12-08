@@ -88,9 +88,13 @@ type metadataRowScanner interface {
 }
 
 type metadataCursor struct {
-	UserID      string    "json:\"u\""
-	CreatedAt   time.Time "json:\"c\""
-	RecordingID string    "json:\"r\""
+	UserID      string    `json:"u"`
+	CreatedAt   time.Time `json:"c"`
+	RecordingID string    `json:"r"`
+	Limit       int       `json:"l"`
+	FilterHash  string    `json:"f"`
+	IssuedAt    time.Time `json:"iat"`
+	ExpiresAt   time.Time `json:"exp"`
 }
 
 // NewMetadataService constructs the database-only metadata service. A cursor keyring is mandatory.
@@ -490,5 +494,3 @@ func (s *MetadataService) CursorKeyIDs() []string {
 	}
 	return ids
 }
-
-var _ = fmt.Sprintf
