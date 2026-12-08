@@ -136,10 +136,20 @@ jobs:
         run: go run ./scripts/remote-vault-conformance-fixture/main.go
 
       - name: Compile Kotlin adapter
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y kotlin
-          kotlinc remote-vault-contract/adapters/kotlin/Conformance.kt -include-runtime -d /tmp/remote-vault-kotlin.jar
+          set -euo pipefail
+          compiler_version="2.5.0"
+          compiler_sha256="eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27"
+          archive="/tmp/kotlin-compiler-${compiler_version}.zip"
+          curl --fail --location --silent --show-error --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 240 \
+            "https://github.com/JetBrains/kotlin/releases/download/v${compiler_version}/kotlin-compiler-${compiler_version}.zip" \
+            --output "$archive"
+          echo "${compiler_sha256}  $archive" | sha256sum --check --status
+          unzip -q "$archive" -d /tmp/kotlin-compiler
+          /tmp/kotlin-compiler/kotlinc/bin/kotlinc \
+            remote-vault-contract/adapters/kotlin/Conformance.kt \
+            -include-runtime -d /tmp/remote-vault-kotlin.jar
 
       - name: Run Kotlin live conformance
         run: |
