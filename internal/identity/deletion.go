@@ -19,6 +19,7 @@ var (
 )
 
 type AccountDeletionStatus struct {
+	DeletionID               string     `json:"-"`
 	State                    string     `json:"state"`
 	RequestedAt              time.Time  `json:"requested_at"`
 	LocalRecordingsRemaining int        `json:"local_recordings_remaining"`
@@ -29,18 +30,67 @@ type AccountDeletionStatus struct {
 }
 
 func (s *Service) RequestAccountDeletion(ctx context.Context, userID, receipt string) (AccountDeletionStatus, error) {
-	if _, err := base64.RawURLEncoding.DecodeString(receipt); err != nil {
+	return s.requestAccountDeletion(ctx, userID, receipt, "")
+}
+
+// RequestRemoteVaultAccountDeletion binds the receipt to the contract idempotency key.
+func (s *Service) RequestRemoteVaultAccountDeletion(ctx context.Context, userID, receipt, idempotencyKey string) (AccountDeletionStatus, error) {
+	if !validRemoteVaultIdempotencyKey(idempotencyKey) {
 		return AccountDeletionStatus{}, ErrInvalidInput
 	}
-	decoded, _ := base64.RawURLEncoding.DecodeString(receipt)
-	if len(decoded) != 32 {
+	return s.requestAccountDeletion(ctx, userID, receipt, idempotencyKey)
+}
+
+func (s *Service) requestAccountDeletion(ctx context.Context, userID, receipt, idempotencyKey string) (AccountDeletionStatus, error) {
+	decoded, err := base64.RawURLEncoding.DecodeString(receipt)
+	if err != nil || len(decoded) != 32 {
 		return AccountDeletionStatus{}, ErrInvalidInput
 	}
-	hash := sha256.Sum256(decoded)
-	if err := s.repository.RequestAccountDeletion(ctx, userID, hash[:]); err != nil {
+	receiptHash := sha256.Sum256(decoded)
+	var idempotencyHash []byte
+	if idempotencyKey != "" {
+		sum := sha256.Sum256([]byte(idempotencyKey))
+		idempotencyHash = sum[:]
+	}
+	if err := s.repository.RequestAccountDeletionWithIdempotency(ctx, userID, receiptHash[:], idempotencyHash); err != nil {
 		return AccountDeletionStatus{}, err
 	}
-	return s.repository.AccountDeletionStatus(ctx, hash[:])
+	return s.repository.AccountDeletionStatus(ctx, receiptHash[:])
+}
+
+// ReplayRemoteVaultAccountDeletion authorizes a lost-response retry with the high-entropy receipt.
+func (s *Service) ReplayRemoteVaultAccountDeletion(ctx context.Context, receipt, idempotencyKey string) (AccountDeletionStatus, error) {
+	if !validRemoteVaultIdempotencyKey(idempotencyKey) {
+		return AccountDeletionStatus{}, ErrInvalidInput
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(receipt)
+	if err != nil || len(decoded) != 32 {
+		return AccountDeletionStatus{}, ErrDeletionReceiptInvalid
+	}
+	receiptHash := sha256.Sum256(decoded)
+	idempotencyHash := sha256.Sum256([]byte(idempotencyKey))
+	if err = s.repository.VerifyAccountDeletionIdempotency(ctx, receiptHash[:], idempotencyHash[:]); err != nil {
+		return AccountDeletionStatus{}, err
+	}
+	return s.repository.AccountDeletionStatus(ctx, receiptHash[:])
+}
+
+func (r *Repository) VerifyAccountDeletionIdempotency(ctx context.Context, receiptHash, idempotencyHash []byte) error {
+	if len(receiptHash) != sha256.Size || len(idempotencyHash) != sha256.Size {
+		return ErrDeletionReceiptInvalid
+	}
+	var storedHash []byte
+	err := r.pool.QueryRow(ctx, "SELECT idempotency_key_hash FROM account_deletion_requests WHERE receipt_hash=$1", receiptHash).Scan(&storedHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrDeletionReceiptInvalid
+	}
+	if err != nil {
+		return fmt.Errorf("verify account deletion replay: %w", err)
+	}
+	if len(storedHash) != sha256.Size || subtle.ConstantTimeCompare(storedHash, idempotencyHash) != 1 {
+		return ErrDeletionConflict
+	}
+	return nil
 }
 
 func (s *Service) GetAccountDeletionStatus(ctx context.Context, receipt string) (AccountDeletionStatus, error) {
@@ -52,8 +102,19 @@ func (s *Service) GetAccountDeletionStatus(ctx context.Context, receipt string) 
 	return s.repository.AccountDeletionStatus(ctx, hash[:])
 }
 
+func nullableIdempotencyHash(value []byte) any {
+	if len(value) == 0 {
+		return nil
+	}
+	return value
+}
+
 func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, receiptHash []byte) error {
-	if !validID(userID) || len(receiptHash) != sha256.Size {
+	return r.RequestAccountDeletionWithIdempotency(ctx, userID, receiptHash, nil)
+}
+
+func (r *Repository) RequestAccountDeletionWithIdempotency(ctx context.Context, userID string, receiptHash, idempotencyKeyHash []byte) error {
+	if !validID(userID) || len(receiptHash) != sha256.Size || (len(idempotencyKeyHash) != 0 && len(idempotencyKeyHash) != sha256.Size) {
 		return ErrInvalidInput
 	}
 	tx, err := r.pool.Begin(ctx)
@@ -78,11 +139,20 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 		}
 	}
 	var requestID string
-	var storedHash []byte
-	err = tx.QueryRow(ctx, "SELECT id::text,receipt_hash FROM account_deletion_requests WHERE user_id=$1 FOR UPDATE", userID).Scan(&requestID, &storedHash)
+	var storedHash, storedIdempotencyHash []byte
+	err = tx.QueryRow(ctx, "SELECT id::text,receipt_hash,idempotency_key_hash FROM account_deletion_requests WHERE user_id=$1 FOR UPDATE", userID).Scan(&requestID, &storedHash, &storedIdempotencyHash)
 	if err == nil {
 		if subtle.ConstantTimeCompare(storedHash, receiptHash) != 1 {
 			return ErrDeletionConflict
+		}
+		if len(idempotencyKeyHash) > 0 {
+			if len(storedIdempotencyHash) == 0 {
+				if _, err = tx.Exec(ctx, "UPDATE account_deletion_requests SET idempotency_key_hash=$2 WHERE id=$1", requestID, idempotencyKeyHash); err != nil {
+					return fmt.Errorf("bind account deletion idempotency key: %w", err)
+				}
+			} else if subtle.ConstantTimeCompare(storedIdempotencyHash, idempotencyKeyHash) != 1 {
+				return ErrDeletionConflict
+			}
 		}
 		return tx.Commit(ctx)
 	}
@@ -97,8 +167,8 @@ func (r *Repository) RequestAccountDeletion(ctx context.Context, userID string, 
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO account_deletion_requests(id,user_id,receipt_hash,state)
-		VALUES($1,$2,$3,'local_cleanup_pending')`, requestID, userID, receiptHash); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO account_deletion_requests(id,user_id,receipt_hash,idempotency_key_hash,state)
+		VALUES($1,$2,$3,$4,'local_cleanup_pending')`, requestID, userID, receiptHash, nullableIdempotencyHash(idempotencyKeyHash)); err != nil {
 		return fmt.Errorf("create deletion request: %w", err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE users SET deletion_state='local_cleanup_pending',
@@ -375,7 +445,7 @@ func refreshAccountDeletionState(ctx context.Context, tx pgx.Tx, userID, request
 
 func (r *Repository) AccountDeletionStatus(ctx context.Context, receiptHash []byte) (AccountDeletionStatus, error) {
 	var status AccountDeletionStatus
-	err := r.pool.QueryRow(ctx, `SELECT d.state,d.requested_at,
+	err := r.pool.QueryRow(ctx, `SELECT d.id::text,d.state,d.requested_at,
 		(SELECT count(*) FROM recordings rec WHERE rec.user_id=d.user_id AND rec.status<>'deleted'),
 		(SELECT count(*) FROM recording_cleanup_jobs j JOIN recordings rec ON rec.id=j.recording_id
 		 WHERE rec.user_id=d.user_id AND j.state<>'succeeded'),
@@ -391,7 +461,7 @@ func (r *Repository) AccountDeletionStatus(ctx context.Context, receiptHash []by
 		) held),
 		d.completed_at
 		FROM account_deletion_requests d WHERE d.receipt_hash=$1`, receiptHash).Scan(
-		&status.State, &status.RequestedAt, &status.LocalRecordingsRemaining,
+		&status.DeletionID, &status.State, &status.RequestedAt, &status.LocalRecordingsRemaining,
 		&status.PendingStorageCleanup, &status.ProviderErasurePending, &status.RetentionExceptions, &status.CompletedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AccountDeletionStatus{}, ErrDeletionReceiptInvalid
