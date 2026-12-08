@@ -270,7 +270,7 @@ func TestRemoteVaultExpiredUploadProjectionAndCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	firstPart := []byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt ")
+	firstPart := []byte("RIFF\x04\x00\x00\x00WAVEfmt ")
 	stored := remoteVaultPartRequest(t, handler, owner, session.UploadID, 1, firstPart,
 		"bytes 0-15/32", remoteVaultContentDigest(firstPart), nil)
 	if stored.Code != http.StatusOK {
