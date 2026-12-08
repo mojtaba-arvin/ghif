@@ -195,7 +195,8 @@ func run(ctx context.Context) error {
 
 	// Keep deletion intent outside the paired database/object backup. The
 	// restore below intentionally demonstrates the pre-replay resurrection
-	// condition that #115/#116 will later close.
+	// condition; the read-only plan is verified after restore, but this fixture
+	// does not claim that a concrete apply target is wired yet.
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return fmt.Errorf("generate disposable tombstone signing key: %w", err)
@@ -372,6 +373,11 @@ func run(ctx context.Context) error {
 		return errors.New("corrupt object fixture unexpectedly passed validation")
 	}
 
+	plan, err := verifyRestorePlan(events, publicKey, id, events[0].AccountRef, events[0].RecordingRef, started.UTC())
+	if err != nil {
+		return fmt.Errorf("verify post-backup read-only restore plan: %w", err)
+	}
+
 	restoreDuration := time.Since(restoreStarted).Round(time.Millisecond)
 	commit := os.Getenv("GITHUB_SHA")
 	if commit == "" {
@@ -381,9 +387,44 @@ func run(ctx context.Context) error {
 	if runID == "" {
 		runID = "local"
 	}
-	fmt.Printf("backup/restore pre-replay fixture passed: commit=%s run=%s tombstone_events=%d source_deleted=true pre_replay_resurrection=confirmed replay=not_yet_available restored_users=1 restored_devices=1 restored_recordings=1 object_size=%d sha256=%s restore_duration=%s total_duration=%s\n",
-		commit, runID, len(events), len(restoredBytes), expectedHash, restoreDuration, time.Since(started).Round(time.Millisecond))
+	fmt.Printf("backup/restore pre-replay fixture passed: commit=%s run=%s tombstone_events=%d source_deleted=true pre_replay_resurrection=confirmed restore_plan_verified=true planned_events=%d planned_actions=%d replay=not_yet_available restored_users=1 restored_devices=1 restored_recordings=1 object_size=%d sha256=%s restore_duration=%s total_duration=%s\n",
+		commit, runID, len(events), plan.Summary.EventsToReplay, plan.Summary.Actions, len(restoredBytes), expectedHash, restoreDuration, time.Since(started).Round(time.Millisecond))
 	return nil
+}
+
+func verifyRestorePlan(events []tombstones.Event, publicKey ed25519.PublicKey, backupID, accountRef, recordingRef string, evaluatedAt time.Time) (tombstones.ReadOnlyPlan, error) {
+	if len(events) != 2 || events[0].EventType != "recording_deleted" || events[1].EventType != "account_deleted" {
+		return tombstones.ReadOnlyPlan{}, errors.New("restore fixture must contain recording and account deletion events")
+	}
+	checkpoint := tombstones.RestoreCheckpoint{
+		BackupID: backupID, Sequence: 0, EventHash: "",
+		SourceKeyFingerprint: tombstones.PublicKeyFingerprint(publicKey),
+	}
+	snapshot := tombstones.RestoreSnapshot{
+		BackupID: backupID, RegisterSequence: 0, RegisterHash: "",
+		Accounts: []tombstones.SnapshotAccount{{Ref: accountRef}},
+		Recordings: []tombstones.SnapshotRecording{{
+			Ref: recordingRef, AccountRef: accountRef, ObjectPresent: true,
+			ResultRows: 0, ProviderReferences: 0, Holds: []tombstones.SnapshotHold{},
+		}},
+	}
+	plan, err := tombstones.BuildReadOnlyPlan(events, publicKey, checkpoint, snapshot, evaluatedAt)
+	if err != nil {
+		return tombstones.ReadOnlyPlan{}, err
+	}
+	if plan.BackupID != backupID || plan.EventFrom != 1 || plan.EventThrough != uint64(len(events)) ||
+		plan.Summary.EventsToReplay != 2 || plan.Summary.Actions != 2 ||
+		plan.Summary.AccountsToFence != 1 || plan.Summary.RecordingsToClean != 1 ||
+		plan.Summary.Conflicts != 0 || len(plan.Conflicts) != 0 || len(plan.Actions) != 2 {
+		return tombstones.ReadOnlyPlan{}, errors.New("restore plan does not describe the expected account fence and recording cleanup")
+	}
+	if plan.Actions[0].Sequence != 1 || plan.Actions[0].Operation != "cleanup_recording" ||
+		plan.Actions[0].Outcome != "apply" || plan.Actions[0].RecordingRef != recordingRef ||
+		plan.Actions[1].Sequence != 2 || plan.Actions[1].Operation != "fence_account" ||
+		plan.Actions[1].Outcome != "apply" || plan.Actions[1].AccountRef != accountRef {
+		return tombstones.ReadOnlyPlan{}, errors.New("restore plan actions do not match the deleted fixture targets")
+	}
+	return plan, nil
 }
 
 func syntheticWAV() []byte {
