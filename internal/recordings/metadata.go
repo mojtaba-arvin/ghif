@@ -144,7 +144,7 @@ func (s *MetadataService) Create(
 		FOR UPDATE`, userID, metadataCreateOperation, keyHash[:]).Scan(&storedRequestHash, &existingRecordingID)
 	if err == nil {
 		if subtle.ConstantTimeCompare(storedRequestHash, requestHash[:]) != 1 {
-			return MetadataRecording{}, false, ErrConflict
+			return MetadataRecording{}, false, ErrIdempotencyConflict
 		}
 		recording, loadErr := loadMetadataRecording(ctx, tx, existingRecordingID, userID)
 		if loadErr != nil {
