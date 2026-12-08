@@ -2,13 +2,18 @@ package recordings
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,12 +25,16 @@ const (
 	defaultMetadataPageSize = 20
 	maxMetadataPageSize     = 100
 	maxMetadataCursorLength = 2048
+	metadataCursorTTL       = 15 * time.Minute
 )
 
 // MetadataService creates and reads durable recording metadata without depending on object storage.
 type MetadataService struct {
-	pool        *pgxpool.Pool
-	maxDuration time.Duration
+	pool                  *pgxpool.Pool
+	maxDuration           time.Duration
+	cursorActiveKeyID     string
+	cursorKeys            map[string][]byte
+	cursorTTL             time.Duration
 }
 
 // MetadataCreateRequest contains client declarations; none of these fields are verified media facts.
@@ -84,12 +93,31 @@ type metadataCursor struct {
 	RecordingID string    "json:\"r\""
 }
 
-// NewMetadataService constructs the database-only metadata service. It deliberately has no object-store dependency.
+// NewMetadataService constructs the database-only metadata service. A cursor keyring is mandatory.
 func NewMetadataService(pool *pgxpool.Pool, maxDuration time.Duration) (*MetadataService, error) {
-	if pool == nil || maxDuration <= 0 {
-		return nil, errors.New("invalid recording metadata service dependencies or limits")
+	return nil, errors.New("Remote Vault metadata requires an explicit cursor keyring")
+}
+
+// NewMetadataServiceWithCursorKeys constructs the metadata service with an AEAD cursor keyring.
+// Keep old keys during the cursor TTL when rotating; new cursors always use activeKeyID.
+func NewMetadataServiceWithCursorKeys(pool *pgxpool.Pool, maxDuration time.Duration, activeKeyID string, keys map[string][]byte) (*MetadataService, error) {
+	if pool == nil || maxDuration <= 0 || !validMetadataCursorKeyID(activeKeyID) || len(keys) == 0 || len(keys) > 4 {
+		return nil, errors.New("invalid recording metadata dependencies or cursor keyring")
 	}
-	return &MetadataService{pool: pool, maxDuration: maxDuration}, nil
+	copied := make(map[string][]byte, len(keys))
+	for keyID, key := range keys {
+		if !validMetadataCursorKeyID(keyID) || len(key) != 32 {
+			return nil, errors.New("cursor key IDs must be canonical and each key must be exactly 32 bytes")
+		}
+		copied[keyID] = append([]byte(nil), key...)
+	}
+	if _, ok := copied[activeKeyID]; !ok {
+		return nil, errors.New("active cursor key ID is not present in the keyring")
+	}
+	return &MetadataService{
+		pool: pool, maxDuration: maxDuration, cursorActiveKeyID: activeKeyID,
+		cursorKeys: copied, cursorTTL: metadataCursorTTL,
+	}, nil
 }
 
 // Create creates a metadata-only recording or returns the existing resource for an idempotent replay.
@@ -230,7 +258,7 @@ func (s *MetadataService) List(ctx context.Context, userID, cursor string, limit
 	var cursorTime any
 	var cursorID any
 	if cursor != "" {
-		decoded, err := decodeMetadataCursor(userID, cursor)
+		decoded, err := s.decodeMetadataCursor(userID, cursor, limit)
 		if err != nil {
 			return MetadataRecordingPage{}, err
 		}
@@ -269,7 +297,10 @@ func (s *MetadataService) List(ctx context.Context, userID, cursor string, limit
 	page := MetadataRecordingPage{Items: items, Limit: limit}
 	if len(items) > limit {
 		last := items[limit-1]
-		nextCursor := encodeMetadataCursor(userID, last.CreatedAt, last.ID)
+		nextCursor, encodeErr := s.encodeMetadataCursor(userID, last.CreatedAt, last.ID, limit)
+		if encodeErr != nil {
+			return MetadataRecordingPage{}, encodeErr
+		}
 		page.NextCursor = &nextCursor
 		page.Items = items[:limit]
 	}
@@ -356,27 +387,108 @@ func metadataRecordingFromRow(row metadataRecordingRow) MetadataRecording {
 	}
 }
 
-func encodeMetadataCursor(userID string, createdAt time.Time, recordingID string) string {
-	payload, _ := json.Marshal(metadataCursor{
-		UserID:      userID,
-		CreatedAt:   createdAt.UTC(),
-		RecordingID: recordingID,
-	})
-	return base64.RawURLEncoding.EncodeToString(payload)
+func validMetadataCursorKeyID(value string) bool {
+	if len(value) < 1 || len(value) > 32 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.') {
+			return false
+		}
+	}
+	return true
 }
 
-func decodeMetadataCursor(userID, value string) (metadataCursor, error) {
-	if len(value) > maxMetadataCursorLength {
+func metadataCursorFilterHash(limit int) string {
+	sum := sha256.Sum256([]byte("remote-vault-recordings:v1:limit=" + strconv.Itoa(limit)))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *MetadataService) encodeMetadataCursor(userID string, createdAt time.Time, recordingID string, limit int) (string, error) {
+	key, ok := s.cursorKeys[s.cursorActiveKeyID]
+	if !ok || len(key) != 32 || !validUUID(userID) || !validUUID(recordingID) || limit < 1 || limit > maxMetadataPageSize {
+		return "", errors.New("metadata cursor keyring or cursor scope is unavailable")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	now := time.Now().UTC()
+	cursor := metadataCursor{
+		UserID: userID, CreatedAt: createdAt.UTC(), RecordingID: recordingID,
+		Limit: limit, FilterHash: metadataCursorFilterHash(limit),
+		IssuedAt: now, ExpiresAt: now.Add(s.cursorTTL),
+	}
+	plaintext, err := json.Marshal(cursor)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err = rand.Read(nonce); err != nil {
+		return "", err
+	}
+	aad := []byte("ghif.remote-vault.cursor.v1:" + s.cursorActiveKeyID)
+	sealed := aead.Seal(nonce, nonce, plaintext, aad)
+	return "v1." + s.cursorActiveKeyID + "." + base64.RawURLEncoding.EncodeToString(sealed), nil
+}
+
+func (s *MetadataService) decodeMetadataCursor(userID, value string, limit int) (metadataCursor, error) {
+	if len(value) == 0 || len(value) > maxMetadataCursorLength || limit < 1 || limit > maxMetadataPageSize {
 		return metadataCursor{}, ErrInvalidInput
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(value)
+	parts := strings.Split(value, ".")
+	if len(parts) != 3 || parts[0] != "v1" || !validMetadataCursorKeyID(parts[1]) {
+		return metadataCursor{}, ErrInvalidInput
+	}
+	key, ok := s.cursorKeys[parts[1]]
+	if !ok || len(key) != 32 {
+		return metadataCursor{}, ErrInvalidInput
+	}
+	sealed, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return metadataCursor{}, ErrInvalidInput
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return metadataCursor{}, ErrInvalidInput
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil || len(sealed) < aead.NonceSize()+aead.Overhead() {
+		return metadataCursor{}, ErrInvalidInput
+	}
+	nonce, ciphertext := sealed[:aead.NonceSize()], sealed[aead.NonceSize():]
+	aad := []byte("ghif.remote-vault.cursor.v1:" + parts[1])
+	plaintext, err := aead.Open(nil, nonce, ciphertext, aad)
 	if err != nil {
 		return metadataCursor{}, ErrInvalidInput
 	}
 	var cursor metadataCursor
-	if err = json.Unmarshal(payload, &cursor); err != nil ||
-		cursor.UserID != userID || !validUUID(cursor.RecordingID) || cursor.CreatedAt.IsZero() {
+	if err = json.Unmarshal(plaintext, &cursor); err != nil ||
+		cursor.UserID != userID || !validUUID(cursor.RecordingID) || cursor.CreatedAt.IsZero() ||
+		cursor.Limit != limit || cursor.FilterHash != metadataCursorFilterHash(limit) ||
+		cursor.IssuedAt.IsZero() || cursor.ExpiresAt.IsZero() {
+		return metadataCursor{}, ErrInvalidInput
+	}
+	now := time.Now().UTC()
+	if cursor.IssuedAt.After(now.Add(30*time.Second)) || !cursor.ExpiresAt.After(now) ||
+		cursor.ExpiresAt.After(cursor.IssuedAt.Add(s.cursorTTL)) {
 		return metadataCursor{}, ErrInvalidInput
 	}
 	return cursor, nil
 }
+
+func (s *MetadataService) CursorKeyIDs() []string {
+	ids := make([]string, 0, len(s.cursorKeys))
+	for id := range s.cursorKeys {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+var _ = fmt.Sprintf
