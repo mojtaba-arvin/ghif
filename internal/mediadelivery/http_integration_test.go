@@ -213,7 +213,7 @@ func TestAuthorizedMediaDeliveryVerifiesAndStreamsOnlyOwnedAssets(t *testing.T) 
 	if got.Code != http.StatusOK || !bytes.Equal(got.Body.Bytes(), f.audio) {
 		t.Fatalf("media response status=%d bytes=%d", got.Code, got.Body.Len())
 	}
-	if got.Header().Get("Content-Type") != "audio/wav" || got.Header().Get("Content-Length") != "60" ||
+	if got.Header().Get("Content-Type") != "application/octet-stream" || got.Header().Get("Content-Length") != "60" ||
 		got.Header().Get("Accept-Ranges") != "bytes" || got.Header().Get("Content-Digest") != "sha-256=:"+base64.StdEncoding.EncodeToString(mustDecodeSHA(t, f.sha))+":" ||
 		got.Header().Get("ETag") != `"`+f.sha+`"` || !strings.Contains(got.Header().Get("Content-Disposition"), "inline") {
 		t.Fatalf("unexpected media headers: %v", got.Header())
@@ -239,7 +239,8 @@ func TestAuthorizedMediaDeliveryVerifiesAndStreamsOnlyOwnedAssets(t *testing.T) 
 	invalidRangeResponse := httptest.NewRecorder()
 	f.handler.ServeHTTP(invalidRangeResponse, multipleRanges)
 	if invalidRangeResponse.Code != http.StatusRequestedRangeNotSatisfiable ||
-		invalidRangeResponse.Header().Get("Content-Range") != "bytes */60" {
+		invalidRangeResponse.Header().Get("Content-Range") != "bytes */60" ||
+		!strings.Contains(invalidRangeResponse.Body.String(), `"code":"INVALID_RANGE"`) {
 		t.Fatalf("multiple ranges must be rejected: status=%d headers=%v", invalidRangeResponse.Code, invalidRangeResponse.Header())
 	}
 	changedRepresentation := httptest.NewRequest(http.MethodGet, path, nil)
