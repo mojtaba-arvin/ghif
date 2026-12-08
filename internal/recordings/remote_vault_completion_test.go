@@ -1,8 +1,14 @@
 package recordings
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +55,57 @@ func TestRemoteVaultUploadCompletionRequiresDurableIdempotencyKey(t *testing.T) 
 	if replay.Code != http.StatusConflict || !strings.Contains(replay.Body.String(), `"code":"STATE_CONFLICT"`) {
 		t.Fatalf("same-key completion retry status=%d body=%s, want stable 409 STATE_CONFLICT", replay.Code, replay.Body.String())
 	}
+
+	// Complete the same reserved operation after all parts arrive. A retry must
+	// continue the existing completion operation rather than require a new key.
+	audio := syntheticWAV()
+	if len(audio) != 60 {
+		t.Fatalf("synthetic WAV fixture size=%d, want 60", len(audio))
+	}
+	for partNumber, start := 1, 0; start < len(audio); partNumber, start = partNumber+1, start+16 {
+		end := start + 16
+		if end > len(audio) {
+			end = len(audio)
+		}
+		part := audio[start:end]
+		sum := sha256.Sum256(part)
+		request := httptest.NewRequest(http.MethodPut,
+			"/v1/uploads/"+session.UploadID+"/parts/"+strconv.Itoa(partNumber), bytes.NewReader(part))
+		request.Header.Set("Authorization", "Bearer "+owner.token)
+		request.Header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end-1, len(audio)))
+		request.Header.Set("Content-Digest", "sha-256=:"+base64.StdEncoding.EncodeToString(sum[:])+":")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("upload part %d status=%d body=%s", partNumber, response.Code, response.Body.String())
+		}
+		if partNumber == 1 {
+			conflicting := append([]byte(nil), part...)
+			conflicting[len(conflicting)-1] ^= 0xff
+			conflictHash := sha256.Sum256(conflicting)
+			conflictRequest := httptest.NewRequest(http.MethodPut,
+				"/v1/uploads/"+session.UploadID+"/parts/1", bytes.NewReader(conflicting))
+			conflictRequest.Header.Set("Authorization", "Bearer "+owner.token)
+			conflictRequest.Header.Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", len(conflicting)-1, len(audio)))
+			conflictRequest.Header.Set("Content-Digest", "sha-256=:"+base64.StdEncoding.EncodeToString(conflictHash[:])+":")
+			conflictResponse := httptest.NewRecorder()
+			handler.ServeHTTP(conflictResponse, conflictRequest)
+			if conflictResponse.Code != http.StatusConflict || !strings.Contains(conflictResponse.Body.String(), `"code":"PART_CONFLICT"`) {
+				t.Fatalf("conflicting part status=%d body=%s, want 409 PART_CONFLICT", conflictResponse.Code, conflictResponse.Body.String())
+			}
+		}
+	}
+	completed := remoteVaultRecordingRequest(t, handler, http.MethodPost,
+		"/v1/uploads/"+session.UploadID+"/complete", owner, "", "complete-idempotency-key-001")
+	if completed.Code != http.StatusOK || !strings.Contains(completed.Body.String(), `"state":"available"`) {
+		t.Fatalf("completed upload status=%d body=%s, want 200 available", completed.Code, completed.Body.String())
+	}
+	completedReplay := remoteVaultRecordingRequest(t, handler, http.MethodPost,
+		"/v1/uploads/"+session.UploadID+"/complete", owner, "", "complete-idempotency-key-001")
+	if completedReplay.Code != http.StatusOK || !strings.Contains(completedReplay.Body.String(), `"state":"available"`) {
+		t.Fatalf("completed upload replay status=%d body=%s, want stable 200 available", completedReplay.Code, completedReplay.Body.String())
+	}
+
 	conflict := remoteVaultRecordingRequest(t, handler, http.MethodPost,
 		"/v1/uploads/"+session.UploadID+"/complete", owner, "", "different-completion-key-001")
 	if conflict.Code != http.StatusConflict || !strings.Contains(conflict.Body.String(), `"code":"IDEMPOTENCY_CONFLICT"`) {
