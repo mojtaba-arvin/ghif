@@ -5,10 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +34,8 @@ func TestRemoteVaultUploadCompletionRequiresDurableIdempotencyKey(t *testing.T) 
 	if err = json.Unmarshal(metadata.Body.Bytes(), &recording); err != nil {
 		t.Fatal(err)
 	}
-	body := `{"expected_size_bytes":60,"expected_sha256":"` + strings.Repeat("a", 64) + `"}`
+	audio := syntheticWAV()
+	body := fmt.Sprintf(`{"expected_size_bytes":%d,"expected_sha256":"%s"}`, len(audio), digest(audio))
 	created := remoteVaultRecordingRequest(t, handler, http.MethodPost,
 		"/v1/recordings/"+recording.RecordingID+"/uploads", owner, body, "upload-complete-key-001")
 	if created.Code != http.StatusCreated {
@@ -58,7 +59,6 @@ func TestRemoteVaultUploadCompletionRequiresDurableIdempotencyKey(t *testing.T) 
 
 	// Complete the same reserved operation after all parts arrive. A retry must
 	// continue the existing completion operation rather than require a new key.
-	audio := syntheticWAV()
 	if len(audio) != 60 {
 		t.Fatalf("synthetic WAV fixture size=%d, want 60", len(audio))
 	}
