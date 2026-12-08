@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"io"
 	"net/http"
@@ -182,6 +183,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	mux := http.NewServeMux()
 	mux.Handle("GET /v1/recording-media/{recordingID}", mediaHandler)
 	mux.Handle("GET /v1/recording-downloads/{recordingID}", mediaHandler)
+	mux.Handle("GET /remote-vault/v1/recordings/{recordingID}/content", mediaHandler)
 	t.Cleanup(func() {
 		_ = store.Delete(context.Background(), objectKey)
 	})
@@ -202,7 +204,7 @@ func requestMedia(handler http.Handler, path, token string) *httptest.ResponseRe
 
 func TestAuthorizedMediaDeliveryVerifiesAndStreamsOnlyOwnedAssets(t *testing.T) {
 	f := newDeliveryFixture(t)
-	path := "/v1/recording-media/" + f.recordingID
+	path := "/remote-vault/v1/recordings/" + f.recordingID + "/content"
 	other := requestMedia(f.handler, path, f.otherToken)
 	if other.Code != http.StatusNotFound {
 		t.Fatalf("cross-user read status=%d", other.Code)
@@ -211,8 +213,9 @@ func TestAuthorizedMediaDeliveryVerifiesAndStreamsOnlyOwnedAssets(t *testing.T) 
 	if got.Code != http.StatusOK || !bytes.Equal(got.Body.Bytes(), f.audio) {
 		t.Fatalf("media response status=%d bytes=%d", got.Code, got.Body.Len())
 	}
-	if got.Header().Get("Content-Type") != "audio/wav" || got.Header().Get("Content-Length") != "60" ||
-		got.Header().Get("Accept-Ranges") != "none" || !strings.Contains(got.Header().Get("Content-Disposition"), "inline") {
+	if got.Header().Get("Content-Type") != "application/octet-stream" || got.Header().Get("Content-Length") != "60" ||
+		got.Header().Get("Accept-Ranges") != "bytes" || got.Header().Get("Content-Digest") != "sha-256=:"+base64.StdEncoding.EncodeToString(mustDecodeSHA(t, f.sha))+":" ||
+		got.Header().Get("ETag") != `"`+f.sha+`"` || !strings.Contains(got.Header().Get("Content-Disposition"), "inline") {
 		t.Fatalf("unexpected media headers: %v", got.Header())
 	}
 	if strings.Contains(got.Body.String(), f.objectKey) || strings.Contains(got.Header().Get("Content-Disposition"), f.objectKey) {
@@ -223,8 +226,31 @@ func TestAuthorizedMediaDeliveryVerifiesAndStreamsOnlyOwnedAssets(t *testing.T) 
 	rangeRequest.Header.Set("Range", "bytes=0-9")
 	rangeResponse := httptest.NewRecorder()
 	f.handler.ServeHTTP(rangeResponse, rangeRequest)
-	if rangeResponse.Code != http.StatusOK || !bytes.Equal(rangeResponse.Body.Bytes(), f.audio) {
-		t.Fatalf("unsupported range must return complete representation: status=%d", rangeResponse.Code)
+	rangeDigest := sha256.Sum256(f.audio[:10])
+	if rangeResponse.Code != http.StatusPartialContent || !bytes.Equal(rangeResponse.Body.Bytes(), f.audio[:10]) ||
+		rangeResponse.Header().Get("Content-Range") != "bytes 0-9/60" ||
+		rangeResponse.Header().Get("Content-Length") != "10" ||
+		rangeResponse.Header().Get("Content-Digest") != "sha-256=:"+base64.StdEncoding.EncodeToString(rangeDigest[:])+":" {
+		t.Fatalf("invalid range response: status=%d headers=%v body=%x", rangeResponse.Code, rangeResponse.Header(), rangeResponse.Body.Bytes())
+	}
+	multipleRanges := httptest.NewRequest(http.MethodGet, path, nil)
+	multipleRanges.Header.Set("Authorization", "Bearer "+f.ownerToken)
+	multipleRanges.Header.Set("Range", "bytes=0-1,2-3")
+	invalidRangeResponse := httptest.NewRecorder()
+	f.handler.ServeHTTP(invalidRangeResponse, multipleRanges)
+	if invalidRangeResponse.Code != http.StatusRequestedRangeNotSatisfiable ||
+		invalidRangeResponse.Header().Get("Content-Range") != "bytes */60" ||
+		!strings.Contains(invalidRangeResponse.Body.String(), `"code":"INVALID_RANGE"`) {
+		t.Fatalf("multiple ranges must be rejected: status=%d headers=%v", invalidRangeResponse.Code, invalidRangeResponse.Header())
+	}
+	changedRepresentation := httptest.NewRequest(http.MethodGet, path, nil)
+	changedRepresentation.Header.Set("Authorization", "Bearer "+f.ownerToken)
+	changedRepresentation.Header.Set("Range", "bytes=0-9")
+	changedRepresentation.Header.Set("If-Range", `"stale-etag"`)
+	fullResponse := httptest.NewRecorder()
+	f.handler.ServeHTTP(fullResponse, changedRepresentation)
+	if fullResponse.Code != http.StatusOK || !bytes.Equal(fullResponse.Body.Bytes(), f.audio) {
+		t.Fatalf("If-Range mismatch must return full representation: status=%d", fullResponse.Code)
 	}
 	download := requestMedia(f.handler, "/v1/recording-downloads/"+f.recordingID, f.ownerToken)
 	if download.Code != http.StatusOK || !strings.Contains(download.Header().Get("Content-Disposition"), "attachment") {
@@ -341,4 +367,34 @@ func TestMediaDeliveryCancellationClosesReaderAndReleasesDeletionLock(t *testing
 	if _, err = f.pool.Exec(context.Background(), "UPDATE recordings SET status='deletion_pending' WHERE id=$1", f.recordingID); err != nil {
 		t.Fatalf("deletion did not proceed after stream cancellation: %v", err)
 	}
+}
+
+func TestParseRangeEnforcesSingleBoundedRange(t *testing.T) {
+	if got, ok := parseRange("bytes=10-19", 100); !ok || got != (byteRange{start: 10, end: 19}) {
+		t.Fatalf("unexpected explicit range: got=%+v ok=%v", got, ok)
+	}
+	if got, ok := parseRange("bytes=-10", 100); !ok || got != (byteRange{start: 90, end: 99}) {
+		t.Fatalf("unexpected suffix range: got=%+v ok=%v", got, ok)
+	}
+	if got, ok := parseRange("bytes=90-", 100); !ok || got != (byteRange{start: 90, end: 99}) {
+		t.Fatalf("unexpected open-ended range: got=%+v ok=%v", got, ok)
+	}
+	if _, ok := parseRange("bytes=0-8388608", 16<<20); ok {
+		t.Fatal("range larger than 8 MiB must be rejected")
+	}
+	if _, ok := parseRange("bytes=0-1,2-3", 100); ok {
+		t.Fatal("multiple ranges must be rejected")
+	}
+	if _, ok := parseRange("bytes=100-101", 100); ok {
+		t.Fatal("unsatisfiable range must be rejected")
+	}
+}
+
+func mustDecodeSHA(t *testing.T, value string) []byte {
+	t.Helper()
+	decoded, err := hex.DecodeString(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decoded
 }
