@@ -135,7 +135,7 @@ func main() {
 		if cfg.RemoteVaultAPIEnabled {
 			sessionProjection := identity.NewRemoteVaultProjectionHandler(identityService)
 			v1Routes.Handle("/remote-vault/", http.StripPrefix("/remote-vault", sessionProjection))
-			metadataService, metadataErr := recordings.NewMetadataService(dbPool, cfg.RecordingMaxDuration)
+			metadataService, metadataErr := recordings.NewMetadataServiceWithCursorKeys(dbPool, cfg.RecordingMaxDuration, cfg.RemoteVaultCursorActiveKeyID, cfg.RemoteVaultCursorKeys)
 			if metadataErr != nil {
 				logger.Error("recording metadata service initialization failed", "error", metadataErr)
 				os.Exit(2)
