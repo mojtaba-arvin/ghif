@@ -292,7 +292,7 @@ func TestComposeRemoteVaultPartTransferUsesMinIO(t *testing.T) {
 	if err != nil {
 		t.Fatalf("finalize recovered upload after service restart: %v", err)
 	}
-	if finalizedAfterRestart.Status != "uploaded" || finalizedAfterRestart.SHA256 == nil || *finalizedAfterRestart.SHA256 != hex.EncodeToString(audioHash[:]) {
+	if finalizedAfterRestart.Status != "uploaded" || finalizedAfterRestart.SHA256 != hex.EncodeToString(audioHash[:]) {
 		t.Fatalf("recovered finalization did not verify the complete object: %+v", finalizedAfterRestart)
 	}
 }
