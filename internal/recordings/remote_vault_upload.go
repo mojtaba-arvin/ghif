@@ -249,7 +249,6 @@ func parseRemoteVaultDecimal(value string) (int64, error) {
 	return parsed, nil
 }
 
-
 func (s *Service) handleRemoteVaultUploadComplete(w http.ResponseWriter, r *http.Request) {
 	principal, ok := identity.PrincipalFromContext(r.Context())
 	if !ok {
