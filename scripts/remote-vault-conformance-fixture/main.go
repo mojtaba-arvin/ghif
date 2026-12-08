@@ -72,11 +72,17 @@ func run() error {
 			return err
 		}
 		deviceID, err := randomUUID()
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		sessionID, err := randomUUID()
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		familyID, err := randomUUID()
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		refreshHash := make([]byte, 32)
 		if _, err := rand.Read(refreshHash); err != nil {
 			return fmt.Errorf("session fixture entropy unavailable")
