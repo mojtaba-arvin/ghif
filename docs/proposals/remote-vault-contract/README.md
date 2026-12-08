@@ -2,11 +2,11 @@
 
 **Status:** opt-in GHIF adapter in progress; full contract conformance is not claimed.  
 **Implementation baseline:** `main` at `6f7fab54e0999f7453c888f9651d5ec28c79d3bf` (2026-12-06); implementation is proposed on `feat/issue-108-109-remote-vault-completion`.  
-**Normative upstream snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.4`, exact commit `2d4a6a08f0faf50f0530585bd2782a8bb4c57bcf`.
+**Normative upstream snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.7`, exact merge commit `a38ebb1007091a7406fea547dfaa8468f66e6d89`.
 
 ## Contract source and versioning
 
-The standalone `remote-vault-contract` repository now exists. Its current main snapshot identifies itself as `1.0.0-draft.4`; it is still a draft, not a stable v1 contract.
+The standalone `remote-vault-contract` repository now exists. Its current main snapshot identifies itself as `1.0.0-draft.7`; it is still a draft, not a stable v1 contract.
 
 For implementation and conformance work, use the exact upstream commit above rather than following the upstream `main` branch implicitly. The `spec/v1.md`, `openapi/v1.yaml`, fixtures, and conformance cases in that repository are the normative snapshot for this pin. The copies retained under this GHIF proposal directory are historical proposal material and may lag; they must not silently override the pinned upstream source.
 
@@ -38,7 +38,7 @@ The adapter is mounted below `/remote-vault`, so contract paths such as `/v1/ses
 | `POST /v1/account/deletions` | Receipt-bound, idempotent account deletion request |
 | `GET /v1/account/deletions/status` | Receipt-only account deletion polling after session revocation |
 
-Account deletion responses expose the contract's aggregate local/provider/retention fields. Ghif currently has no durable backup-retention inventory, so `backup_retention_pending` is returned as `null` and state remains `backup_retention_pending`; it is never fabricated as zero or `completed`. This requires the upstream contract clarification tracked in [remote-vault-contract #59](https://github.com/mojtaba-arvin/remote-vault-contract/issues/59).
+Account deletion responses expose the contract's aggregate local/provider/retention fields. Ghif currently has no durable backup-retention inventory, so `backup_retention_pending` is returned as `null` and state remains `backup_retention_pending`; it is never fabricated as zero or `completed`. This follows the merged draft.7 nullable-inventory rule: unknown backup inventory is null and never zero.
 
 Upload and deletion routes are mounted by the proposed implementation branch. The completion operation binds one upload session to a durable, hashed idempotency key; retries with that key resume the same operation and a different key is rejected. Recording deletion status is derived from the durable recording state, cleanup ledger, provider-job references, and active retention-hold register. A provider job with an accepted/attempted external operation remains `pending` after local object cleanup until a provider erasure receipt can be verified; an active hold remains `retention_exception`. The `deletion_id` is the opaque recording ID; it reveals no storage identifiers.
 
@@ -56,5 +56,12 @@ The current implementation work is tracked in [Issue #99](https://github.com/moj
 
 - Keep the optional adapter disabled by default.
 - Do not expose it without authenticated subject/tenant binding and the required storage configuration.
-- Do not claim draft.4 conformance until the missing completion operation, exact error semantics, shared vectors, and lifecycle integration tests pass.
+- Do not claim draft.7 conformance until the missing completion operation, exact error semantics, shared vectors, and lifecycle integration tests pass.
 - Do not change the upstream contract from this repository. Contract changes belong in `remote-vault-contract` and must be adopted here through an explicit pinned-version review.
+
+
+## Upstream draft.7 adoption — 2026-12-08
+
+The adapter now targets Remote Vault contract version 1.0.0-draft.7, merged upstream at a38ebb1007091a7406fea547dfaa8468f66e6d89. The deletion projection's required nullable backup_retention_pending is intentionally null until Ghif has an authoritative durable backup-retention inventory. It must not be changed to zero to make deletion appear complete.
+
+The current main cursor implementation is still unsigned base64url. It is not accepted as production-safe. Upstream contract issue #20 requires AEAD integrity/confidentiality, key ID and rotation overlap, expiry, subject/filter binding, replay semantics and abuse controls. The adapter remains opt-in/default-off until those controls and the shared live vectors pass.
