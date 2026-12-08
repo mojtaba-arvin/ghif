@@ -304,10 +304,8 @@ func (s *failFinalObjectHeadOnce) Delete(ctx context.Context, key string) error 
 
 func TestComposeRemoteVaultFinalizeRecoveryAfterProcessRestart(t *testing.T) {
 	recordingService, _, store, pool, owner, _, ctx, authService := newRecordingIntegrationWithAuth(t)
-	metadataService, err := NewMetadataService(pool, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
+	metadataService := newTestMetadataService(t, pool, time.Hour)
+	var err error
 	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
 	audio := syntheticWAV()
 	audioHash := sha256.Sum256(audio)
@@ -419,10 +417,8 @@ func TestComposeRemoteVaultFinalizeRecoveryAfterProcessRestart(t *testing.T) {
 
 func TestComposeRemoteVaultExpiryCleanupRecoveryAfterProcessRestart(t *testing.T) {
 	recordingService, _, store, pool, owner, _, ctx, authService := newRecordingIntegrationWithAuth(t)
-	metadataService, err := NewMetadataService(pool, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
+	metadataService := newTestMetadataService(t, pool, time.Hour)
+	var err error
 	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
 	metadata := remoteVaultRecordingRequest(t, handler, http.MethodPost, "/v1/recordings", owner, `{}`, "restart-expiry-metadata-0001")
 	if metadata.Code != http.StatusCreated {
@@ -502,10 +498,8 @@ func TestComposeRemoteVaultExpiryCleanupRecoveryAfterProcessRestart(t *testing.T
 
 func TestComposeRemoteVaultCancellationAndFinalizeRaceIsSerialized(t *testing.T) {
 	recordingService, _, store, pool, owner, _, ctx, authService := newRecordingIntegrationWithAuth(t)
-	metadataService, err := NewMetadataService(pool, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
+	metadataService := newTestMetadataService(t, pool, time.Hour)
+	var err error
 	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
 	audio := syntheticWAV()
 	audioHash := sha256.Sum256(audio)
