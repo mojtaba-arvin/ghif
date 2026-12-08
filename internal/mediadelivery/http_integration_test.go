@@ -183,7 +183,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	mux := http.NewServeMux()
 	mux.Handle("GET /v1/recording-media/{recordingID}", mediaHandler)
 	mux.Handle("GET /v1/recording-downloads/{recordingID}", mediaHandler)
-	mux.Handle("GET /v1/recordings/{recordingID}/content", mediaHandler)
+	mux.Handle("GET /remote-vault/v1/recordings/{recordingID}/content", mediaHandler)
 	t.Cleanup(func() {
 		_ = store.Delete(context.Background(), objectKey)
 	})
@@ -204,7 +204,7 @@ func requestMedia(handler http.Handler, path, token string) *httptest.ResponseRe
 
 func TestAuthorizedMediaDeliveryVerifiesAndStreamsOnlyOwnedAssets(t *testing.T) {
 	f := newDeliveryFixture(t)
-	path := "/v1/recordings/" + f.recordingID + "/content"
+	path := "/remote-vault/v1/recordings/" + f.recordingID + "/content"
 	other := requestMedia(f.handler, path, f.otherToken)
 	if other.Code != http.StatusNotFound {
 		t.Fatalf("cross-user read status=%d", other.Code)
