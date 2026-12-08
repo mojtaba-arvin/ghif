@@ -325,9 +325,13 @@ func (s *Service) handleRemoteVaultMedia(w http.ResponseWriter, r *http.Request)
 	if rangeHeader != "" && (r.Header.Get("If-Range") == "" || r.Header.Get("If-Range") == etag) {
 		var rangeErr error
 		start, length, rangeErr = parseRemoteVaultByteRange(rangeHeader, size)
+		if errors.Is(rangeErr, ErrTooLarge) {
+			identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "SIZE_LIMIT", false)
+			return
+		}
 		if rangeErr != nil {
 			w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
-			identity.WriteRemoteVaultError(w, http.StatusRequestedRangeNotSatisfiable, "INVALID_REQUEST", false)
+			identity.WriteRemoteVaultError(w, http.StatusRequestedRangeNotSatisfiable, "RANGE_NOT_SATISFIABLE", false)
 			return
 		}
 		status = http.StatusPartialContent
@@ -456,8 +460,11 @@ func parseRemoteVaultByteRange(value string, size int64) (int64, int64, error) {
 		}
 	}
 	length := end - start + 1
-	if length <= 0 || length > remoteVaultMaxRangeBytes {
+	if length <= 0 {
 		return 0, 0, ErrInvalidInput
+	}
+	if length > remoteVaultMaxRangeBytes {
+		return 0, 0, ErrTooLarge
 	}
 	return start, length, nil
 }
