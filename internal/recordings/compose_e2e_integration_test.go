@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -350,6 +351,15 @@ func TestComposeRemoteVaultFinalizeRecoveryAfterProcessRestart(t *testing.T) {
 	}
 
 	limits := Limits{MaxBytes: 128, PartBytes: 16, MaxParts: 8, SessionTTL: time.Hour, Retention: 24*time.Hour, MaxDuration: time.Hour}
+	// Recreate the service after all part writes, before finalization. PostgreSQL
+	// receipts and MinIO objects must be sufficient to resume without client guesswork.
+	restartedUploadService, err := NewService(pool, store, limits)
+	if err != nil { t.Fatal(err) }
+	_, recoveredParts, err := restartedUploadService.GetSession(ctx, owner.userID, owner.deviceID, session.UploadID)
+	if err != nil { t.Fatalf("load upload after service restart: %v", err) }
+	if len(recoveredParts) != 4 {
+		t.Fatalf("restart recovered %d durable parts, want 4", len(recoveredParts))
+	}
 	crashingStore := &failFinalObjectHeadOnce{delegate: store}
 	crashingService, err := NewService(pool, crashingStore, limits)
 	if err != nil { t.Fatal(err) }
@@ -439,4 +449,87 @@ func TestComposeRemoteVaultExpiryCleanupRecoveryAfterProcessRestart(t *testing.T
 	if _, err = store.Head(ctx, objectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
 		t.Fatalf("expired staged object still exists after cleanup recovery: %v", err)
 	}
+}
+
+
+func TestComposeRemoteVaultCancellationAndFinalizeRaceIsSerialized(t *testing.T) {
+	recordingService, _, store, pool, owner, _, ctx, authService := newRecordingIntegrationWithAuth(t)
+	metadataService, err := NewMetadataService(pool, time.Hour)
+	if err != nil { t.Fatal(err) }
+	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
+	audio := syntheticWAV()
+	audioHash := sha256.Sum256(audio)
+	metadata := remoteVaultRecordingRequest(t, handler, http.MethodPost, "/v1/recordings", owner, `{}`, "cancel-race-metadata-0001")
+	if metadata.Code != http.StatusCreated { t.Fatalf("metadata status=%d body=%s", metadata.Code, metadata.Body.String()) }
+	var recording remoteVaultRecordingResponse
+	if err = json.Unmarshal(metadata.Body.Bytes(), &recording); err != nil { t.Fatal(err) }
+	duration := int64(1)
+	body, err := json.Marshal(remoteVaultUploadCreateRequest{
+		ExpectedSizeBytes: int64(len(audio)), ExpectedSHA256: hex.EncodeToString(audioHash[:]),
+		ContentTypeHint: "audio/wav", DurationMS: &duration,
+	})
+	if err != nil { t.Fatal(err) }
+	created := remoteVaultRecordingRequest(t, handler, http.MethodPost,
+		"/v1/recordings/"+recording.RecordingID+"/uploads", owner, string(body), "cancel-race-session-0001")
+	if created.Code != http.StatusCreated { t.Fatalf("session create status=%d body=%s", created.Code, created.Body.String()) }
+	var session remoteVaultUploadSessionResponse
+	if err = json.Unmarshal(created.Body.Bytes(), &session); err != nil { t.Fatal(err) }
+	for partNumber, start := 1, 0; start < len(audio); partNumber, start = partNumber+1, start+16 {
+		end := start + 16
+		if end > len(audio) { end = len(audio) }
+		part := audio[start:end]
+		contentRange := "bytes " + strconv.Itoa(start) + "-" + strconv.Itoa(end-1) + "/" + strconv.Itoa(len(audio))
+		response := remoteVaultPartRequest(t, handler, owner, session.UploadID, partNumber, part, contentRange, remoteVaultContentDigest(part), nil)
+		if response.Code != http.StatusOK { t.Fatalf("part %d status=%d body=%s", partNumber, response.Code, response.Body.String()) }
+	}
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var cancelResponse, finalizeResponse *httptest.ResponseRecorder
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		cancelResponse = remoteVaultRecordingRequest(t, handler, http.MethodDelete, "/v1/uploads/"+session.UploadID, owner, "", "")
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		finalizeResponse = remoteVaultRecordingRequest(t, handler, http.MethodPost, "/v1/uploads/"+session.UploadID+"/complete", owner, "", "cancel-race-complete-0001")
+	}()
+	close(start)
+	wg.Wait()
+	if cancelResponse == nil || finalizeResponse == nil {
+		t.Fatal("race did not produce both operation results")
+	}
+	cancelOK := cancelResponse.Code == http.StatusAccepted
+	finalizeOK := finalizeResponse.Code == http.StatusOK || finalizeResponse.Code == http.StatusAccepted
+	if cancelOK == finalizeOK {
+		t.Fatalf("exactly one lifecycle transition must win: cancel=%d %s finalize=%d %s",
+			cancelResponse.Code, cancelResponse.Body.String(), finalizeResponse.Code, finalizeResponse.Body.String())
+	}
+	if !cancelOK && cancelResponse.Code != http.StatusConflict {
+		t.Fatalf("losing cancellation status=%d body=%s, want 409", cancelResponse.Code, cancelResponse.Body.String())
+	}
+	if !finalizeOK && finalizeResponse.Code != http.StatusConflict {
+		t.Fatalf("losing finalization status=%d body=%s, want 409", finalizeResponse.Code, finalizeResponse.Body.String())
+	}
+	var finalState string
+	if err = pool.QueryRow(ctx, "SELECT status FROM upload_sessions WHERE id=$1", session.UploadID).Scan(&finalState); err != nil { t.Fatal(err) }
+	if cancelOK && finalState != "cancelled" { t.Fatalf("cancel won but durable state=%q", finalState) }
+	if finalizeOK && finalState != "completed" && finalState != "finalizing" { t.Fatalf("finalize won but durable state=%q", finalState) }
+
+	// If finalization won but its response was accepted/in-progress, recover
+	// the expired lease as a restarted worker would. If cancellation won,
+	// cleanup the staged parts through the same durable worker.
+	limits := Limits{MaxBytes:128, PartBytes:16, MaxParts:8, SessionTTL:time.Hour, Retention:24*time.Hour, MaxDuration:time.Hour}
+	restarted, err := NewService(pool, store, limits)
+	if err != nil { t.Fatal(err) }
+	if cancelOK {
+		if err = restarted.ProcessCleanup(ctx); err != nil { t.Fatalf("cleanup after cancellation: %v", err) }
+	} else if finalState == "finalizing" {
+		if _, err = pool.Exec(ctx, "UPDATE upload_sessions SET finalize_lease_until=now()-interval '1 second' WHERE id=$1", session.UploadID); err != nil { t.Fatal(err) }
+		if err = restarted.RecoverFinalizations(ctx); err != nil { t.Fatalf("recover winning finalize: %v", err) }
+	}
+	_ = recordingService
 }
