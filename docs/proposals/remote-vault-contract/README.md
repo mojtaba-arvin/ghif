@@ -65,3 +65,8 @@ The current implementation work is tracked in [Issue #99](https://github.com/moj
 The adapter now targets Remote Vault contract version 1.0.0-draft.7, merged upstream at a38ebb1007091a7406fea547dfaa8468f66e6d89. The deletion projection's required nullable backup_retention_pending is intentionally null until Ghif has an authoritative durable backup-retention inventory. It must not be changed to zero to make deletion appear complete.
 
 The current main cursor implementation is still unsigned base64url. It is not accepted as production-safe. Upstream contract issue #20 requires AEAD integrity/confidentiality, key ID and rotation overlap, expiry, subject/filter binding, replay semantics and abuse controls. The adapter remains opt-in/default-off until those controls and the shared live vectors pass.
+
+
+## Lifecycle acceptance update — 2026-12-08
+
+Ghif PR #147 merged as c96300b705e80df244ba75e17b2138f4c1badeff. The merged Compose integration tests now exercise PostgreSQL/MinIO upload-part restart recovery, final-object crash-window recovery, cleanup lease reclamation after object deletion, and cancellation/finalize serialization. This is local runtime evidence only; it does not establish off-host backup expiry or provider-side erasure.
