@@ -57,3 +57,6 @@ Configure the API with owner-generated values:
 During rotation, deploy the new key as active while retaining the previous key in the keyring for at least the maximum cursor TTL (15 minutes) plus deployment overlap. Remove the old key only after that window. Never reuse auth, refresh-token, tombstone-signing or provider keys for cursor encryption. The Remote Vault API remains disabled by default; enabling it without a valid cursor keyring fails startup.
 
 Identical cursor retries under the same subject and filter are intentionally idempotent to support recovery from a lost HTTP response. A cursor cannot be replayed across subjects or query filters. This is distinct from a one-time nonce; one-time consumption would break safe retry after network loss.
+
+
+Cursor hardening validation is tracked in Ghif PR #150. The PR's exact-head tests cover authenticated ciphertext tampering, subject and page-size binding, 15-minute expiry, old-key overlap during rotation, and idempotent same-scope retry. The keyring must be configured by the operator; no default or committed key is provided.
