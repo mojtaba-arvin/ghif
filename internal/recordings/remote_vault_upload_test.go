@@ -239,7 +239,6 @@ func TestRemoteVaultUploadPartProjectionReplayAndCancellation(t *testing.T) {
 	}
 }
 
-
 func TestRemoteVaultExpiredUploadProjectionAndCleanup(t *testing.T) {
 	metadataService, pool, owner, _, ctx, authService := newMetadataIntegration(t)
 	store := newFakeStore()
