@@ -238,3 +238,80 @@ func TestRemoteVaultUploadPartProjectionReplayAndCancellation(t *testing.T) {
 		t.Fatalf("repeated upload cancellation status=%d body=%s, want 202", repeatedCancel.Code, repeatedCancel.Body.String())
 	}
 }
+
+func TestRemoteVaultExpiredUploadProjectionAndCleanup(t *testing.T) {
+	metadataService, pool, owner, _, ctx, authService := newMetadataIntegration(t)
+	store := newFakeStore()
+	uploadService, err := NewService(pool, store, Limits{
+		MaxBytes: 1024, PartBytes: 16, MaxParts: 64, SessionTTL: time.Hour,
+		Retention: 24 * time.Hour, MaxDuration: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, uploadService, authService)
+
+	metadata := remoteVaultRecordingRequest(t, handler, http.MethodPost, "/v1/recordings", owner, `{}`, "metadata-expiry-key-0001")
+	if metadata.Code != http.StatusCreated {
+		t.Fatalf("metadata create status=%d body=%s", metadata.Code, metadata.Body.String())
+	}
+	var recording remoteVaultRecordingResponse
+	if err = json.Unmarshal(metadata.Body.Bytes(), &recording); err != nil {
+		t.Fatal(err)
+	}
+	sessionBody := `{"expected_size_bytes":32,"expected_sha256":"` + strings.Repeat("a", 64) + `"}`
+	created := remoteVaultRecordingRequest(t, handler, http.MethodPost,
+		"/v1/recordings/"+recording.RecordingID+"/uploads", owner, sessionBody, "upload-expiry-key-0001")
+	if created.Code != http.StatusCreated {
+		t.Fatalf("upload create status=%d body=%s", created.Code, created.Body.String())
+	}
+	var session remoteVaultUploadSessionResponse
+	if err = json.Unmarshal(created.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+
+	firstPart := []byte("RIFF\x04\x00\x00\x00WAVEfmt ")
+	stored := remoteVaultPartRequest(t, handler, owner, session.UploadID, 1, firstPart,
+		"bytes 0-15/32", remoteVaultContentDigest(firstPart), nil)
+	if stored.Code != http.StatusOK {
+		t.Fatalf("first part upload status=%d body=%s", stored.Code, stored.Body.String())
+	}
+	if _, err = pool.Exec(ctx, "UPDATE upload_sessions SET expires_at=now()-interval '1 second' WHERE id=$1", session.UploadID); err != nil {
+		t.Fatal(err)
+	}
+	if err = uploadService.ExpireSessions(ctx); err != nil {
+		t.Fatalf("expire upload session: %v", err)
+	}
+
+	expired := remoteVaultRecordingRequest(t, handler, http.MethodGet, "/v1/uploads/"+session.UploadID, owner, "", "")
+	if expired.Code != http.StatusOK {
+		t.Fatalf("expired upload GET status=%d body=%s", expired.Code, expired.Body.String())
+	}
+	var expiredProjection remoteVaultUploadSessionResponse
+	if err = json.Unmarshal(expired.Body.Bytes(), &expiredProjection); err != nil {
+		t.Fatal(err)
+	}
+	if expiredProjection.State != "expired" {
+		t.Fatalf("expired upload state=%q, want expired", expiredProjection.State)
+	}
+
+	secondPart := []byte("abcdefghijklmnop")
+	rejectedPart := remoteVaultPartRequest(t, handler, owner, session.UploadID, 2, secondPart,
+		"bytes 16-31/32", remoteVaultContentDigest(secondPart), nil)
+	if rejectedPart.Code != http.StatusConflict || !strings.Contains(rejectedPart.Body.String(), `"code":"STATE_CONFLICT"`) {
+		t.Fatalf("part after expiry status=%d body=%s, want 409 STATE_CONFLICT", rejectedPart.Code, rejectedPart.Body.String())
+	}
+	rejectedFinalize := remoteVaultRecordingRequest(t, handler, http.MethodPost,
+		"/v1/uploads/"+session.UploadID+"/complete", owner, "", "complete-expiry-key-0001")
+	if rejectedFinalize.Code != http.StatusConflict || !strings.Contains(rejectedFinalize.Body.String(), `"code":"STATE_CONFLICT"`) {
+		t.Fatalf("finalize after expiry status=%d body=%s, want 409 STATE_CONFLICT", rejectedFinalize.Code, rejectedFinalize.Body.String())
+	}
+
+	var pendingCleanup int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded'", recording.RecordingID).Scan(&pendingCleanup); err != nil {
+		t.Fatal(err)
+	}
+	if pendingCleanup == 0 {
+		t.Fatal("expired upload did not durably schedule cleanup for its stored part")
+	}
+}
