@@ -368,7 +368,6 @@ func TestMediaDeliveryCancellationClosesReaderAndReleasesDeletionLock(t *testing
 	}
 }
 
-
 func TestParseRangeEnforcesSingleBoundedRange(t *testing.T) {
 	if got, ok := parseRange("bytes=10-19", 100); !ok || got != (byteRange{start: 10, end: 19}) {
 		t.Fatalf("unexpected explicit range: got=%+v ok=%v", got, ok)
