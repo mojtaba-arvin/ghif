@@ -80,7 +80,7 @@ func TestRemoteVaultVerifiedMediaFullRangeIfRangeAndTenantIsolation(t *testing.T
 	if full.Code != http.StatusOK || full.Body.Len() != len(audio) || full.Body.String() != string(audio) {
 		t.Fatalf("full download status=%d bytes=%d body=%q", full.Code, full.Body.Len(), full.Body.String())
 	}
-	etag := "\"" + hex.EncodeToString(audioHash[:]) + "\""
+	etag := "\"sha256-" + hex.EncodeToString(audioHash[:]) + "\""
 	fullHash := sha256.Sum256(audio)
 	if full.Header().Get("ETag") != etag ||
 		full.Header().Get("Content-Digest") != "sha-256=:"+base64.StdEncoding.EncodeToString(fullHash[:])+":" ||
