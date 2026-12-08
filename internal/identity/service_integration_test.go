@@ -589,6 +589,33 @@ func TestRemoteVaultAccountDeletionReceiptProjection(t *testing.T) {
 		}
 	}
 
+	retry := httptest.NewRequest(http.MethodPost, "/v1/account/deletions", strings.NewReader(`{"confirm":true}`))
+	retry.Header.Set("Content-Type", "application/json")
+	retry.Header.Set("Idempotency-Key", "remote-vault-delete-0001")
+	retry.Header.Set("X-Deletion-Receipt", receipt)
+	retryResponse := httptest.NewRecorder()
+	handler.ServeHTTP(retryResponse, retry)
+	if retryResponse.Code != http.StatusAccepted {
+		t.Fatalf("receipt-authorized lost-response replay=%d body=%s", retryResponse.Code, retryResponse.Body.String())
+	}
+	var replayed remoteVaultAccountDeletionStatus
+	if err := json.Unmarshal(retryResponse.Body.Bytes(), &replayed); err != nil {
+		t.Fatal(err)
+	}
+	if replayed.DeletionID != accepted.DeletionID || replayed.State != accepted.State {
+		t.Fatalf("lost-response retry created a different operation: accepted=%+v replayed=%+v", accepted, replayed)
+	}
+
+	conflictRetry := httptest.NewRequest(http.MethodPost, "/v1/account/deletions", strings.NewReader(`{"confirm":true}`))
+	conflictRetry.Header.Set("Content-Type", "application/json")
+	conflictRetry.Header.Set("Idempotency-Key", "remote-vault-delete-0002")
+	conflictRetry.Header.Set("X-Deletion-Receipt", receipt)
+	conflictResponse := httptest.NewRecorder()
+	handler.ServeHTTP(conflictResponse, conflictRetry)
+	if conflictResponse.Code != http.StatusConflict {
+		t.Fatalf("receipt-authorized conflicting retry=%d body=%s, want 409", conflictResponse.Code, conflictResponse.Body.String())
+	}
+
 	poll := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
 	poll.Header.Set("X-Deletion-Receipt", receipt)
 	pollResponse := httptest.NewRecorder()
