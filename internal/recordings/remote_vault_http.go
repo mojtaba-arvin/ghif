@@ -77,7 +77,7 @@ func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadS
 	mux.Handle("POST /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultCreate)))
 	mux.Handle("GET /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultList)))
 	mux.Handle("GET /v1/recordings/{recordingID}", authenticated(http.HandlerFunc(service.handleRemoteVaultGet)))
-		uploadRoute := func(handler func(*Service, http.ResponseWriter, *http.Request)) http.Handler {
+	uploadRoute := func(handler func(*Service, http.ResponseWriter, *http.Request)) http.Handler {
 		return authenticated(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if uploadService == nil {
 				identity.WriteRemoteVaultError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", true)
@@ -296,7 +296,6 @@ func writeRemoteVaultRecordingJSON(w http.ResponseWriter, status int, value any)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
-
 
 const remoteVaultMaxRangeBytes int64 = 8 << 20
 
