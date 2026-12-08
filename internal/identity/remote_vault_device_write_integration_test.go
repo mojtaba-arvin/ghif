@@ -243,7 +243,9 @@ func TestRemoteVaultIdempotencyKeyValidation(t *testing.T) {
 	}{
 		{name: "minimum length", key: strings.Repeat("a", 16), want: true},
 		{name: "maximum length", key: strings.Repeat("b", 128), want: true},
-		{name: "unicode counts characters", key: strings.Repeat("é", 16), want: true},
+		{name: "unicode is outside printable ASCII", key: strings.Repeat("é", 16), want: false},
+		{name: "internal whitespace", key: strings.Repeat("a", 8) + " " + strings.Repeat("b", 8), want: false},
+		{name: "control character", key: strings.Repeat("a", 8) + "\t" + strings.Repeat("b", 8), want: false},
 		{name: "empty", key: "", want: false},
 		{name: "too short", key: strings.Repeat("c", 15), want: false},
 		{name: "too long", key: strings.Repeat("d", 129), want: false},
