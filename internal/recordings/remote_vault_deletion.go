@@ -14,6 +14,8 @@ type remoteVaultDeletionStatusResponse struct {
 	State                  string     `json:"state"`
 	RequestedAt            time.Time  `json:"requested_at"`
 	CompletedAt            *time.Time `json:"completed_at"`
+	LocalCleanupRemaining  int        `json:"local_cleanup_remaining"`
+	ProviderErasurePending int        `json:"provider_erasure_pending"`
 	RetentionExceptionCode *string    `json:"retention_exception_code"`
 }
 
@@ -29,18 +31,22 @@ func (s *Service) remoteVaultDeletionStatus(r *http.Request, deletionID string) 
 	var status string
 	var requestedAt time.Time
 	var completedAt *time.Time
+	var localCleanupRemaining, providerErasurePending int
 	var held bool
 	err := s.pool.QueryRow(r.Context(), `SELECT r.status,
 		COALESCE((SELECT e.created_at FROM recording_events e
 			WHERE e.recording_id=r.id AND e.event_type='deletion_requested'
 			ORDER BY e.sequence_no DESC LIMIT 1),r.updated_at),
-		r.deleted_at,
+		(SELECT count(*) FROM recording_cleanup_jobs j WHERE j.recording_id=r.id AND j.state<>'succeeded'),
+		(SELECT count(*) FROM processing_jobs p WHERE p.recording_id=r.id
+			AND (p.provider_session_id IS NOT NULL OR p.attempts>0)),
 		EXISTS (SELECT 1 FROM recording_retention_exceptions h
 			WHERE h.recording_id=r.id AND h.released_at IS NULL
-				AND (h.expires_at IS NULL OR h.expires_at>now()))
+				AND (h.expires_at IS NULL OR h.expires_at>now())),
+		r.deleted_at
 		FROM recordings r WHERE r.id=$1 AND r.user_id=$2 AND r.device_id=$3`,
 		deletionID, principal.UserID, principal.DeviceID,
-	).Scan(&status, &requestedAt, &completedAt, &held)
+	).Scan(&status, &requestedAt, &localCleanupRemaining, &providerErasurePending, &held, &completedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return remoteVaultDeletionStatusResponse{}, ErrNotFound
 	}
@@ -51,14 +57,16 @@ func (s *Service) remoteVaultDeletionStatus(r *http.Request, deletionID string) 
 		return remoteVaultDeletionStatusResponse{}, ErrNotFound
 	}
 	result := remoteVaultDeletionStatusResponse{
-		DeletionID: deletionID, State: "pending", RequestedAt: requestedAt, CompletedAt: completedAt,
+		DeletionID: deletionID, State: "pending", RequestedAt: requestedAt,
+		LocalCleanupRemaining: localCleanupRemaining, ProviderErasurePending: providerErasurePending,
 	}
-	if held && status == "deletion_pending" {
+	if held {
 		result.State = "retention_exception"
 		code := "LEGAL_HOLD"
 		result.RetentionExceptionCode = &code
-	} else if status == "deleted" {
+	} else if status == "deleted" && localCleanupRemaining == 0 && providerErasurePending == 0 {
 		result.State = "completed"
+		result.CompletedAt = completedAt
 	}
 	return result, nil
 }
