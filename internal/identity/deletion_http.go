@@ -1,8 +1,10 @@
 package identity
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -82,24 +84,49 @@ func (s *Service) handleRemoteVaultRequestAccountDeletion(w http.ResponseWriter,
 		writeRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
 		return
 	}
-	principal := principalFromRequest(r)
-	status, err := s.RequestRemoteVaultAccountDeletion(
-		r.Context(), principal.UserID, r.Header.Get("X-Deletion-Receipt"), r.Header.Get("Idempotency-Key"),
-	)
-	if err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidInput):
-			writeRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
-		case errors.Is(err, ErrDeletionConflict):
-			writeRemoteVaultError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", false)
-		case errors.Is(err, ErrNotFound):
-			writeRemoteVaultError(w, http.StatusNotFound, "NOT_FOUND", false)
-		default:
-			writeRemoteVaultError(w, http.StatusInternalServerError, "INTERNAL_ERROR", true)
+	idempotencyKey := r.Header.Get("Idempotency-Key")
+	receipt := r.Header.Get("X-Deletion-Receipt")
+
+	principal, authenticated := PrincipalFromContext(r.Context())
+	if !authenticated {
+		header := strings.TrimSpace(r.Header.Get("Authorization"))
+		if strings.HasPrefix(header, "Bearer ") {
+			var authErr error
+			principal, authErr = s.Authenticate(r.Context(), strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
+			authenticated = authErr == nil
 		}
+	}
+	if !authenticated {
+		status, err := s.ReplayRemoteVaultAccountDeletion(r.Context(), receipt, idempotencyKey)
+		if err != nil {
+			writeRemoteVaultAccountDeletionError(w, err)
+			return
+		}
+		writeAuthJSON(w, http.StatusAccepted, projectRemoteVaultAccountDeletion(status))
+		return
+	}
+
+	status, err := s.RequestRemoteVaultAccountDeletion(r.Context(), principal.UserID, receipt, idempotencyKey)
+	if err != nil {
+		writeRemoteVaultAccountDeletionError(w, err)
 		return
 	}
 	writeAuthJSON(w, http.StatusAccepted, projectRemoteVaultAccountDeletion(status))
+}
+
+func writeRemoteVaultAccountDeletionError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrInvalidInput):
+		writeRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
+	case errors.Is(err, ErrDeletionConflict):
+		writeRemoteVaultError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", false)
+	case errors.Is(err, ErrDeletionReceiptInvalid), errors.Is(err, ErrUnauthorized):
+		writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+	case errors.Is(err, ErrNotFound):
+		writeRemoteVaultError(w, http.StatusNotFound, "NOT_FOUND", false)
+	default:
+		writeRemoteVaultError(w, http.StatusInternalServerError, "INTERNAL_ERROR", true)
+	}
 }
 
 func (s *Service) handleRemoteVaultGetAccountDeletionStatus(w http.ResponseWriter, r *http.Request) {
