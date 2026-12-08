@@ -81,6 +81,12 @@ func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadS
 	mux.Handle("GET /v1/uploads/{uploadID}", uploadRoute((*Service).handleRemoteVaultUploadGet))
 	mux.Handle("PUT /v1/uploads/{uploadID}/parts/{partNumber}", uploadRoute((*Service).handleRemoteVaultUploadPart))
 	mux.Handle("DELETE /v1/uploads/{uploadID}", uploadRoute((*Service).handleRemoteVaultUploadCancel))
+	mux.Handle("POST /v1/uploads/{uploadID}/complete", uploadRoute((*Service).handleRemoteVaultUploadComplete))
+	mux.Handle("DELETE /v1/recordings/{recordingID}", uploadRoute((*Service).handleRemoteVaultRecordingDelete))
+	mux.Handle("GET /v1/recording-deletions/{deletionID}", uploadRoute((*Service).handleRemoteVaultDeletionStatus))
+	mux.Handle("/", authenticated(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity.WriteRemoteVaultError(w, http.StatusNotFound, "NOT_FOUND", false)
+	})))
 	return mux
 }
 
@@ -255,12 +261,16 @@ func writeRemoteVaultRecordingError(w http.ResponseWriter, err error) {
 		identity.WriteRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
 	case errors.Is(err, ErrNotFound):
 		identity.WriteRemoteVaultError(w, http.StatusNotFound, "NOT_FOUND", false)
-	case errors.Is(err, ErrStateConflict):
-		identity.WriteRemoteVaultError(w, http.StatusConflict, "STATE_CONFLICT", false)
-	case errors.Is(err, ErrConflict):
+	case errors.Is(err, ErrPartConflict):
+		identity.WriteRemoteVaultError(w, http.StatusConflict, "PART_CONFLICT", false)
+	case errors.Is(err, ErrIdempotencyConflict):
 		identity.WriteRemoteVaultError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", false)
+	case errors.Is(err, ErrMissingParts), errors.Is(err, ErrStateConflict), errors.Is(err, ErrConflict):
+		identity.WriteRemoteVaultError(w, http.StatusConflict, "STATE_CONFLICT", false)
 	case errors.Is(err, ErrTooLarge):
-		identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", false)
+		identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "SIZE_LIMIT", false)
+	case errors.Is(err, ErrInvalidMedia):
+		identity.WriteRemoteVaultError(w, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA", false)
 	case errors.Is(err, ErrChecksumMismatch):
 		identity.WriteRemoteVaultError(w, http.StatusUnprocessableEntity, "INTEGRITY_MISMATCH", false)
 	case errors.Is(err, ErrStorageUnavailable):

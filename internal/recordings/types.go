@@ -14,14 +14,17 @@ import (
 )
 
 var (
-	ErrInvalidInput       = errors.New("invalid recording request")
-	ErrNotFound           = errors.New("recording not found")
-	ErrConflict           = errors.New("recording state conflict")
-	ErrStateConflict      = errors.New("recording lifecycle state conflict")
-	ErrTooLarge           = errors.New("recording upload too large")
-	ErrChecksumMismatch   = errors.New("recording checksum mismatch")
-	ErrStorageUnavailable = errors.New("recording storage unavailable")
-	ErrInvalidMedia       = errors.New("recording media validation failed")
+	ErrInvalidInput        = errors.New("invalid recording request")
+	ErrNotFound            = errors.New("recording not found")
+	ErrConflict            = errors.New("recording state conflict")
+	ErrPartConflict        = errors.Join(ErrConflict, errors.New("upload part conflicts with an already stored part"))
+	ErrIdempotencyConflict = errors.Join(ErrConflict, errors.New("idempotency key conflicts with an earlier request"))
+	ErrMissingParts        = errors.Join(ErrConflict, errors.New("upload is missing one or more durable parts"))
+	ErrStateConflict       = errors.New("recording lifecycle state conflict")
+	ErrTooLarge            = errors.New("recording upload too large")
+	ErrChecksumMismatch    = errors.New("recording checksum mismatch")
+	ErrStorageUnavailable  = errors.New("recording storage unavailable")
+	ErrInvalidMedia        = errors.New("recording media validation failed")
 )
 
 type Limits struct {
@@ -86,7 +89,7 @@ type MediaValidation struct {
 	RecordingID         string    `json:"recording_id"`
 	State               string    `json:"state"`
 	DeclaredContentType string    `json:"declared_content_type"`
-	DeclaredDurationMS  int64     `json:"declared_duration_ms"`
+	DeclaredDurationMS  *int64    `json:"declared_duration_ms"`
 	VerifiedContentType string    `json:"verified_content_type,omitempty"`
 	ContainerFormat     string    `json:"container_format,omitempty"`
 	Codec               string    `json:"codec,omitempty"`
