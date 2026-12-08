@@ -70,7 +70,7 @@ func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempoten
 			return Session{}, fmt.Errorf("load idempotency fingerprint: %w", err)
 		}
 		if string(storedFingerprint) != fingerprint {
-			return Session{}, ErrConflict
+			return Session{}, ErrIdempotencyConflict
 		}
 		if err = tx.Commit(ctx); err != nil {
 			return Session{}, err
@@ -198,10 +198,10 @@ func (s *Service) CreateSessionForRecording(
 			return Session{}, false, fmt.Errorf("load attached upload fingerprint: %w", err)
 		}
 		if string(storedFingerprint) != fingerprint {
-			return Session{}, false, ErrConflict
+			return Session{}, false, ErrIdempotencyConflict
 		}
 		if existing.RecordingID != recordingID {
-			return Session{}, false, ErrConflict
+			return Session{}, false, ErrIdempotencyConflict
 		}
 		if err = tx.Commit(ctx); err != nil {
 			return Session{}, false, err
@@ -401,7 +401,7 @@ func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID str
 	if err == nil {
 		if status == "stored" {
 			if work.ExpectedSize != size || work.ExpectedHash != partHash {
-				return Session{}, partWork{}, ErrConflict
+				return Session{}, partWork{}, ErrPartConflict
 			}
 			work.AlreadyStored = true
 			if err = tx.Commit(ctx); err != nil {
@@ -597,7 +597,7 @@ func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID
 		}
 		if partNumber != len(parts)+1 || actualSize != part.ExpectedSize {
 			rows.Close()
-			return finalizationWork{}, ErrConflict
+			return finalizationWork{}, ErrMissingParts
 		}
 		total += part.ExpectedSize
 		part.RecordingID = session.RecordingID
@@ -609,7 +609,7 @@ func (s *Service) ClaimFinalize(ctx context.Context, userID, deviceID, sessionID
 	}
 	rows.Close()
 	if len(parts) != session.ExpectedParts || total != session.ExpectedSize {
-		return finalizationWork{}, ErrConflict
+		return finalizationWork{}, ErrMissingParts
 	}
 	var finalKey string
 	if err = tx.QueryRow(ctx, "SELECT COALESCE(final_object_key,'') FROM upload_sessions WHERE id=$1", sessionID).Scan(&finalKey); err != nil {
