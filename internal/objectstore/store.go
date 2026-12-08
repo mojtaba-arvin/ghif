@@ -22,3 +22,9 @@ type Store interface {
 	Head(context.Context, string) (ObjectInfo, error)
 	Delete(context.Context, string) error
 }
+
+// VersionedDeleter removes every stored version and delete marker for an object.
+// Implementations must verify that no versions remain before returning nil.
+type VersionedDeleter interface {
+	DeleteAllVersions(context.Context, string) error
+}
