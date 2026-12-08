@@ -434,7 +434,8 @@ func TestComposeRemoteVaultExpiryCleanupRecoveryAfterProcessRestart(t *testing.T
 	if err = json.Unmarshal(metadata.Body.Bytes(), &recording); err != nil {
 		t.Fatal(err)
 	}
-	part := []byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt ")
+	part := append([]byte("RIFF"), []byte{4, 0, 0, 0}...)
+	part = append(part, []byte("WAVEfmt ")...)
 	sessionBody := `{"expected_size_bytes":32,"expected_sha256":"` + strings.Repeat("a", 64) + `"}`
 	created := remoteVaultRecordingRequest(t, handler, http.MethodPost,
 		"/v1/recordings/"+recording.RecordingID+"/uploads", owner, sessionBody, "restart-expiry-session-0001")
