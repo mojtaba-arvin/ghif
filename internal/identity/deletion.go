@@ -58,18 +58,6 @@ func (s *Service) requestAccountDeletion(ctx context.Context, userID, receipt, i
 	return s.repository.AccountDeletionStatus(ctx, receiptHash[:])
 }
 
-func validRemoteVaultIdempotencyKey(value string) bool {
-	if len(value) < 16 || len(value) > 128 {
-		return false
-	}
-	for i := 0; i < len(value); i++ {
-		if value[i] < 0x21 || value[i] > 0x7e {
-			return false
-		}
-	}
-	return true
-}
-
 func (s *Service) GetAccountDeletionStatus(ctx context.Context, receipt string) (AccountDeletionStatus, error) {
 	decoded, err := base64.RawURLEncoding.DecodeString(receipt)
 	if err != nil || len(decoded) != 32 {
