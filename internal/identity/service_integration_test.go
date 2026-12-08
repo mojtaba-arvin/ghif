@@ -552,7 +552,6 @@ func TestAccountDeletionReportsLegalHoldAsRetentionException(t *testing.T) {
 	}
 }
 
-
 func TestRemoteVaultAccountDeletionReceiptProjection(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
 	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0187", "192.0.2.87", &DeviceInput{
@@ -606,7 +605,6 @@ func TestRemoteVaultAccountDeletionReceiptProjection(t *testing.T) {
 		t.Fatalf("receipt poll changed deletion operation: accepted=%+v polled=%+v", accepted, polled)
 	}
 }
-
 
 func TestRemoteVaultAccountDeletionProjectionFailsClosedForBackupUnknown(t *testing.T) {
 	now := time.Now().UTC()
