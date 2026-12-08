@@ -24,19 +24,19 @@ type Config struct {
 	S3Region        string
 	S3UseSSL        bool
 
-	AuthEnabled           bool
-	RemoteVaultAPIEnabled bool
+	AuthEnabled                  bool
+	RemoteVaultAPIEnabled        bool
 	RemoteVaultCursorActiveKeyID string
-	RemoteVaultCursorKeys map[string][]byte
-	OTPProvider           string
-	OTPPepper             []byte
-	RefreshTokenPepper    []byte
-	AccessTokenPrivateKey []byte
-	AccessTokenKeyID      string
-	AuthIssuer            string
-	AuthAudience          string
-	KavenegarAPIKey       string
-	KavenegarTemplate     string
+	RemoteVaultCursorKeys        map[string][]byte
+	OTPProvider                  string
+	OTPPepper                    []byte
+	RefreshTokenPepper           []byte
+	AccessTokenPrivateKey        []byte
+	AccessTokenKeyID             string
+	AuthIssuer                   string
+	AuthAudience                 string
+	KavenegarAPIKey              string
+	KavenegarTemplate            string
 
 	TombstoneRegisterPath         string
 	TombstoneSigningPrivateKey    []byte
@@ -459,7 +459,6 @@ func parseInt(value string, fallback int) (int, error) {
 	}
 	return parsed, nil
 }
-
 
 func parseRemoteVaultCursorKeys(value string) (map[string][]byte, error) {
 	if strings.TrimSpace(value) == "" {
