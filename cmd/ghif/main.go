@@ -143,6 +143,9 @@ func main() {
 			metadataProjection := recordings.NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, identityService)
 			v1Routes.Handle("/remote-vault/v1/recordings", http.StripPrefix("/remote-vault", metadataProjection))
 			v1Routes.Handle("/remote-vault/v1/recordings/", http.StripPrefix("/remote-vault", metadataProjection))
+			v1Routes.Handle("/remote-vault/v1/uploads", http.StripPrefix("/remote-vault", metadataProjection))
+			v1Routes.Handle("/remote-vault/v1/uploads/", http.StripPrefix("/remote-vault", metadataProjection))
+			v1Routes.Handle("/remote-vault/v1/recording-deletions/", http.StripPrefix("/remote-vault", metadataProjection))
 			logger.Info("Remote Vault draft projections enabled", "base_path", "/remote-vault")
 		}
 
