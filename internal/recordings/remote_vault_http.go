@@ -1,6 +1,7 @@
 package recordings
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -11,6 +12,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 	"time"
 
 	"github.com/mojtaba-arvin/ghif/internal/identity"
