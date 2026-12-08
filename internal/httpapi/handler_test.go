@@ -48,7 +48,6 @@ func TestReadinessChecksConfiguredDependencies(t *testing.T) {
 	}
 }
 
-
 func TestApplicationRoutesIncludeRemoteVaultMount(t *testing.T) {
 	readiness := NewReadiness()
 	readiness.SetReady(true)
