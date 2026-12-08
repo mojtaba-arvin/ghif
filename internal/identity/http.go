@@ -70,7 +70,7 @@ func NewRemoteVaultProjectionHandler(service *Service) http.Handler {
 	mux.Handle("GET /v1/devices", auth(http.HandlerFunc(service.handleRemoteVaultListDevices)))
 	mux.Handle("POST /v1/devices", auth(http.HandlerFunc(service.handleRemoteVaultRegisterDevice)))
 	mux.Handle("DELETE /v1/devices/{deviceID}", auth(http.HandlerFunc(service.handleRemoteVaultRevokeDevice)))
-	mux.Handle("POST /v1/account/deletions", auth(http.HandlerFunc(service.handleRemoteVaultRequestAccountDeletion)))
+	mux.HandleFunc("POST /v1/account/deletions", service.handleRemoteVaultRequestAccountDeletion)
 	mux.HandleFunc("GET /v1/account/deletions/status", service.handleRemoteVaultGetAccountDeletionStatus)
 	mux.Handle("/", auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeRemoteVaultError(w, http.StatusNotFound, "NOT_FOUND", false)
