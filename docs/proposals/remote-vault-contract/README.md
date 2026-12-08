@@ -1,12 +1,12 @@
 # Remote Vault Contract integration
 
 **Status:** opt-in GHIF adapter in progress; full contract conformance is not claimed.  
-**GHIF baseline reviewed:** `main` at `26b68256e510ed1686596902f4194ceb276c8fa9` (2026-12-06).  
-**Normative upstream snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.4`, exact commit `2d4a6a08f0faf50f0530585bd2782a8bb4c57bcf`.
+**Implementation baseline:** `main` at `6f7fab54e0999f7453c888f9651d5ec28c79d3bf` (2026-12-06); implementation is proposed on `feat/issue-108-109-remote-vault-completion`.  
+**Normative upstream snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.7`, exact merge commit `a38ebb1007091a7406fea547dfaa8468f66e6d89`.
 
 ## Contract source and versioning
 
-The standalone `remote-vault-contract` repository now exists. Its current main snapshot identifies itself as `1.0.0-draft.4`; it is still a draft, not a stable v1 contract.
+The standalone `remote-vault-contract` repository now exists. Its current main snapshot identifies itself as `1.0.0-draft.7`; it is still a draft, not a stable v1 contract.
 
 For implementation and conformance work, use the exact upstream commit above rather than following the upstream `main` branch implicitly. The `spec/v1.md`, `openapi/v1.yaml`, fixtures, and conformance cases in that repository are the normative snapshot for this pin. The copies retained under this GHIF proposal directory are historical proposal material and may lag; they must not silently override the pinned upstream source.
 
@@ -32,22 +32,41 @@ The adapter is mounted below `/remote-vault`, so contract paths such as `/v1/ses
 | `GET /v1/uploads/{uploadID}` | Upload-session and received-part projection |
 | `PUT /v1/uploads/{uploadID}/parts/{partNumber}` | Part transfer with range/digest validation |
 | `DELETE /v1/uploads/{uploadID}` | Upload cancellation |
+| `POST /v1/uploads/{uploadID}/complete` | Durable completion-key reservation, full object verification and idempotent finalization |
+| `DELETE /v1/recordings/{recordingID}` | Durable local deletion scheduling; returns deletion status |
+| `GET /v1/recording-deletions/{deletionID}` | Subject/device-scoped local deletion status |
+| `POST /v1/account/deletions` | Receipt-bound, idempotent account deletion request |
+| `GET /v1/account/deletions/status` | Receipt-only account deletion polling after session revocation |
 
-**Known missing operation:** `POST /v1/uploads/{uploadID}/complete` is not registered on the reviewed main baseline. Consequently the adapter does not yet implement the complete resumable-upload lifecycle in draft.4.
+Account deletion responses expose the contract's aggregate local/provider/retention fields. Ghif currently has no durable backup-retention inventory, so `backup_retention_pending` is returned as `null` and state remains `backup_retention_pending`; it is never fabricated as zero or `completed`. This follows the merged draft.7 nullable-inventory rule: unknown backup inventory is null and never zero.
+
+Upload and deletion routes are mounted by the proposed implementation branch. The completion operation binds one upload session to a durable, hashed idempotency key; retries with that key resume the same operation and a different key is rejected. Recording deletion status is derived from the durable recording state, cleanup ledger, provider-job references, and active retention-hold register. A provider job with an accepted/attempted external operation remains `pending` after local object cleanup until a provider erasure receipt can be verified; an active hold remains `retention_exception`. The `deletion_id` is the opaque recording ID; it reveals no storage identifiers.
 
 ## Known conformance gaps
 
-1. **Completion:** implement the contract's complete operation, including its required `Idempotency-Key`, durable replay behavior, missing-part handling, and full-object size/SHA-256 verification.
-2. **Stable error mapping:** the reviewed recording adapter currently maps the general `ErrConflict` to `IDEMPOTENCY_CONFLICT`. The core recording service also uses that general conflict for part-byte conflicts, missing parts during finalization, and other state conflicts. These cases must be represented by distinct typed errors and mapped to the contract's `PART_CONFLICT`, `IDEMPOTENCY_CONFLICT`, and `STATE_CONFLICT` codes respectively. Do not infer the error code from HTTP status alone.
-3. **Conformance vectors:** consume the pinned upstream fixtures/cases and verify exact request/response/error envelopes. A local copy of a fixture is not evidence that the shared contract suite has passed.
-4. **Lifecycle/integration coverage:** add finalize replay, missing parts, expiry, cross-user access, cancellation, restart/recovery, cleanup, and full-object integrity tests. Run disposable PostgreSQL/MinIO integration tests; do not use production data or buckets.
-5. **Cross-client parity:** the standalone contract's Go/Kotlin/Swift vectors must remain the shared behavioral reference. GHIF's Go adapter can claim only the cases it actually executes.
+1. **Shared conformance vectors:** execute the pinned upstream draft.4 Go/Kotlin/Swift vectors against the adapter and verify exact request/response/error envelopes. Local copies of fixtures are not evidence that the shared suite passed.
+2. **Upload lifecycle evidence (#108):** retain the successful complete/replay, typed conflict, cross-user and full-object verification tests; add the remaining expiry, cancellation, restart/recovery and end-to-end lifecycle vectors against disposable PostgreSQL/MinIO.
+3. **Deletion lifecycle evidence (#109):** recording deletion status, stable subject-scoped keyset pagination, account deletion receipt projection and idempotency-key binding are implemented in incremental slices. Run the shared deletion/pagination/error vectors and restart/reconciliation coverage.
+4. **Provider/backup boundary:** account and recording deletion remain pending while local cleanup or provider erasure is outstanding. Backup-retention evidence is not represented by a fabricated zero; provider-side erasure and backup expiry remain tracked by Ghif #68 and VoxPipe.
+5. **Cross-client parity:** the standalone contract's Go/Kotlin/Swift vectors remain the shared behavioral reference. GHIF's Go adapter can claim only the cases it actually executes.
 
-The current implementation work is tracked in [Issue #99](https://github.com/mojtaba-arvin/ghif/issues/99) and resumable upload work in [Issue #108](https://github.com/mojtaba-arvin/ghif/issues/108). The incomplete legacy branch `feat/issue-108-remote-vault-part-transfer` is not a release or conformance artifact.
+The current implementation work is tracked in [Issue #99](https://github.com/mojtaba-arvin/ghif/issues/99), resumable upload work in [Issue #108](https://github.com/mojtaba-arvin/ghif/issues/108), and deletion/pagination/error projections in [Issue #109](https://github.com/mojtaba-arvin/ghif/issues/109). The incomplete legacy branch `feat/issue-108-remote-vault-part-transfer` is not a release or conformance artifact.
 
 ## Release and safety boundary
 
 - Keep the optional adapter disabled by default.
 - Do not expose it without authenticated subject/tenant binding and the required storage configuration.
-- Do not claim draft.4 conformance until the missing completion operation, exact error semantics, shared vectors, and lifecycle integration tests pass.
+- Do not claim draft.7 conformance until the missing completion operation, exact error semantics, shared vectors, and lifecycle integration tests pass.
 - Do not change the upstream contract from this repository. Contract changes belong in `remote-vault-contract` and must be adopted here through an explicit pinned-version review.
+
+
+## Upstream draft.7 adoption — 2026-12-08
+
+The adapter now targets Remote Vault contract version 1.0.0-draft.7, merged upstream at a38ebb1007091a7406fea547dfaa8468f66e6d89. The deletion projection's required nullable backup_retention_pending is intentionally null until Ghif has an authoritative durable backup-retention inventory. It must not be changed to zero to make deletion appear complete.
+
+The current main cursor implementation is still unsigned base64url. It is not accepted as production-safe. Upstream contract issue #20 requires AEAD integrity/confidentiality, key ID and rotation overlap, expiry, subject/filter binding, replay semantics and abuse controls. The adapter remains opt-in/default-off until those controls and the shared live vectors pass.
+
+
+## Lifecycle acceptance update — 2026-12-08
+
+Ghif PR #147 merged as c96300b705e80df244ba75e17b2138f4c1badeff. The merged Compose integration tests now exercise PostgreSQL/MinIO upload-part restart recovery, final-object crash-window recovery, cleanup lease reclamation after object deletion, and cancellation/finalize serialization. This is local runtime evidence only; it does not establish off-host backup expiry or provider-side erasure.

@@ -54,7 +54,7 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 			return PartReceipt{}, ErrInvalidInput
 		}
 		if reader.size != work.ExpectedSize || !strings.EqualFold(reader.SHA256(), work.ExpectedHash) {
-			return PartReceipt{}, ErrConflict
+			return PartReceipt{}, ErrPartConflict
 		}
 		return PartReceipt{PartNumber: partNumber, Size: work.ExpectedSize, SHA256: work.ExpectedHash, Status: "stored"}, nil
 	}
@@ -158,7 +158,7 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 			}
 			if errors.Is(getErr, objectstore.ErrObjectNotFound) {
 				_ = s.FailFinalize(ctx, work, "staging_part_missing")
-				return Recording{}, ErrConflict
+				return Recording{}, ErrMissingParts
 			}
 			return Recording{}, ErrStorageUnavailable
 		}

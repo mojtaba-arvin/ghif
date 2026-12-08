@@ -122,7 +122,7 @@ func (s *Service) handleRemoteVaultUploadPart(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if r.ContentLength > expectedSize {
-		identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", false)
+		identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "SIZE_LIMIT", false)
 		return
 	}
 	partHash, err := parseRemoteVaultContentDigest(r.Header.Get("Content-Digest"))
@@ -247,4 +247,73 @@ func parseRemoteVaultDecimal(value string) (int64, error) {
 		return 0, ErrInvalidInput
 	}
 	return parsed, nil
+}
+
+func (s *Service) handleRemoteVaultUploadComplete(w http.ResponseWriter, r *http.Request) {
+	principal, ok := identity.PrincipalFromContext(r.Context())
+	if !ok {
+		identity.WriteRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+		return
+	}
+	if principal.DeviceID == "" {
+		identity.WriteRemoteVaultError(w, http.StatusForbidden, "FORBIDDEN", false)
+		return
+	}
+	if r.ContentLength > 0 {
+		identity.WriteRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
+		return
+	}
+	uploadID := r.PathValue("uploadID")
+	if err := s.ReserveRemoteVaultCompletionKey(
+		r.Context(), principal.UserID, principal.DeviceID, uploadID, r.Header.Get("Idempotency-Key"),
+	); err != nil {
+		writeRemoteVaultRecordingError(w, err)
+		return
+	}
+	recording, err := s.Finalize(r.Context(), principal.UserID, principal.DeviceID, uploadID)
+	if err != nil {
+		writeRemoteVaultRecordingError(w, err)
+		return
+	}
+	if recording.Status == "finalizing" {
+		session, parts, getErr := s.GetSession(r.Context(), principal.UserID, principal.DeviceID, uploadID)
+		if getErr != nil {
+			writeRemoteVaultRecordingError(w, getErr)
+			return
+		}
+		writeRemoteVaultRecordingJSON(w, http.StatusAccepted, remoteVaultUploadSessionProjection(session, parts))
+		return
+	}
+
+	expectedSize := recording.Size
+	size := recording.Size
+	var expectedSizePtr *int64
+	var sizePtr *int64
+	var shaPtr *string
+	var contentTypePtr *string
+	if expectedSize > 0 {
+		expectedSizePtr = &expectedSize
+		sizePtr = &size
+	}
+	if recording.SHA256 != "" {
+		sha := recording.SHA256
+		shaPtr = &sha
+	}
+	if recording.ContentType != "" {
+		contentType := recording.ContentType
+		contentTypePtr = &contentType
+	}
+	state := recording.Status
+	if state == "uploaded" {
+		state = "available"
+	}
+	response := remoteVaultRecordingResponse{
+		RecordingID: recording.ID, State: state, CreatedAt: recording.CreatedAt,
+		ExpectedSizeBytes: expectedSizePtr, SizeBytes: sizePtr, SHA256: shaPtr, ContentType: contentTypePtr,
+	}
+	if recording.DurationMS > 0 {
+		duration := recording.DurationMS
+		response.DurationMS = &duration
+	}
+	writeRemoteVaultRecordingJSON(w, http.StatusOK, response)
 }

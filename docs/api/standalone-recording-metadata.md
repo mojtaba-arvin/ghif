@@ -43,3 +43,36 @@ The projection maps the internal `uploaded` state to contract state `available`.
 List cursors are opaque and subject-scoped. Recording lookups are subject-scoped; a recording owned by another user is reported as not found.
 
 This is an opt-in draft projection, not a claim of stable-v1 or full Remote Vault conformance.
+
+
+## Remote Vault pagination cursor security
+
+Remote Vault recording-list cursors are AES-256-GCM authenticated and encrypted. The token carries a version and key ID; the encrypted payload binds the authenticated subject, page size/query filter, stable keyset position, issue time and a 15-minute expiry. The key ID is authenticated as AEAD associated data. Invalid, tampered, expired, unknown-key, cross-subject and cross-filter cursors fail with the standard sanitized invalid-request response.
+
+Configure the API with owner-generated values:
+
+- `GHIF_REMOTE_VAULT_CURSOR_KEYS`: semicolon-separated `key-id:base64-key` entries. Each key must decode to exactly 32 random bytes; up to four keys are accepted during rotation.
+- `GHIF_REMOTE_VAULT_CURSOR_ACTIVE_KEY_ID`: key ID used to issue new cursors.
+
+During rotation, deploy the new key as active while retaining the previous key in the keyring for at least the maximum cursor TTL (15 minutes) plus deployment overlap. Remove the old key only after that window. Never reuse auth, refresh-token, tombstone-signing or provider keys for cursor encryption. The Remote Vault API remains disabled by default; enabling it without a valid cursor keyring fails startup.
+
+Identical cursor retries under the same subject and filter are intentionally idempotent to support recovery from a lost HTTP response. A cursor cannot be replayed across subjects or query filters. This is distinct from a one-time nonce; one-time consumption would break safe retry after network loss.
+
+
+Cursor hardening validation is tracked in Ghif PR #150. The PR's exact-head tests cover authenticated ciphertext tampering, subject and page-size binding, 15-minute expiry, old-key overlap during rotation, and idempotent same-scope retry. The keyring must be configured by the operator; no default or committed key is provided.
+
+
+## Authenticated media download and restore
+
+The Remote Vault adapter exposes `GET /v1/recordings/{recording_id}/content` behind the existing bearer-authenticated route. It returns media bytes only when the authenticated subject and device own an uploaded, available recording. Missing/revoked bearer tokens are rejected by authentication before object-store access; another subject receives `404 NOT_FOUND`; a recording that is not available or has entered deletion receives `409 STATE_CONFLICT`.
+
+The adapter never redirects and never returns a public MinIO/S3 URL. Before sending bytes it checks the stored object size and SHA-256 metadata, reads the object into a permission-restricted temporary file, verifies the full byte count and SHA-256 against PostgreSQL, and then serves the requested representation. The temporary file is removed after the response.
+
+- Full response: `200`, `application/octet-stream`, exact `Content-Length`, strong SHA-256 `ETag`, and RFC 9530 `Content-Digest`.
+- One satisfiable byte range: `206`, exact `Content-Range`, range-specific `Content-Length` and `Content-Digest`, while retaining the strong full-object ETag.
+- Matching `If-Range`: honors Range; stale `If-Range`: ignores Range and returns the full `200` representation.
+- Multiple, malformed or unsatisfiable ranges: `416 RANGE_NOT_SATISFIABLE` with `Content-Range: bytes */<total>`.
+- A valid range larger than 8 MiB: `413 SIZE_LIMIT`; no partial bytes.
+- Responses use `Cache-Control: private, no-store` and `Accept-Ranges: bytes`.
+
+Account deletion revokes the user's sessions before cleanup begins. Backup retention or legal hold never restores download permission; the deleted account remains inaccessible even while the deletion receipt reports `backup_retention_pending` or `retention_exception`.

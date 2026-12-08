@@ -130,18 +130,20 @@ func TestAuthRequiresOwnerConfiguration(t *testing.T) {
 
 func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	values := map[string]string{
-		"GHIF_AUTH_ENABLED":                  "true",
-		"GHIF_REMOTE_VAULT_API_ENABLED":      "true",
-		"GHIF_DATABASE_URL":                  "postgres://test:test@localhost:5432/ghif?sslmode=disable",
-		"GHIF_AUTH_OTP_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_REFRESH_PEPPER":           base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":      "key-test",
-		"GHIF_AUTH_ISSUER":                   "ghif-test",
-		"GHIF_AUTH_AUDIENCE":                 "ghif-api-test",
-		"GHIF_OTP_PROVIDER":                  "kavenegar",
-		"GHIF_KAVENEGAR_API_KEY":             "test-owner-key",
-		"GHIF_KAVENEGAR_TEMPLATE":            "test-owner-template",
+		"GHIF_AUTH_ENABLED":                      "true",
+		"GHIF_REMOTE_VAULT_API_ENABLED":          "true",
+		"GHIF_REMOTE_VAULT_CURSOR_KEYS":          "cursor-2026:" + base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_REMOTE_VAULT_CURSOR_ACTIVE_KEY_ID": "cursor-2026",
+		"GHIF_DATABASE_URL":                      "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER":                   base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_REFRESH_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY":     base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":          "key-test",
+		"GHIF_AUTH_ISSUER":                       "ghif-test",
+		"GHIF_AUTH_AUDIENCE":                     "ghif-api-test",
+		"GHIF_OTP_PROVIDER":                      "kavenegar",
+		"GHIF_KAVENEGAR_API_KEY":                 "test-owner-key",
+		"GHIF_KAVENEGAR_TEMPLATE":                "test-owner-template",
 	}
 	cfg, err := Load(func(key string) string { return values[key] })
 	if err != nil {
@@ -149,6 +151,13 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	}
 	if !cfg.AuthEnabled || !cfg.RemoteVaultAPIEnabled || len(cfg.OTPPepper) != 32 || len(cfg.RefreshTokenPepper) != 32 || len(cfg.AccessTokenPrivateKey) != 64 {
 		t.Fatalf("identity configuration was not loaded: %+v", cfg)
+	}
+	if cfg.RemoteVaultCursorActiveKeyID != "cursor-2026" || len(cfg.RemoteVaultCursorKeys["cursor-2026"]) != 32 {
+		t.Fatalf("Remote Vault cursor keyring was not loaded: active=%q keys=%v", cfg.RemoteVaultCursorActiveKeyID, len(cfg.RemoteVaultCursorKeys))
+	}
+	delete(values, "GHIF_REMOTE_VAULT_CURSOR_KEYS")
+	if _, err = Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("Remote Vault must reject startup without an owner-provided cursor AEAD keyring")
 	}
 }
 
