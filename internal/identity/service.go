@@ -206,7 +206,15 @@ func (s *Service) RegisterRemoteVaultDevice(ctx context.Context, userID string, 
 }
 
 func validRemoteVaultIdempotencyKey(key string) bool {
-	return strings.TrimSpace(key) == key && utf8.RuneCountInString(key) >= 16 && utf8.RuneCountInString(key) <= 128
+	if len(key) < 16 || len(key) > 128 {
+		return false
+	}
+	for _, character := range key {
+		if character < '!' || character > '~' {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Service) ListDevices(ctx context.Context, userID string) ([]Device, error) {
