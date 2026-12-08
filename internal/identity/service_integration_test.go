@@ -575,8 +575,9 @@ func TestRemoteVaultAccountDeletionReceiptProjection(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &accepted); err != nil {
 		t.Fatal(err)
 	}
-	if accepted.DeletionID == "" || accepted.State != "completed" || accepted.RequestedAt.IsZero() ||
-		accepted.LocalCleanupRemaining != 0 || accepted.ProviderErasurePending != 0 || accepted.CompletedAt == nil {
+	if accepted.DeletionID == "" || accepted.State != "backup_retention_pending" || accepted.RequestedAt.IsZero() ||
+		accepted.LocalCleanupRemaining != 0 || accepted.ProviderErasurePending != 0 ||
+		accepted.BackupRetentionPending != nil || accepted.RetentionExceptionCount != 0 || accepted.CompletedAt != nil {
 		t.Fatalf("unexpected contract account-deletion projection: %+v", accepted)
 	}
 	var envelope map[string]any
@@ -600,7 +601,8 @@ func TestRemoteVaultAccountDeletionReceiptProjection(t *testing.T) {
 	if err := json.Unmarshal(pollResponse.Body.Bytes(), &polled); err != nil {
 		t.Fatal(err)
 	}
-	if polled.DeletionID != accepted.DeletionID || polled.State != accepted.State {
+	if polled.DeletionID != accepted.DeletionID || polled.State != accepted.State ||
+		polled.BackupRetentionPending != nil || polled.CompletedAt != nil {
 		t.Fatalf("receipt poll changed deletion operation: accepted=%+v polled=%+v", accepted, polled)
 	}
 }
