@@ -133,7 +133,7 @@ func main() {
 		v1Routes.Handle("/v1/account", identityRoutes)
 		v1Routes.Handle("/v1/account/", identityRoutes)
 		if cfg.RemoteVaultAPIEnabled {
-			sessionProjection := identity.NewRemoteVaultProjectionHandler(identityService)
+			sessionProjection := identity.NewRemoteVaultVersionHandler(identity.NewRemoteVaultProjectionHandler(identityService))
 			v1Routes.Handle("/remote-vault/", http.StripPrefix("/remote-vault", sessionProjection))
 			metadataService, metadataErr := recordings.NewMetadataServiceWithCursorKeys(dbPool, cfg.RecordingMaxDuration, cfg.RemoteVaultCursorActiveKeyID, cfg.RemoteVaultCursorKeys)
 			if metadataErr != nil {
