@@ -58,6 +58,7 @@ func NewHandler(readiness *Readiness, applicationHandlers ...http.Handler) http.
 	})
 	if len(applicationHandlers) > 0 && applicationHandlers[0] != nil {
 		mux.Handle("/v1/", applicationHandlers[0])
+		mux.Handle("/remote-vault/", applicationHandlers[0])
 	}
 	return mux
 }
