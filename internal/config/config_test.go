@@ -130,9 +130,9 @@ func TestAuthRequiresOwnerConfiguration(t *testing.T) {
 
 func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	values := map[string]string{
-		"GHIF_AUTH_ENABLED":                  "true",
-		"GHIF_REMOTE_VAULT_API_ENABLED":      "true",
-		"GHIF_REMOTE_VAULT_CURSOR_KEYS":       "cursor-2026:"+base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ENABLED":                      "true",
+		"GHIF_REMOTE_VAULT_API_ENABLED":          "true",
+		"GHIF_REMOTE_VAULT_CURSOR_KEYS":          "cursor-2026:" + base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_REMOTE_VAULT_CURSOR_ACTIVE_KEY_ID": "cursor-2026",
 		"GHIF_DATABASE_URL":                  "postgres://test:test@localhost:5432/ghif?sslmode=disable",
 		"GHIF_AUTH_OTP_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
