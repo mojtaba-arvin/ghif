@@ -191,6 +191,7 @@ func TestComposeProcessingEndToEnd(t *testing.T) {
 func TestComposeRemoteVaultPartTransferUsesMinIO(t *testing.T) {
 	recordingService, _, _, pool, owner, _, ctx, authService := newRecordingIntegrationWithAuth(t)
 	metadataService := newTestMetadataService(t, pool, time.Hour)
+	var err error
 	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
 	audio := syntheticWAV()
 	audioHash := sha256.Sum256(audio)
