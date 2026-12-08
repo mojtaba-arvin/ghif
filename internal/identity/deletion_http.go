@@ -45,29 +45,34 @@ type remoteVaultAccountDeletionStatus struct {
 	RequestedAt            time.Time  `json:"requested_at"`
 	LocalCleanupRemaining  int        `json:"local_cleanup_remaining"`
 	ProviderErasurePending int        `json:"provider_erasure_pending"`
+	BackupRetentionPending *int       `json:"backup_retention_pending"`
+	RetentionExceptionCount int       `json:"retention_exception_count"`
 	CompletedAt            *time.Time `json:"completed_at"`
 }
 
 func projectRemoteVaultAccountDeletion(status AccountDeletionStatus) remoteVaultAccountDeletionStatus {
 	localRemaining := status.LocalRecordingsRemaining + status.PendingStorageCleanup
-	state := "provider_pending"
+	state := "backup_retention_pending"
 	var completedAt *time.Time
-	if localRemaining > 0 {
+	switch {
+	case status.RetentionExceptions > 0:
+		state = "retention_exception"
+	case status.ProviderErasurePending > 0 && localRemaining == 0:
+		state = "provider_pending"
+	case localRemaining > 0:
 		state = "local_cleanup_pending"
-	} else if status.ProviderErasurePending > 0 {
-		state = "provider_pending"
-	} else if status.RetentionExceptions > 0 {
-		// The draft.4 projection has no separate retention-exception state.
-		// A held recording remains in LocalRecordingsRemaining and therefore
-		// cannot reach this branch unless the underlying ledger is inconsistent.
-		state = "provider_pending"
-	} else if status.CompletedAt != nil {
-		state = "completed"
-		completedAt = status.CompletedAt
+	case status.CompletedAt != nil:
+		// No backup-retention ledger exists in Ghif, so a locally completed
+		// deletion must not be projected as fully completed.
+		state = "backup_retention_pending"
+	default:
+		// Fail closed while backup-retention inventory is unavailable.
+		state = "backup_retention_pending"
 	}
 	return remoteVaultAccountDeletionStatus{
 		DeletionID: status.DeletionID, State: state, RequestedAt: status.RequestedAt,
 		LocalCleanupRemaining: localRemaining, ProviderErasurePending: status.ProviderErasurePending,
+		BackupRetentionPending: nil, RetentionExceptionCount: status.RetentionExceptions,
 		CompletedAt: completedAt,
 	}
 }
