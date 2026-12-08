@@ -106,7 +106,8 @@ func TestRemoteVaultVerifiedMediaFullRangeIfRangeAndTenantIsolation(t *testing.T
 	}
 	invalidRange := download(owner, "bytes=0-1,4-5", "")
 	if invalidRange.Code != http.StatusRequestedRangeNotSatisfiable ||
-		invalidRange.Header().Get("Content-Range") != "bytes */"+strconv.Itoa(len(audio)) {
+		invalidRange.Header().Get("Content-Range") != "bytes */"+strconv.Itoa(len(audio)) ||
+		!strings.Contains(invalidRange.Body.String(), "RANGE_NOT_SATISFIABLE") {
 		t.Fatalf("multiple ranges must be rejected: status=%d headers=%v", invalidRange.Code, invalidRange.Header())
 	}
 	crossTenant := download(other, "", "")
