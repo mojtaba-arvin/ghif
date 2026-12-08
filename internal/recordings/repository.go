@@ -1128,11 +1128,30 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 					)`, recordingID); err != nil {
 				return err
 			}
-			if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID); err != nil {
+			var hasAccountDeletion, providerErasurePending bool
+			if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM account_deletion_requests WHERE user_id=$1)", userID).Scan(&hasAccountDeletion); err != nil {
 				return err
 			}
-			if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "deleted", "deletion_pending", "deleted", "system"); err != nil {
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(
+				SELECT 1 FROM processing_jobs WHERE recording_id=$1
+					AND (provider_session_id IS NOT NULL OR attempts>0)
+			)`, recordingID).Scan(&providerErasurePending); err != nil {
 				return err
+			}
+			// Account deletion has its own provider-reference aggregate. For an
+			// individual recording deletion, retain deletion_pending until a
+			// provider erasure receipt exists; no such receipt is currently
+			// available, so an attempted/accepted provider job remains pending.
+			if hasAccountDeletion || !providerErasurePending {
+				tag, updateErr := tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID)
+				if updateErr != nil {
+					return updateErr
+				}
+				if tag.RowsAffected() == 1 {
+					if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "deleted", "deletion_pending", "deleted", "system"); err != nil {
+						return err
+					}
+				}
 			}
 			if finalObjectKey != "" {
 				if _, err = tx.Exec(ctx, "DELETE FROM storage_objects WHERE object_key=$1", finalObjectKey); err != nil {
