@@ -60,3 +60,19 @@ Identical cursor retries under the same subject and filter are intentionally ide
 
 
 Cursor hardening validation is tracked in Ghif PR #150. The PR's exact-head tests cover authenticated ciphertext tampering, subject and page-size binding, 15-minute expiry, old-key overlap during rotation, and idempotent same-scope retry. The keyring must be configured by the operator; no default or committed key is provided.
+
+
+## Authenticated media download and restore
+
+The Remote Vault adapter exposes `GET /v1/recordings/{recording_id}/content` behind the existing bearer-authenticated route. It returns media bytes only when the authenticated subject and device own an uploaded, available recording. Missing/revoked bearer tokens are rejected by authentication before object-store access; another subject receives `404 NOT_FOUND`; a recording that is not available or has entered deletion receives `409 STATE_CONFLICT`.
+
+The adapter never redirects and never returns a public MinIO/S3 URL. Before sending bytes it checks the stored object size and SHA-256 metadata, reads the object into a permission-restricted temporary file, verifies the full byte count and SHA-256 against PostgreSQL, and then serves the requested representation. The temporary file is removed after the response.
+
+- Full response: `200`, `application/octet-stream`, exact `Content-Length`, strong SHA-256 `ETag`, and RFC 9530 `Content-Digest`.
+- One satisfiable byte range: `206`, exact `Content-Range`, range-specific `Content-Length` and `Content-Digest`, while retaining the strong full-object ETag.
+- Matching `If-Range`: honors Range; stale `If-Range`: ignores Range and returns the full `200` representation.
+- Multiple, malformed or unsatisfiable ranges: `416 RANGE_NOT_SATISFIABLE` with `Content-Range: bytes */<total>`.
+- A valid range larger than 8 MiB: `413 SIZE_LIMIT`; no partial bytes.
+- Responses use `Cache-Control: private, no-store` and `Accept-Ranges: bytes`.
+
+Account deletion revokes the user's sessions before cleanup begins. Backup retention or legal hold never restores download permission; the deleted account remains inaccessible even while the deletion receipt reports `backup_retention_pending` or `retention_exception`.
