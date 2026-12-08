@@ -5,9 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -139,6 +141,9 @@ func TestParseRemoteVaultByteRange(t *testing.T) {
 			start, length, err := parseRemoteVaultByteRange(test.value, test.size)
 			if (err != nil) != test.wantError {
 				t.Fatalf("range error=%v wantError=%v", err, test.wantError)
+			}
+			if test.name == "range over limit" && !errors.Is(err, ErrTooLarge) {
+				t.Fatalf("oversized range error=%v, want ErrTooLarge", err)
 			}
 			if !test.wantError && (start != test.wantStart || length != test.wantLength) {
 				t.Fatalf("range start=%d length=%d want %d/%d", start, length, test.wantStart, test.wantLength)
