@@ -36,7 +36,7 @@ The adapter is mounted below `/remote-vault`, so contract paths such as `/v1/ses
 | `DELETE /v1/recordings/{recordingID}` | Durable local deletion scheduling; returns deletion status |
 | `GET /v1/recording-deletions/{deletionID}` | Subject/device-scoped local deletion status |
 
-Upload and deletion routes are mounted by the proposed implementation branch. The completion operation binds one upload session to a durable, hashed idempotency key; retries with that key resume the same operation and a different key is rejected. Recording deletion status is derived from the durable recording state, cleanup ledger, and active retention-hold register. The `deletion_id` is the opaque recording ID; it reveals no storage identifiers.
+Upload and deletion routes are mounted by the proposed implementation branch. The completion operation binds one upload session to a durable, hashed idempotency key; retries with that key resume the same operation and a different key is rejected. Recording deletion status is derived from the durable recording state, cleanup ledger, provider-job references, and active retention-hold register. A provider job with an accepted/attempted external operation remains `pending` after local object cleanup until a provider erasure receipt can be verified; an active hold remains `retention_exception`. The `deletion_id` is the opaque recording ID; it reveals no storage identifiers.
 
 ## Known conformance gaps
 
