@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/mojtaba-arvin/ghif/internal/identity"
 )
 
