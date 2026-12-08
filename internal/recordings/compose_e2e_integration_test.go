@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -351,7 +352,7 @@ func TestComposeRemoteVaultFinalizeRecoveryAfterProcessRestart(t *testing.T) {
 		}
 	}
 
-	limits := Limits{MaxBytes: 128, PartBytes: 16, MaxParts: 8, SessionTTL: time.Hour, Retention: 24*time.Hour, MaxDuration: time.Hour}
+	limits := Limits{MaxBytes: 128, PartBytes: 16, MaxParts: 8, SessionTTL: time.Hour, Retention: 24 * time.Hour, MaxDuration: time.Hour}
 	// Recreate the service after all part writes, before finalization. PostgreSQL
 	// receipts and MinIO objects must be sufficient to resume without client guesswork.
 	restartedUploadService, err := NewService(pool, store, limits)
