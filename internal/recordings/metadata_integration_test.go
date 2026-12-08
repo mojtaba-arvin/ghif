@@ -1,10 +1,12 @@
 package recordings
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -59,10 +61,7 @@ func newMetadataIntegration(t *testing.T) (*MetadataService, *pgxpool.Pool, test
 	}
 	first := insertRecordingPrincipal(t, ctx, pool, tokenManager)
 	second := insertRecordingPrincipal(t, ctx, pool, tokenManager)
-	metadataService, err := NewMetadataService(pool, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
+	metadataService := newTestMetadataService(t, pool, time.Hour)
 	return metadataService, pool, first, second, ctx, authService
 }
 
@@ -427,5 +426,101 @@ func TestRemoteVaultUploadSessionInheritsOptionalMetadataHints(t *testing.T) {
 	if contentType == nil || *contentType != "audio/wav" || durationMS == nil || *durationMS != 1500 ||
 		recordedAt == nil || !recordedAt.Equal(time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)) {
 		t.Fatalf("upload did not preserve optional metadata hints: type=%v duration=%v recorded_at=%v", contentType, durationMS, recordedAt)
+	}
+}
+
+func newTestMetadataService(t *testing.T, pool *pgxpool.Pool, maxDuration time.Duration) *MetadataService {
+	t.Helper()
+	service, err := NewMetadataServiceWithCursorKeys(pool, maxDuration, "test-2026", map[string][]byte{
+		"test-2026": bytes.Repeat([]byte{0x41}, 32),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service
+}
+
+func TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation(t *testing.T) {
+	metadataService, _, first, second, ctx, _ := newMetadataIntegration(t)
+	duration := int64(500)
+	for i := 0; i < 3; i++ {
+		_, _, err := metadataService.Create(ctx, first.userID, first.deviceID,
+			fmt.Sprintf("cursor-aead-key-%08d", i),
+			MetadataCreateRequest{DurationMS: &duration})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := metadataService.List(ctx, first.userID, "", 1)
+	if err != nil || page.NextCursor == nil {
+		t.Fatalf("create first cursor page: page=%+v err=%v", page, err)
+	}
+	cursor := *page.NextCursor
+	if !strings.HasPrefix(cursor, "v1.test-2026.") {
+		t.Fatalf("cursor does not carry version and key ID: %q", cursor)
+	}
+
+	// A repeated identical cursor is an idempotent page retry; it cannot be
+	// replayed under another subject or a different query limit.
+	replay, err := metadataService.List(ctx, first.userID, cursor, 1)
+	if err != nil || len(replay.Items) != 1 {
+		t.Fatalf("same-scope cursor retry failed: page=%+v err=%v", replay, err)
+	}
+	if _, err = metadataService.List(ctx, second.userID, cursor, 1); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("cross-subject cursor replay error=%v, want ErrInvalidInput", err)
+	}
+	if _, err = metadataService.List(ctx, first.userID, cursor, 2); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("cross-filter cursor replay error=%v, want ErrInvalidInput", err)
+	}
+
+	parts := strings.Split(cursor, ".")
+	encoded := []byte(parts[2])
+	if len(encoded) < 2 {
+		t.Fatalf("unexpected short cursor payload: %q", cursor)
+	}
+	if encoded[0] == 'A' {
+		encoded[0] = 'B'
+	} else {
+		encoded[0] = 'A'
+	}
+	parts[2] = string(encoded)
+	tampered := strings.Join(parts, ".")
+	if _, err = metadataService.List(ctx, first.userID, tampered, 1); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("tampered cursor error=%v, want ErrInvalidInput", err)
+	}
+
+	// Key rotation retains the previous key for the 15-minute cursor overlap,
+	// while all newly issued cursors use the configured active key.
+	rotated, err := NewMetadataServiceWithCursorKeys(nil, time.Hour, "next-2026", map[string][]byte{
+		"test-2026": bytes.Repeat([]byte{0x41}, 32),
+		"next-2026": bytes.Repeat([]byte{0x42}, 32),
+	})
+	if err == nil {
+		t.Fatal("cursor service must still require a PostgreSQL pool")
+	}
+	rotated, err = NewMetadataServiceWithCursorKeys(metadataService.pool, time.Hour, "next-2026", map[string][]byte{
+		"test-2026": bytes.Repeat([]byte{0x41}, 32),
+		"next-2026": bytes.Repeat([]byte{0x42}, 32),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = rotated.decodeMetadataCursor(first.userID, cursor, 1); err != nil {
+		t.Fatalf("rotation overlap rejected old cursor: %v", err)
+	}
+	newCursor, err := rotated.encodeMetadataCursor(first.userID, page.Items[0].CreatedAt, page.Items[0].ID, 1)
+	if err != nil || !strings.HasPrefix(newCursor, "v1.next-2026.") {
+		t.Fatalf("new cursor did not use active rotation key: cursor=%q err=%v", newCursor, err)
+	}
+
+	originalTTL := metadataService.cursorTTL
+	metadataService.cursorTTL = -time.Second
+	expired, err := metadataService.encodeMetadataCursor(first.userID, page.Items[0].CreatedAt, page.Items[0].ID, 1)
+	metadataService.cursorTTL = originalTTL
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = metadataService.decodeMetadataCursor(first.userID, expired, 1); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expired cursor error=%v, want ErrInvalidInput", err)
 	}
 }

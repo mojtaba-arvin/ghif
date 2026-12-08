@@ -16,10 +16,7 @@ import (
 
 func TestRemoteVaultVerifiedMediaFullRangeIfRangeAndTenantIsolation(t *testing.T) {
 	recordingService, _, _, pool, owner, other, _, authService := newRecordingIntegrationWithAuth(t)
-	metadataService, err := NewMetadataService(pool, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
+	metadataService := newTestMetadataService(t, pool, time.Hour)
 	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
 	audio := syntheticWAV()
 	audioHash := sha256.Sum256(audio)

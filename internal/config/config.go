@@ -24,17 +24,19 @@ type Config struct {
 	S3Region        string
 	S3UseSSL        bool
 
-	AuthEnabled           bool
-	RemoteVaultAPIEnabled bool
-	OTPProvider           string
-	OTPPepper             []byte
-	RefreshTokenPepper    []byte
-	AccessTokenPrivateKey []byte
-	AccessTokenKeyID      string
-	AuthIssuer            string
-	AuthAudience          string
-	KavenegarAPIKey       string
-	KavenegarTemplate     string
+	AuthEnabled                  bool
+	RemoteVaultAPIEnabled        bool
+	RemoteVaultCursorActiveKeyID string
+	RemoteVaultCursorKeys        map[string][]byte
+	OTPProvider                  string
+	OTPPepper                    []byte
+	RefreshTokenPepper           []byte
+	AccessTokenPrivateKey        []byte
+	AccessTokenKeyID             string
+	AuthIssuer                   string
+	AuthAudience                 string
+	KavenegarAPIKey              string
+	KavenegarTemplate            string
 
 	TombstoneRegisterPath         string
 	TombstoneSigningPrivateKey    []byte
@@ -311,6 +313,16 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.RemoteVaultAPIEnabled && !cfg.AuthEnabled {
 		return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_API_ENABLED requires GHIF_AUTH_ENABLED=true")
 	}
+	if cfg.RemoteVaultAPIEnabled {
+		cfg.RemoteVaultCursorActiveKeyID = strings.TrimSpace(getenv("GHIF_REMOTE_VAULT_CURSOR_ACTIVE_KEY_ID"))
+		cfg.RemoteVaultCursorKeys, err = parseRemoteVaultCursorKeys(getenv("GHIF_REMOTE_VAULT_CURSOR_KEYS"))
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_CURSOR_KEYS: %w", err)
+		}
+		if _, ok := cfg.RemoteVaultCursorKeys[cfg.RemoteVaultCursorActiveKeyID]; !ok || cfg.RemoteVaultCursorActiveKeyID == "" {
+			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_CURSOR_ACTIVE_KEY_ID must name one key in GHIF_REMOTE_VAULT_CURSOR_KEYS")
+		}
+	}
 
 	cfg.TombstoneRegisterPath = strings.TrimSpace(getenv("GHIF_TOMBSTONE_REGISTER_PATH"))
 	tombstoneSigningKey := strings.TrimSpace(getenv("GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY"))
@@ -446,4 +458,44 @@ func parseInt(value string, fallback int) (int, error) {
 		return 0, fmt.Errorf("must be an integer")
 	}
 	return parsed, nil
+}
+
+func parseRemoteVaultCursorKeys(value string) (map[string][]byte, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, fmt.Errorf("must contain one or more key-id:base64 entries")
+	}
+	entries := strings.Split(value, ";")
+	if len(entries) > 4 {
+		return nil, fmt.Errorf("at most four cursor keys may be configured during rotation")
+	}
+	keys := make(map[string][]byte, len(entries))
+	for _, entry := range entries {
+		keyID, encoded, ok := strings.Cut(strings.TrimSpace(entry), ":")
+		if !ok || !validRemoteVaultCursorKeyID(keyID) {
+			return nil, fmt.Errorf("each entry must use a valid key-id:base64 format")
+		}
+		if _, exists := keys[keyID]; exists {
+			return nil, fmt.Errorf("duplicate cursor key ID %q", keyID)
+		}
+		key, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil || len(key) != 32 {
+			return nil, fmt.Errorf("cursor key %q must decode to exactly 32 bytes", keyID)
+		}
+		keys[keyID] = key
+	}
+	return keys, nil
+}
+
+func validRemoteVaultCursorKeyID(value string) bool {
+	if len(value) < 1 || len(value) > 32 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.') {
+			return false
+		}
+	}
+	return true
 }
