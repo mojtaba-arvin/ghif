@@ -882,10 +882,13 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 	if currentStatus == "deleted" {
 		return tx.Commit(ctx)
 	}
-	if currentStatus != "uploaded" && currentStatus != "deletion_pending" {
+	if currentStatus != "created" && currentStatus != "uploaded" && currentStatus != "deletion_pending" {
 		return ErrNotFound
 	}
 	if currentStatus == "uploaded" && objectKey == "" {
+		return ErrConflict
+	}
+	if currentStatus == "created" && objectKey != "" {
 		return ErrConflict
 	}
 	if s.tombstoneWriter != nil {
@@ -909,6 +912,15 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 				AND (e.expires_at IS NULL OR e.expires_at>now())
 		)`, recordingID); err != nil {
 		return err
+	}
+	if currentStatus == "created" {
+		if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "deletion_requested", "created", "deleted", "user"); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1", recordingID); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
 	}
 	if currentStatus == "deletion_pending" {
 		return tx.Commit(ctx)
