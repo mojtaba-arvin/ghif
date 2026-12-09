@@ -838,7 +838,6 @@ func TestRetentionHoldLifecycleIsWriteBeforeCommitAndFailsClosed(t *testing.T) {
 	}
 }
 
-
 func TestDeleteMetadataOnlyRecordingCompletesImmediately(t *testing.T) {
 	service, handler, _, pool, owner, _, ctx, _ := newRecordingIntegrationWithAuth(t)
 	recordingID, err := newUUID()
