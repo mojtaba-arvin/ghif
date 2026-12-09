@@ -34,6 +34,13 @@ class CommitMessageTests(unittest.TestCase):
         )
         self.assertIsNone(validate_commit_message(message))
 
+    def test_allows_standard_http_acronym_in_summary(self) -> None:
+        self.assertIsNone(
+            validate_commit_message(
+                "test(recordings): remove unrelated HTTP handler from service test"
+            )
+        )
+
     def test_rejects_unknown_type_and_malformed_header(self) -> None:
         for message in (
             "update(api): add a feature",
