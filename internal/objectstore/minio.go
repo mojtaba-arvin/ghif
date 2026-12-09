@@ -107,6 +107,45 @@ func (s *MinIO) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+func (s *MinIO) DeleteAllVersions(ctx context.Context, key string) error {
+	if err := validateKey(key); err != nil {
+		return err
+	}
+	for pass := 0; pass < 3; pass++ {
+		found := false
+		objects := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
+			Prefix: key, Recursive: true, WithVersions: true,
+		})
+		for object := range objects {
+			if object.Err != nil {
+				return fmt.Errorf("list object versions: %w", object.Err)
+			}
+			if object.Key != key {
+				continue
+			}
+			found = true
+			options := minio.RemoveObjectOptions{}
+			if object.VersionID != "" {
+				options.VersionID = object.VersionID
+			}
+			if err := s.client.RemoveObject(ctx, s.bucket, key, options); err != nil {
+				return fmt.Errorf("remove object version: %w", mapObjectError(err))
+			}
+		}
+		if found {
+			continue
+		}
+		if _, err := s.Head(ctx, key); err != nil {
+			if err == ErrObjectNotFound {
+				return nil
+			}
+			return fmt.Errorf("verify object absence after version deletion: %w", err)
+		}
+		return fmt.Errorf("object %q remains visible but no versions were listed", key)
+	}
+	return fmt.Errorf("object %q still has versions after repeated deletion", key)
+}
+
 func validateKey(key string) error {
 	if key == "" || strings.HasPrefix(key, "/") || strings.ContainsRune(key, 0) || path.Clean(key) != key || key == "." || strings.HasPrefix(key, "../") || key == ".." {
 		return fmt.Errorf("invalid object key")

@@ -143,7 +143,7 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 		return Recording{}, ErrStorageUnavailable
 	}
 	if headErr == nil {
-		if deleteErr := s.store.Delete(ctx, work.FinalObjectKey); deleteErr != nil && !errors.Is(deleteErr, objectstore.ErrObjectNotFound) {
+		if deleteErr := deleteObject(ctx, s.store, work.FinalObjectKey); deleteErr != nil && !errors.Is(deleteErr, objectstore.ErrObjectNotFound) {
 			return Recording{}, ErrStorageUnavailable
 		}
 	}
@@ -209,7 +209,7 @@ func (s *Service) ProcessCleanup(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err = s.store.Delete(ctx, key); err != nil && !errors.Is(err, objectstore.ErrObjectNotFound) {
+	if err = deleteObject(ctx, s.store, key); err != nil && !errors.Is(err, objectstore.ErrObjectNotFound) {
 		_ = s.RetryCleanup(ctx, jobID, leaseToken, "storage_delete_failed")
 		return ErrStorageUnavailable
 	}
@@ -288,4 +288,11 @@ func (s *Service) RunWorkers(ctx context.Context, logger *slog.Logger) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func deleteObject(ctx context.Context, store objectstore.Store, key string) error {
+	if versioned, ok := store.(objectstore.VersionedDeleter); ok {
+		return versioned.DeleteAllVersions(ctx, key)
+	}
+	return store.Delete(ctx, key)
 }
