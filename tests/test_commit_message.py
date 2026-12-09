@@ -34,6 +34,13 @@ class CommitMessageTests(unittest.TestCase):
         )
         self.assertIsNone(validate_commit_message(message))
 
+    def test_allows_remote_vault_product_name_in_summary(self) -> None:
+        self.assertIsNone(
+            validate_commit_message(
+                "fix(conformance): pin current Remote Vault contract"
+            )
+        )
+
     def test_allows_standard_http_acronym_in_summary(self) -> None:
         self.assertIsNone(
             validate_commit_message(
