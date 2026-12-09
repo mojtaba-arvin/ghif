@@ -9,7 +9,7 @@ The remote-vault-live-conformance workflow runs the pinned Kotlin and Swift Cont
 - Access-token signing keys, peppers, tombstone keys, cursor keys and MinIO credentials are generated per run. No repository secrets or production credentials are used.
 - Both adapters run with live-server, mutating-conformance and disposable-identity flags enabled.
 - The API base URL includes Ghif's /remote-vault mount prefix.
-- The contract checkout is pinned to commit 7c6cd3209dfaf50508a3b0cac84c30e0dbba31a6. Update this pin deliberately when the contract version changes.
+- The contract checkout is pinned to commit 9baab1348e2581edf9e1b6c8bae8e98dc0170b0a. Update this pin deliberately when the contract version changes.
 - PostgreSQL and MinIO are destroyed with the GitHub-hosted runner. The workflow never connects to an external provider or production bucket.
 
 The workflow validates the real Ghif HTTP boundary, authentication, tenant isolation, upload/finalize, media Range/If-Range/Content-Digest, recording deletion and account-deletion projections. It does not claim Deepgram erasure, off-host backup expiry, Object Lock or production operator evidence; those remain separate retention gates.
