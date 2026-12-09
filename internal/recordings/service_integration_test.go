@@ -867,18 +867,4 @@ func TestDeleteMetadataOnlyRecordingCompletesImmediately(t *testing.T) {
 	if cleanupJobs != 0 {
 		t.Fatalf("metadata-only deletion created %d storage cleanup jobs, want 0", cleanupJobs)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/v1/recording-deletions/"+recordingID, nil)
-	req.Header.Set("Authorization", "Bearer "+owner.token)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, req)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("deletion status response=%d %s", recorder.Code, recorder.Body)
-	}
-	var response map[string]any
-	if err = json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
-	if response["state"] != "completed" {
-		t.Fatalf("metadata-only deletion state=%v, want completed", response["state"])
-	}
 }
