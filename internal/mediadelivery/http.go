@@ -35,13 +35,13 @@ func NewHTTPHandler(pool *pgxpool.Pool, store objectstore.Store, authentication 
 }
 
 type asset struct {
-	status           string
-	deleted          bool
-	validationState  string
-	objectKey        string
-	size             int64
-	sha256           string
-	mimeType         string
+	status          string
+	deleted         bool
+	validationState string
+	objectKey       string
+	size            int64
+	sha256          string
+	mimeType        string
 }
 
 type byteRange struct {
