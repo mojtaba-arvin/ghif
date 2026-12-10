@@ -93,11 +93,14 @@ jobs:
           mkdir -p /tmp/ghif-conformance
           for name in GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY GHIF_AUTH_OTP_PEPPER GHIF_AUTH_REFRESH_PEPPER GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY; do
             value="$(openssl rand -base64 32 | tr -d '\n')"
+            echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"
           done
           cursor_key="$(openssl rand -base64 32 | tr -d '\n')"
+          echo "::add-mask::$cursor_key"
           echo "GHIF_REMOTE_VAULT_CURSOR_KEYS=conformance:$cursor_key" >> "$GITHUB_ENV"
           minio_password="$(openssl rand -base64 32 | tr -d '\n')"
+          echo "::add-mask::$minio_password"
           echo "GHIF_S3_SECRET_KEY=$minio_password" >> "$GITHUB_ENV"
           echo "MINIO_ROOT_PASSWORD=$minio_password" >> "$GITHUB_ENV"
 
