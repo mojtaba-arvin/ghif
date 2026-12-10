@@ -258,6 +258,42 @@ func TestAuthorizedMediaDeliveryVerifiesAndStreamsOnlyOwnedAssets(t *testing.T) 
 	}
 }
 
+func TestRemoteVaultMediaDeliveryReturnsStateConflictForUnavailableOwnedRecordings(t *testing.T) {
+	f := newDeliveryFixture(t)
+	remotePath := "/remote-vault/v1/recordings/" + f.recordingID + "/content"
+	states := []string{"created", "uploading", "finalizing", "deletion_pending", "deleted", "failed", "expired", "cancelled"}
+	for _, state := range states {
+		deleted := state == "deleted"
+		if _, err := f.pool.Exec(context.Background(),
+			"UPDATE recordings SET status=$2,deleted_at=CASE WHEN $3 THEN now() ELSE NULL END WHERE id=$1",
+			f.recordingID, state, deleted); err != nil {
+			t.Fatalf("set recording state %q: %v", state, err)
+		}
+		got := requestMedia(f.handler, remotePath, f.ownerToken)
+		if got.Code != http.StatusConflict || !strings.Contains(got.Body.String(), `"code":"STATE_CONFLICT"`) {
+			t.Fatalf("Remote Vault state %q status=%d body=%s, want 409 STATE_CONFLICT", state, got.Code, got.Body.String())
+		}
+	}
+	if _, err := f.pool.Exec(context.Background(),
+		"UPDATE recordings SET status='uploaded',deleted_at=NULL WHERE id=$1", f.recordingID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(context.Background(),
+		"UPDATE recording_media_validations SET state='rejected' WHERE recording_id=$1", f.recordingID); err != nil {
+		t.Fatal(err)
+	}
+	got := requestMedia(f.handler, remotePath, f.ownerToken)
+	if got.Code != http.StatusConflict || !strings.Contains(got.Body.String(), `"code":"STATE_CONFLICT"`) {
+		t.Fatalf("Remote Vault rejected media status=%d body=%s, want 409 STATE_CONFLICT", got.Code, got.Body.String())
+	}
+
+	// Preserve the legacy core media route's historical not-found projection.
+	legacy := requestMedia(f.handler, "/v1/recording-media/"+f.recordingID, f.ownerToken)
+	if legacy.Code != http.StatusNotFound {
+		t.Fatalf("legacy core route status=%d, want 404", legacy.Code)
+	}
+}
+
 func TestMediaDeliveryRejectsMissingCorruptAndDeletedObjects(t *testing.T) {
 	f := newDeliveryFixture(t)
 	path := "/v1/recording-media/" + f.recordingID
