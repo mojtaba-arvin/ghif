@@ -35,10 +35,13 @@ func NewHTTPHandler(pool *pgxpool.Pool, store objectstore.Store, authentication 
 }
 
 type asset struct {
-	objectKey string
-	size      int64
-	sha256    string
-	mimeType  string
+	status          string
+	deleted         bool
+	validationState string
+	objectKey       string
+	size            int64
+	sha256          string
+	mimeType        string
 }
 
 type byteRange struct {
@@ -65,20 +68,29 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(context.Background())
 
 	var item asset
-	err = tx.QueryRow(r.Context(), `SELECT r.object_key,r.actual_size,r.sha256_hex,v.verified_content_type
+	err = tx.QueryRow(r.Context(), `SELECT r.status,r.deleted_at IS NOT NULL,COALESCE(v.state,''),
+		r.object_key,r.actual_size,r.sha256_hex,COALESCE(v.verified_content_type,'')
 		FROM recordings r
 		JOIN devices d ON d.id=r.device_id
-		JOIN recording_media_validations v ON v.recording_id=r.id
+		LEFT JOIN recording_media_validations v ON v.recording_id=r.id
 		WHERE r.id=$1 AND r.user_id=$2 AND r.device_id=$3 AND d.revoked_at IS NULL
-			AND r.status='uploaded' AND r.deleted_at IS NULL AND v.state='accepted'
 		FOR SHARE OF r`, recordingID, principal.UserID, principal.DeviceID).
-		Scan(&item.objectKey, &item.size, &item.sha256, &item.mimeType)
+		Scan(&item.status, &item.deleted, &item.validationState,
+			&item.objectKey, &item.size, &item.sha256, &item.mimeType)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "not_found")
 		return
 	}
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "media_unavailable")
+		return
+	}
+	if item.status != "uploaded" || item.deleted || item.validationState != "accepted" {
+		if strings.HasPrefix(r.URL.Path, "/remote-vault/") {
+			writeError(w, http.StatusConflict, "state_conflict")
+		} else {
+			writeError(w, http.StatusNotFound, "not_found")
+		}
 		return
 	}
 	if item.objectKey == "" || item.size < 1 || item.size > h.maxBytes || !validSHA256(item.sha256) || item.mimeType != "audio/wav" {
@@ -289,6 +301,8 @@ func writeError(w http.ResponseWriter, status int, code string) {
 		remoteCode = "NOT_FOUND"
 	case "invalid_range":
 		remoteCode = "INVALID_RANGE"
+	case "state_conflict":
+		remoteCode = "STATE_CONFLICT"
 	}
 	identity.WriteRemoteVaultError(w, status, remoteCode, status >= http.StatusInternalServerError)
 }
