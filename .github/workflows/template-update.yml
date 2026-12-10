@@ -68,16 +68,23 @@ jobs:
             echo "Could not resolve the Bootstrap default branch." >&2
             exit 2
           fi
-          git -C "$source_dir" fetch --filter=blob:none --no-tags origin "$default_ref:refs/remotes/origin/bootstrap-default"
-          git -C "$source_dir" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/bootstrap-default
+          source_branch="${default_ref#refs/heads/}"
+          default_tracking_ref="refs/remotes/origin/$source_branch"
+          if [[ -z "$source_branch" || "$source_branch" == "$default_ref" ]] || ! git -C "$source_dir" check-ref-format "$default_tracking_ref"; then
+            echo "Resolved Bootstrap default branch does not produce a valid remote-tracking ref." >&2
+            exit 2
+          fi
+          git -C "$source_dir" fetch --filter=blob:none --no-tags origin "$default_ref:$default_tracking_ref"
+          git -C "$source_dir" symbolic-ref refs/remotes/origin/HEAD "$default_tracking_ref"
           if ! git -C "$source_dir" cat-file -e "$SOURCE_SHA^{commit}" 2>/dev/null; then
             echo "Requested Bootstrap commit is not reachable from the source default branch." >&2
             exit 2
           fi
-          if ! git -C "$source_dir" merge-base --is-ancestor "$SOURCE_SHA" refs/remotes/origin/HEAD; then
+          if ! git -C "$source_dir" merge-base --is-ancestor "$SOURCE_SHA" "$default_tracking_ref"; then
             echo "Requested Bootstrap commit is not an ancestor of the source default branch." >&2
             exit 2
           fi
+          echo "source_default_tracking_ref=$default_tracking_ref" >> "$GITHUB_STEP_SUMMARY"
           git -C "$source_dir" checkout --detach "$SOURCE_SHA"
           actual_sha="$(git -C "$source_dir" rev-parse HEAD)"
           if [[ "$actual_sha" != "$SOURCE_SHA" ]]; then
