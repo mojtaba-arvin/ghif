@@ -47,8 +47,8 @@ func runSnapshot(args []string, getenv environment, output io.Writer) error {
 		return errors.New("--backup-id must match the required GHIF_RESTORE_BACKUP_ID")
 	}
 	registerPath := strings.TrimSpace(getenv("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH"))
-	if registerPath == "" {
-		return errors.New("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH is required for an independent source register")
+	if registerPath == "" || !filepath.IsAbs(registerPath) {
+		return errors.New("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH must be an absolute path to the independent source register")
 	}
 	publicKey, err := restorePublicKey(getenv)
 	if err != nil {
@@ -128,8 +128,10 @@ func runApply(args []string, getenv environment, output io.Writer) error {
 		checkpoint.EventHash = events[plan.CheckpointSequence-1].EventHash
 	}
 	receiptPath := strings.TrimSpace(getenv("GHIF_TOMBSTONE_RECEIPT_PATH"))
-	if receiptPath == "" || !filepath.IsAbs(receiptPath) {
-		return errors.New("GHIF_TOMBSTONE_RECEIPT_PATH must be an absolute path separate from the event register")
+	if receiptPath == "" || !filepath.IsAbs(receiptPath) ||
+		filepath.Clean(receiptPath) == filepath.Clean(registerPath) ||
+		filepath.Clean(receiptPath) == filepath.Clean(*planPath) {
+		return errors.New("GHIF_TOMBSTONE_RECEIPT_PATH must be an absolute path separate from the plan and source register")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
