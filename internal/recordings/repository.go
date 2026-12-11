@@ -1000,6 +1000,11 @@ func (s *Service) FinalizeDeletionWithoutObject(ctx context.Context, userID, dev
 	if activeHold {
 		return ErrCleanupPending
 	}
+	if _, err = tx.Exec(ctx, `UPDATE account_deletion_provider_refs p SET state='pending',updated_at=now()
+		FROM processing_jobs j
+		WHERE p.processing_job_id=j.id AND j.recording_id=$1 AND p.state='retention_exception'`, recordingID); err != nil {
+		return err
+	}
 	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM account_deletion_requests WHERE user_id=$1)", userID).Scan(&hasAccountDeletion); err != nil {
 		return err
 	}
