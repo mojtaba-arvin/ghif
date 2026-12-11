@@ -22,7 +22,7 @@ type recordingTarget struct {
 }
 
 type holdTarget struct {
-	id, recordingID, ref, reasonCode, referenceHash, actorRole string
+	id, recordingID, ref, registerRef, reasonCode, referenceHash, actorRole string
 	expiresAt, releasedAt *time.Time
 	releasedBy, releaseReasonCode string
 }
@@ -190,10 +190,11 @@ func (t *Target) Snapshot(ctx context.Context) (tombstones.RestoreSnapshot, erro
 		var item holdTarget
 		if err = holdRows.Scan(&item.id, &item.recordingID, &item.reasonCode, &item.referenceHash,
 			&item.actorRole, &item.expiresAt, &item.releasedAt, &item.releasedBy,
-			&item.releaseReasonCode, &item.ref); err != nil {
+			&item.releaseReasonCode, &item.registerRef); err != nil {
 			holdRows.Close()
 			return tombstones.RestoreSnapshot{}, err
 		}
+		item.ref = item.registerRef
 		if item.ref == "" {
 			item.ref, err = tombstones.OpaqueRef(t.identifierKey, "hold", item.recordingID+"\x00"+item.id)
 			if err != nil {
@@ -457,6 +458,13 @@ func (t *Target) restoreHold(ctx context.Context, action tombstones.PlanAction, 
 			existing.actorRole != event.ActorRole || !sameTime(existing.expiresAt, event.ExpiresAt) {
 			return tombstones.ApplyActionResult{}, errors.New("restored retention hold conflicts with existing evidence")
 		}
+		if existing.registerRef == "" {
+			if _, err := t.pool.Exec(ctx, "UPDATE recording_retention_exceptions SET register_hold_ref=$2 WHERE id=$1 AND register_hold_ref IS NULL", existing.id, event.HoldRef); err != nil {
+				return tombstones.ApplyActionResult{}, err
+			}
+			existing.registerRef = event.HoldRef
+			t.holds[event.HoldRef] = existing
+		}
 		return tombstones.ApplyActionResult{Result: "already_applied"}, nil
 	}
 	record, ok := t.recordingsByRef[event.RecordingRef]
@@ -564,6 +572,7 @@ func (t *Target) releaseHold(ctx context.Context, action tombstones.PlanAction, 
 		return tombstones.ApplyActionResult{}, err
 	}
 	hold.ref = event.HoldRef
+	hold.registerRef = event.HoldRef
 	hold.releasedAt = &releasedAt
 	hold.releasedBy = event.ActorRole
 	hold.releaseReasonCode = event.ReasonCode
@@ -722,7 +731,8 @@ func (t *Target) verifyRestoredHold(ctx context.Context, event tombstones.Event)
 		return nil
 	}
 	if hold.reasonCode != event.ReasonCode || hold.referenceHash != event.ReferenceHash || hold.actorRole != event.ActorRole ||
-		hold.recordingID != t.recordingIDForRef(event.RecordingRef) || !sameTime(hold.expiresAt, event.ExpiresAt) {
+		hold.recordingID != t.recordingIDForRef(event.RecordingRef) || !sameTime(hold.expiresAt, event.ExpiresAt) ||
+		hold.registerRef != event.HoldRef {
 		return errors.New("restored retention hold does not match signed event evidence")
 	}
 	return nil
@@ -741,7 +751,7 @@ func (t *Target) verifyReleasedHold(ctx context.Context, event tombstones.Event)
 	}
 	if event.SchemaVersion == tombstones.SchemaVersion &&
 		(hold.releasedBy != event.ActorRole || hold.releaseReasonCode != event.ReasonCode ||
-			!hold.releasedAt.Equal(event.CreatedAt.UTC().Truncate(time.Microsecond))) {
+			hold.registerRef != event.HoldRef || !hold.releasedAt.Equal(event.CreatedAt.UTC().Truncate(time.Microsecond))) {
 		return errors.New("retention hold release does not match signed event evidence")
 	}
 	return nil
