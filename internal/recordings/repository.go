@@ -1016,11 +1016,25 @@ func (s *Service) FinalizeDeletionWithoutObject(ctx context.Context, userID, dev
 		return ErrCleanupPending
 	}
 	if objectKey != "" {
-		_, headErr := s.store.Head(ctx, objectKey)
-		if headErr == nil {
+		var cleanupSucceeded bool
+		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM recording_cleanup_jobs WHERE recording_id=$1 AND object_key=$2 AND state='succeeded')",
+			recordingID, objectKey).Scan(&cleanupSucceeded); err != nil {
+			return err
+		}
+		if !cleanupSucceeded {
 			return ErrCleanupPending
 		}
-		if !errors.Is(headErr, objectstore.ErrObjectNotFound) {
+		if versioned, ok := s.store.(objectstore.VersionPresence); ok {
+			present, versionErr := versioned.HasAnyVersion(ctx, objectKey)
+			if versionErr != nil {
+				return ErrStorageUnavailable
+			}
+			if present {
+				return ErrCleanupPending
+			}
+		} else if _, headErr := s.store.Head(ctx, objectKey); headErr == nil {
+			return ErrCleanupPending
+		} else if !errors.Is(headErr, objectstore.ErrObjectNotFound) {
 			return ErrStorageUnavailable
 		}
 		if _, err = tx.Exec(ctx, "DELETE FROM storage_objects WHERE object_key=$1", objectKey); err != nil {
