@@ -21,6 +21,17 @@ type MinIO struct {
 }
 
 func NewMinIO(ctx context.Context, cfg MinIOConfig) (*MinIO, error) {
+	return newMinIO(ctx, cfg, true)
+}
+
+// NewMinIOExistingBucket opens an already provisioned bucket without creating
+// one. Restore reconciliation must fail closed when the expected backup bucket
+// is missing; creating an empty bucket would make every object appear deleted.
+func NewMinIOExistingBucket(ctx context.Context, cfg MinIOConfig) (*MinIO, error) {
+	return newMinIO(ctx, cfg, false)
+}
+
+func newMinIO(ctx context.Context, cfg MinIOConfig, createBucket bool) (*MinIO, error) {
 	if cfg.Endpoint == "" || cfg.AccessKey == "" || cfg.SecretKey == "" || cfg.Bucket == "" {
 		return nil, fmt.Errorf("incomplete MinIO configuration")
 	}
@@ -33,6 +44,9 @@ func NewMinIO(ctx context.Context, cfg MinIOConfig) (*MinIO, error) {
 		return nil, fmt.Errorf("check object bucket: %w", err)
 	}
 	if !exists {
+		if !createBucket {
+			return nil, fmt.Errorf("required object bucket %q is missing", cfg.Bucket)
+		}
 		if err = client.MakeBucket(ctx, cfg.Bucket, minio.MakeBucketOptions{Region: cfg.Region}); err != nil {
 			existsAfterRace, checkErr := client.BucketExists(ctx, cfg.Bucket)
 			if checkErr != nil || !existsAfterRace {
@@ -105,6 +119,35 @@ func (s *MinIO) Delete(ctx context.Context, key string) error {
 		return mapObjectError(err)
 	}
 	return nil
+}
+
+// HasAnyVersion reports whether the exact key has any current, non-current
+// or delete-marker version. Restore planning must not mistake a missing current
+// object for fully erased versioned media.
+func (s *MinIO) HasAnyVersion(ctx context.Context, key string) (bool, error) {
+	if err := validateKey(key); err != nil {
+		return false, err
+	}
+	objects := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
+		Prefix: key, Recursive: true, WithVersions: true,
+	})
+	found := false
+	var listErr error
+	for object := range objects {
+		if object.Err != nil {
+			if listErr == nil {
+				listErr = mapObjectError(object.Err)
+			}
+			continue
+		}
+		if object.Key == key {
+			found = true
+		}
+	}
+	if listErr != nil {
+		return false, listErr
+	}
+	return found, nil
 }
 
 func (s *MinIO) DeleteAllVersions(ctx context.Context, key string) error {
