@@ -1,0 +1,467 @@
+openapi: 3.1.0
+info:
+  title: Ghif Mobile Client API
+  version: 1.0.0
+  description: |
+    Versioned client-facing contract for Android and iOS authentication and device
+    lifecycle. Ghif owns identity, sessions, devices and account deletion. This
+    contract does not expose database models or depend on Remote Vault.
+    OTP delivery in CI uses a fake provider; real SMS delivery is operator-managed.
+servers: []
+tags:
+  - name: Authentication
+  - name: Devices
+  - name: Account
+paths:
+  /v1/auth/otp/challenges:
+    post:
+      tags: [Authentication]
+      operationId: requestOtpChallenge
+      security: []
+      summary: Request an OTP challenge
+      description: |
+        Returns the same response shape regardless of whether the phone is already
+        associated with an account. Challenge lifetime is five minutes and resend
+        cooldown is sixty seconds. The phone number is never returned.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpChallengeRequest'
+      responses:
+        '202':
+          description: Challenge accepted for delivery
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpChallenge'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/DeliveryUnavailable'
+  /v1/auth/otp/verify:
+    post:
+      tags: [Authentication]
+      operationId: verifyOtpChallenge
+      security: []
+      summary: Verify an OTP challenge and issue a session
+      description: |
+        A challenge allows at most five verification attempts. On success, returns
+        a 15-minute access token and a one-time 256-bit refresh token. Device
+        registration during verification is optional; when supplied, the stable
+        client_device_id identifies the app installation and is scoped to the user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpVerifyRequest'
+      responses:
+        '200':
+          description: Tokens issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenSet'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/auth/refresh:
+    post:
+      tags: [Authentication]
+      operationId: refreshSession
+      security: []
+      summary: Rotate a refresh token
+      description: |
+        Refresh tokens are one-time, opaque 256-bit values with a 30-day session
+        lifetime. Rotation invalidates the previous access/refresh credentials.
+        Reuse of a consumed refresh token revokes its token family.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+                  minLength: 32
+      responses:
+        '200':
+          description: Rotated token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenSet'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/auth/session:
+    get:
+      tags: [Authentication]
+      operationId: inspectCurrentSession
+      security:
+        - bearerAuth: []
+      summary: Inspect the authenticated session
+      description: Returns only the current authenticated session and its bound device; response is not cacheable.
+      responses:
+        '200':
+          description: Current session projection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionProjection'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/auth/logout:
+    post:
+      tags: [Authentication]
+      operationId: logoutCurrentSession
+      security:
+        - bearerAuth: []
+      summary: Revoke the current session
+      responses:
+        '204':
+          description: Session revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/devices:
+    get:
+      tags: [Devices]
+      operationId: listDevices
+      security:
+        - bearerAuth: []
+      summary: List devices owned by the authenticated account
+      responses:
+        '200':
+          description: Owner-scoped device list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Device'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Devices]
+      operationId: registerDevice
+      security:
+        - bearerAuth: []
+      summary: Register or update the current app installation
+      description: |
+        Registration is idempotent for the same authenticated user and
+        client_device_id. Re-registering an existing installation updates its
+        display name/platform and reactivates a revoked device. Device identifiers
+        are app-installation identifiers, not IMEI, serial numbers or advertising IDs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRequest'
+      responses:
+        '200':
+          description: Registered device
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/devices/{deviceID}:
+    delete:
+      tags: [Devices]
+      operationId: revokeDevice
+      security:
+        - bearerAuth: []
+      summary: Revoke an owned device and its sessions
+      parameters:
+        - name: deviceID
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Device revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Device not found for the authenticated owner
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+  /v1/account:
+    delete:
+      tags: [Account]
+      operationId: requestAccountDeletion
+      security:
+        - bearerAuth: []
+      summary: Request account deletion
+      description: |
+        Requires explicit confirmation and a high-entropy 32-byte deletion receipt
+        supplied in X-Deletion-Receipt. The receipt is a secret and must not be
+        logged or persisted in plaintext. Local cleanup, provider erasure and
+        backup retention are distinct states; accepted does not mean all copies
+        have been erased.
+      parameters:
+        - name: X-Deletion-Receipt
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 40
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm]
+              properties:
+                confirm:
+                  type: boolean
+                  const: true
+      responses:
+        '202':
+          description: Deletion accepted; inspect status with the same receipt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionStatus'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Conflicting deletion receipt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+  /v1/account/deletion:
+    get:
+      tags: [Account]
+      operationId: getAccountDeletionStatus
+      security: []
+      summary: Read deletion status using the receipt
+      description: The high-entropy deletion receipt acts as the lookup credential. Do not log it or expose it in URLs.
+      parameters:
+        - name: X-Deletion-Receipt
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 40
+      responses:
+        '200':
+          description: Current local/provider deletion projection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    InvalidRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    Unauthorized:
+      description: Authentication or receipt validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    RateLimited:
+      description: Request or verification rate limit reached; resend cooldown is sixty seconds
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            example: 60
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    DeliveryUnavailable:
+      description: OTP delivery provider is unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+  schemas:
+    OtpChallengeRequest:
+      type: object
+      additionalProperties: false
+      required: [phone]
+      properties:
+        phone:
+          type: string
+          minLength: 3
+          maxLength: 32
+          description: E.164 or national-format phone number; use region when national format is supplied.
+        region:
+          type: string
+          maxLength: 8
+          description: Optional ISO 3166-1 alpha-2 region for national-format input.
+    OtpChallenge:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, expires_at]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        expires_at:
+          type: string
+          format: date-time
+    OtpVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, code]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+        client_device_id:
+          type: string
+          maxLength: 128
+        display_name:
+          type: string
+          maxLength: 128
+        platform:
+          type: string
+          enum: [android, ios, web, desktop, other]
+    TokenSet:
+      type: object
+      additionalProperties: false
+      required: [access_token, refresh_token, token_type, expires_at]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+          description: Opaque one-time secret; never log or persist in plaintext.
+        token_type:
+          type: string
+          const: Bearer
+        expires_at:
+          type: string
+          format: date-time
+    SessionProjection:
+      type: object
+      additionalProperties: false
+      required: [session_id, device_id, expires_at, active]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        device_id:
+          type: [string, 'null']
+          format: uuid
+        expires_at:
+          type: string
+          format: date-time
+        active:
+          type: boolean
+          const: true
+    DeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [client_device_id]
+      properties:
+        client_device_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        display_name:
+          type: string
+          maxLength: 128
+        platform:
+          type: string
+          enum: ['', android, ios, web, desktop, other]
+    Device:
+      type: object
+      required: [id, client_device_id, display_name, platform, created_at, last_seen_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        client_device_id:
+          type: string
+        display_name:
+          type: string
+        platform:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+    AccountDeletionStatus:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [local_cleanup_pending, retention_exception, provider_pending, completed]
+        requested_at:
+          type: string
+          format: date-time
+        local_recordings_remaining:
+          type: integer
+          minimum: 0
+        pending_storage_cleanup:
+          type: integer
+          minimum: 0
+        provider_erasure_pending:
+          type: integer
+          minimum: 0
+        retention_exceptions:
+          type: integer
+          minimum: 0
+        completed_at:
+          type: [string, 'null']
+          format: date-time
+    AuthError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [invalid_request, unauthorized, deletion_conflict, not_found, rate_limited, delivery_unavailable, internal_error]
