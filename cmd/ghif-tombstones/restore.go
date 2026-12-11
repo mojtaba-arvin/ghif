@@ -248,7 +248,7 @@ func writeRestoreSnapshot(output io.Writer, snapshot tombstones.RestoreSnapshot)
 	hash := snapshot.RegisterHash
 	input := restoreSnapshotInput{
 		BackupID: snapshot.BackupID, RegisterSequence: &sequence, RegisterHash: &hash,
-		Accounts: make([]restoreSnapshotAccount, 0, len(snapshot.Accounts)),
+		Accounts:   make([]restoreSnapshotAccount, 0, len(snapshot.Accounts)),
 		Recordings: make([]restoreSnapshotRecording, 0, len(snapshot.Recordings)),
 	}
 	for _, account := range snapshot.Accounts {
