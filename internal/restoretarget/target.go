@@ -17,6 +17,8 @@ import (
 
 type recordingTarget struct {
 	id, userID, deviceID, objectKey, status, accountRef string
+	objectPresent bool
+	resultRows, providerReferences int
 }
 
 type holdTarget struct {
@@ -166,6 +168,7 @@ func (t *Target) Snapshot(ctx context.Context) (tombstones.RestoreSnapshot, erro
 		mapped := recordingTarget{
 			id: item.id, userID: item.userID, deviceID: item.deviceID,
 			objectKey: item.objectKey, status: item.status, accountRef: accountRef,
+			objectPresent: objectPresent, resultRows: item.resultRows, providerReferences: item.providerReferences,
 		}
 		t.recordingsByRef[ref] = mapped
 		t.recordingsByID[item.id] = mapped
@@ -266,7 +269,11 @@ func (t *Target) VerifyEvent(ctx context.Context, event tombstones.Event, plan t
 			return tombstones.ApplyActionResult{Result: "already_applied"}, nil
 		}
 		if holdRef, active := t.activeHoldForRecording(record.id); active {
-			action := tombstones.PlanAction{RecordingRef: event.RecordingRef, HoldRef: holdRef}
+			action := tombstones.PlanAction{
+				RecordingRef: event.RecordingRef, HoldRef: holdRef,
+				ObjectPresent: record.objectPresent, ResultRows: record.resultRows,
+				ProviderReferences: record.providerReferences,
+			}
 			if err := t.verifyPreservedRecording(ctx, action); err != nil {
 				return tombstones.ApplyActionResult{}, err
 			}
