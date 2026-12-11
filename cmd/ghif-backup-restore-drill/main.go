@@ -384,7 +384,6 @@ func run(ctx context.Context) error {
 		defer cancel()
 		_ = client.RemoveObject(cleanupCtx, targetBucket, objectKey, minio.RemoveObjectOptions{})
 		_ = client.RemoveObject(cleanupCtx, targetBucket, otherObjectKey, minio.RemoveObjectOptions{})
-		_ = client.RemoveObject(cleanupCtx, targetBucket, corruptKey, minio.RemoveObjectOptions{})
 		_ = client.RemoveBucket(cleanupCtx, targetBucket)
 	}()
 	restoredFile, err := os.Open(backupDir + "/media.wav")
@@ -456,9 +455,12 @@ func run(ctx context.Context) error {
 	}
 	defer restorePool.Close()
 	restoreStore, err := objectstore.NewMinIOExistingBucket(ctx, objectstore.MinIOConfig{
-		Endpoint: strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://"),
-		AccessKey: accessKey, SecretKey: secretKey, Bucket: targetBucket,
-		Region: "us-east-1", UseSSL: useSSL,
+		Endpoint:  strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://"),
+		AccessKey: accessKey,
+		SecretKey: secretKey,
+		Bucket:    targetBucket,
+		Region:    "us-east-1",
+		UseSSL:    useSSL,
 	})
 	if err != nil {
 		return fmt.Errorf("open restored object bucket without creating it: %w", err)
