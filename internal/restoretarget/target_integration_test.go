@@ -235,3 +235,71 @@ func TestTargetRestoresAndPreservesV2RetentionHoldDuringAccountDeletion(t *testi
 		t.Fatalf("account deletion state = %q, want retention_exception", deletionState)
 	}
 }
+
+func seedRestoreEmptyRecording(t *testing.T, ctx context.Context, pool *pgxpool.Pool) (string, string) {
+	t.Helper()
+	userID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deviceID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordingID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact := strings.ReplaceAll(userID, "-", "")
+	if _, err = pool.Exec(ctx, "INSERT INTO users(id,phone_e164) VALUES($1,$2)", userID, "+1999"+compact[:10]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "INSERT INTO devices(id,user_id,client_device_id,display_name,platform) VALUES($1,$2,$3,'Restore empty device','other')",
+		deviceID, userID, "restore-empty-"+compact[:10]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "INSERT INTO recordings(id,user_id,device_id,status,content_type,expected_size,expected_sha256) "+
+		"VALUES($1,$2,$3,'failed','audio/wav',1,$4)", recordingID, userID, deviceID, strings.Repeat("0", 64)); err != nil {
+		t.Fatal(err)
+	}
+	return userID, recordingID
+}
+
+func TestTargetFinalizesAccountDeletionForRecordingWithoutLocalObject(t *testing.T) {
+	ctx, pool, store := newRestoreIntegration(t)
+	userID, recordingID := seedRestoreEmptyRecording(t, ctx, pool)
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identifierKey := bytes.Repeat([]byte{0x73}, 32)
+	registerPath := filepath.Join(t.TempDir(), "register.jsonl")
+	writer, err := tombstones.NewWriter(registerPath, privateKey, identifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendAccountDeleted(userID); err != nil {
+		t.Fatal(err)
+	}
+	events, err := tombstones.Verify(registerPath, publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evaluatedAt := time.Now().UTC().Add(time.Second)
+	target, snapshot, checkpoint, plan := newRestorePlan(t, ctx, pool, store, identifierKey, events, publicKey, "restore-empty-account-test", evaluatedAt)
+	receiptPath := filepath.Join(t.TempDir(), "receipts.jsonl")
+	if _, err = tombstones.ApplyReadOnlyPlan(ctx, plan, events, publicKey, checkpoint, snapshot,
+		target, receiptPath, identifierKey, plan.PlanHash, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	var recordingStatus, deletionState string
+	if err = pool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", recordingID).Scan(&recordingStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, "SELECT deletion_state FROM users WHERE id=$1", userID).Scan(&deletionState); err != nil {
+		t.Fatal(err)
+	}
+	if recordingStatus != "deleted" || deletionState != "completed" {
+		t.Fatalf("empty account deletion did not finalize: recording=%q account=%q", recordingStatus, deletionState)
+	}
+}
