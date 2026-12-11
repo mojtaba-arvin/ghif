@@ -1,18 +1,16 @@
 package identity
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestHTTPGetSessionRequiresBearerAndReturnsCurrentPrincipalProjection(t *testing.T) {
-	service, fake, _ := newIntegrationIdentity(t)
-	tokens := requestAndVerify(t, service, fake, contextForTest(t), "+1 202 555 0196", "192.0.2.196", &DeviceInput{
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0196", "192.0.2.196", &DeviceInput{
 		ClientDeviceID: "mobile-session-inspection", DisplayName: "Test phone", Platform: "ios",
 	})
 	handler := NewHTTPHandler(service)
@@ -65,11 +63,4 @@ func TestHTTPGetSessionRequiresBearerAndReturnsCurrentPrincipalProjection(t *tes
 	if afterLogoutResponse.Code != http.StatusUnauthorized {
 		t.Fatalf("session remained inspectable after logout: status=%d body=%s", afterLogoutResponse.Code, afterLogoutResponse.Body.String())
 	}
-}
-
-func contextForTest(t *testing.T) context.Context {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	t.Cleanup(cancel)
-	return ctx
 }
