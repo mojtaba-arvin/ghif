@@ -127,6 +127,25 @@ jobs:
           docker logs ghif-conformance-minio
           exit 1
 
+      - name: Record disposable image digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          postgres_repo_digests="$(docker image inspect postgres:17.2 --format '{{range .RepoDigests}}{{println .}}{{end}}')"
+          postgres_image_digest="$(printf '%s\n' "$postgres_repo_digests" | sed -n '1p' | tr -d '\r')"
+          test -n "$postgres_image_digest"
+          swift_image="swift:6.0.3-jammy@sha256:ae8eacc602559b7060d5aabdfcdf69f79a9fcaac778162ec1be291b71c018331"
+          docker pull "$swift_image" >/dev/null
+          {
+            echo "### Disposable conformance inputs"
+            echo "- Ghif source SHA: $(git rev-parse HEAD)"
+            echo "- Contract source SHA: $(git -C remote-vault-contract rev-parse HEAD)"
+            echo "- PostgreSQL image: $postgres_image_digest (resolved from postgres:17.2; pin this exact digest after qualification)"
+            echo "- MinIO image: ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9"
+            echo "- Swift image: $swift_image"
+            echo "- Kotlin compiler archive SHA-256: eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27"
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'POSTGRES_IMAGE_DIGEST=%s\nSWIFT_IMAGE=%s\n' "$postgres_image_digest" "$swift_image"
       - name: Build and start Ghif
         shell: bash
         run: |
