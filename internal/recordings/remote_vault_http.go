@@ -112,6 +112,11 @@ func (s *Service) handleRemoteVaultUploadCreate(w http.ResponseWriter, r *http.R
 	}
 	var request remoteVaultUploadCreateRequest
 	if err := decodeRecordingJSON(w, r, &request); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "SIZE_LIMIT", false)
+			return
+		}
 		identity.WriteRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
 		return
 	}
