@@ -381,6 +381,11 @@ func run(ctx context.Context) error {
 	if _, err = sourceConn.Exec(ctx, "DELETE FROM recordings WHERE id=$1", recordingID); err != nil {
 		return fmt.Errorf("delete source recording after backup: %w", err)
 	}
+	for _, fixture := range holdFixtures {
+		if _, err = sourceConn.Exec(ctx, "DELETE FROM recordings WHERE id=$1", fixture.recordingID); err != nil {
+			return fmt.Errorf("delete source %s-hold recording after backup: %w", fixture.kind, err)
+		}
+	}
 	if _, err = sourceConn.Exec(ctx, "DELETE FROM devices WHERE id=$1", deviceID); err != nil {
 		return fmt.Errorf("delete source device after backup: %w", err)
 	}
