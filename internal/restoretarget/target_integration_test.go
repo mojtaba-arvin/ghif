@@ -104,7 +104,7 @@ func newRestorePlan(t *testing.T, ctx context.Context, pool *pgxpool.Pool, store
 func TestTargetAppliesRecordingDeletionAndVerifiesLocalCleanup(t *testing.T) {
 	ctx, pool, store := newRestoreIntegration(t)
 	userID, _, recordingID, objectKey := seedRestoreRecording(t, ctx, pool, store)
-	otherUserID, _, otherRecordingID, otherObjectKey := seedRestoreRecording(t, ctx, pool, store)
+	_, _, otherRecordingID, otherObjectKey := seedRestoreRecording(t, ctx, pool, store)
 	otherJobID, err := newUUID()
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +116,6 @@ func TestTargetAppliesRecordingDeletionAndVerifiesLocalCleanup(t *testing.T) {
 		otherJobID, otherRecordingID, otherObjectKey); err != nil {
 		t.Fatal(err)
 	}
-	_ = otherUserID
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
