@@ -31,6 +31,14 @@ type applyCommandSummary struct {
 	Summary         tombstones.ReceiptSummary `json:"summary"`
 }
 
+type restoreVerificationSummary struct {
+	Verified        bool   `json:"verified"`
+	ReceiptSequence uint64 `json:"receipt_sequence"`
+	AppliedThrough  uint64 `json:"applied_through_sequence"`
+	PlanHash        string `json:"plan_hash"`
+	BackupID        string `json:"backup_id"`
+}
+
 func runSnapshot(args []string, getenv environment, output io.Writer) error {
 	flags := flag.NewFlagSet("snapshot", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -149,6 +157,10 @@ func runApply(args []string, getenv environment, output io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("apply verified restore plan: %w", err)
 	}
+	receipt, err = tombstones.VerifyRestoreReceipt(registerPath, receiptPath, publicKey, identifierKey, plan.BackupID)
+	if err != nil {
+		return fmt.Errorf("verify receipt coverage of current register head: %w", err)
+	}
 	summary := applyCommandSummary{
 		ReceiptSequence: receipt.Sequence, AppliedThrough: receipt.AppliedThrough,
 		PlanHash: receipt.PlanHash, Summary: receipt.Summary,
@@ -157,6 +169,41 @@ func runApply(args []string, getenv environment, output io.Writer) error {
 	encoder.SetIndent("", "  ")
 	if err = encoder.Encode(summary); err != nil {
 		return errors.New("restore apply summary could not be written")
+	}
+	return nil
+}
+
+func runVerifyRestore(args []string, getenv environment, output io.Writer) error {
+	if len(args) != 0 {
+		return errors.New("usage: ghif-tombstones verify-restore")
+	}
+	backupID := strings.TrimSpace(getenv("GHIF_RESTORE_BACKUP_ID"))
+	registerPath := strings.TrimSpace(getenv("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH"))
+	receiptPath := strings.TrimSpace(getenv("GHIF_TOMBSTONE_RECEIPT_PATH"))
+	if backupID == "" || registerPath == "" || !filepath.IsAbs(registerPath) ||
+		receiptPath == "" || !filepath.IsAbs(receiptPath) ||
+		filepath.Clean(registerPath) == filepath.Clean(receiptPath) {
+		return errors.New("verify-restore requires a backup ID and distinct absolute source-register and receipt paths")
+	}
+	publicKey, err := restorePublicKey(getenv)
+	if err != nil {
+		return err
+	}
+	identifierKey, err := base64.StdEncoding.DecodeString(strings.TrimSpace(getenv("GHIF_RESTORE_IDENTIFIER_HMAC_KEY")))
+	if err != nil || len(identifierKey) < 32 {
+		return errors.New("GHIF_RESTORE_IDENTIFIER_HMAC_KEY must be base64-encoded HMAC key bytes of at least 32 bytes")
+	}
+	receipt, err := tombstones.VerifyRestoreReceipt(registerPath, receiptPath, publicKey, identifierKey, backupID)
+	if err != nil {
+		return fmt.Errorf("verify restore receipt against current register head: %w", err)
+	}
+	encoder := json.NewEncoder(output)
+	encoder.SetIndent("", "  ")
+	if err = encoder.Encode(restoreVerificationSummary{
+		Verified: true, ReceiptSequence: receipt.Sequence, AppliedThrough: receipt.AppliedThrough,
+		PlanHash: receipt.PlanHash, BackupID: receipt.BackupID,
+	}); err != nil {
+		return errors.New("restore verification summary could not be written")
 	}
 	return nil
 }
