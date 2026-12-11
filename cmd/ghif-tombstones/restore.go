@@ -42,9 +42,13 @@ func runSnapshot(args []string, getenv environment, output io.Writer) error {
 	if strings.TrimSpace(*backupID) == "" {
 		return errors.New("--backup-id is required")
 	}
-	registerPath := restoreRegisterPath(getenv)
+	configuredBackup := strings.TrimSpace(getenv("GHIF_RESTORE_BACKUP_ID"))
+	if configuredBackup == "" || configuredBackup != *backupID {
+		return errors.New("--backup-id must match the required GHIF_RESTORE_BACKUP_ID")
+	}
+	registerPath := strings.TrimSpace(getenv("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH"))
 	if registerPath == "" {
-		return errors.New("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH or GHIF_TOMBSTONE_REGISTER_PATH is required")
+		return errors.New("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH is required for an independent source register")
 	}
 	publicKey, err := restorePublicKey(getenv)
 	if err != nil {
@@ -93,12 +97,17 @@ func runApply(args []string, getenv environment, output io.Writer) error {
 	if *confirmedHash != plan.PlanHash {
 		return tombstones.ErrPlanConfirmationRequired
 	}
-	if configuredBackup := strings.TrimSpace(getenv("GHIF_RESTORE_BACKUP_ID")); configuredBackup != "" && configuredBackup != plan.BackupID {
-		return errors.New("restore plan backup_id does not match GHIF_RESTORE_BACKUP_ID")
+	configuredBackup := strings.TrimSpace(getenv("GHIF_RESTORE_BACKUP_ID"))
+	if configuredBackup == "" || configuredBackup != plan.BackupID {
+		return errors.New("restore plan backup_id must match the required GHIF_RESTORE_BACKUP_ID")
 	}
-	registerPath := restoreRegisterPath(getenv)
+	reconciliationRequired, parseErr := strconv.ParseBool(strings.TrimSpace(getenv("GHIF_RESTORE_RECONCILIATION_REQUIRED")))
+	if parseErr != nil || !reconciliationRequired {
+		return errors.New("GHIF_RESTORE_RECONCILIATION_REQUIRED=true is required while applying a restore plan")
+	}
+	registerPath := strings.TrimSpace(getenv("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH"))
 	if registerPath == "" {
-		return errors.New("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH or GHIF_TOMBSTONE_REGISTER_PATH is required")
+		return errors.New("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH is required for an independent source register")
 	}
 	publicKey, err := restorePublicKey(getenv)
 	if err != nil {
