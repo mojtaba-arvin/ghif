@@ -325,7 +325,7 @@ func (t *Target) Summary(ctx context.Context, plan tombstones.ReadOnlyPlan) (tom
 				accountIDs[id] = struct{}{}
 			}
 		}
-		if event.RecordingRef != "" {
+		if event.EventType == "recording_deleted" && event.RecordingRef != "" {
 			if record, ok := t.recordingsByRef[event.RecordingRef]; ok {
 				recordingIDs[record.id] = struct{}{}
 			}
