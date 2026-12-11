@@ -1,6 +1,6 @@
 # Ghif mobile client integration architecture
 
-- Status: Proposed; implementation tracked by [#174](https://github.com/mojtaba-arvin/ghif/issues/174) and [#175](https://github.com/mojtaba-arvin/ghif/issues/175).
+- Status: Accepted by product direction; implementation tracked by [#174](https://github.com/mojtaba-arvin/ghif/issues/174) and [#175](https://github.com/mojtaba-arvin/ghif/issues/175).
 - Owners: Ghif owns server identity, device, event and KPI contracts; Android/iOS repositories own branded build configurations and client adapters.
 - Contract boundary: Remote Vault remains independent and optional.
 
