@@ -3,13 +3,11 @@ name: Pull request policy
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
-  push:
-    branches-ignore:
-      - main
 
-# Keep only the newest run per PR or per pushed branch; push and PR gates remain separate.
+# PR is the single source of validation. Feature-branch push runs duplicated
+# the same expensive checks and did not protect the default branch.
 concurrency:
-  group: ghif-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: ghif-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:
@@ -17,6 +15,47 @@ permissions:
   pull-requests: read
 
 jobs:
+  changes:
+    name: Classify changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      docs: ${{ steps.classify.outputs.docs }}
+      go: ${{ steps.classify.outputs.go }}
+      compose: ${{ steps.classify.outputs.compose }}
+      container: ${{ steps.classify.outputs.container }}
+      full: ${{ steps.classify.outputs.full }}
+    steps:
+      - name: Check out exact PR head and comparison history
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths (unknown paths fail closed)
+        id: classify
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git diff --name-only --no-renames "${BASE_SHA}...${HEAD_SHA}" | python3 scripts/classify_ci_changes.py --github-output "$GITHUB_OUTPUT"
+      - name: Record selected validation plan
+        env:
+          DOCS: ${{ steps.classify.outputs.docs }}
+          GO: ${{ steps.classify.outputs.go }}
+          COMPOSE: ${{ steps.classify.outputs.compose }}
+          CONTAINER: ${{ steps.classify.outputs.container }}
+          FULL: ${{ steps.classify.outputs.full }}
+        run: |
+          {
+            echo "### Selected CI plan"
+            echo "- Documentation: $DOCS"
+            echo "- Go validation: $GO"
+            echo "- Compose E2E: $COMPOSE"
+            echo "- Container validation: $CONTAINER"
+            echo "- Fail-closed full validation: $FULL"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   branch-name:
     name: Branch name
     runs-on: ubuntu-latest
@@ -24,11 +63,11 @@ jobs:
       - name: Check out exact PR head
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Validate human branch name
         env:
-          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
+          BRANCH_NAME: ${{ github.head_ref }}
         run: python3 scripts/check_branch_name.py "$BRANCH_NAME"
 
   commit-message:
@@ -40,20 +79,36 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - name: Run validator unit tests
+      - name: Run policy validator unit tests
         run: python3 -m unittest discover -s tests -v
       - name: Validate PR title and every commit
-        if: github.event_name == 'pull_request'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 scripts/check_pr_commit_messages.py
-      - name: Validate pushed commit message
-        if: github.event_name == 'push'
-        run: python3 scripts/check_commit_message.py --message "$(git log -1 --format=%s)"
+
+  docs-validation:
+    name: Documentation validation
+    needs: [changes]
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out exact PR head and comparison history
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check documentation diff for whitespace errors
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git diff --check "${BASE_SHA}...${HEAD_SHA}"
 
   go-test:
     name: Go tests
+    needs: [changes]
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -97,10 +152,6 @@ jobs:
           done
           docker logs ghif-minio
           exit 1
-      - name: Diagnose Go formatting
-        run: |
-          files="$(gofmt -l .)"
-          if [ -n "$files" ]; then gofmt -d $files; fi
       - name: Verify formatting
         run: make fmt-check
       - name: Run unit, race and local integration tests
@@ -125,13 +176,15 @@ jobs:
 
   compose-e2e:
     name: Compose end-to-end
+    needs: [changes]
+    if: needs.changes.outputs.compose == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Check out exact PR head
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Run upload-to-result Compose scenario
         run: docker compose -f compose.yaml -f compose.e2e.yaml run --build --rm e2e-test
@@ -141,13 +194,15 @@ jobs:
 
   container-images:
     name: Container images
+    needs: [changes]
+    if: needs.changes.outputs.container == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Check out exact PR head
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Build API image
         run: docker build --pull --target api --build-arg VCS_REF="${GITHUB_SHA}" -t ghif-api:test .
@@ -226,9 +281,9 @@ jobs:
         run: docker compose down -v
 
   policy-gate:
-    name: ${{ github.event_name == 'push' && 'Branch push policy gate' || 'Pull request policy gate' }}
+    name: Pull request policy gate
     if: always()
-    needs: [branch-name, commit-message, go-test, compose-e2e, container-images]
+    needs: [changes, branch-name, commit-message, docs-validation, go-test, compose-e2e, container-images]
     runs-on: ubuntu-latest
     steps:
       - name: Check out exact PR head
@@ -236,10 +291,21 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - name: Require all policy validation jobs
+      - name: Require every applicable policy validation
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
           BRANCH_RESULT: ${{ needs.branch-name.result }}
           COMMIT_RESULT: ${{ needs.commit-message.result }}
+          DOCS_RESULT: ${{ needs.docs-validation.result }}
           GO_RESULT: ${{ needs.go-test.result }}
+          COMPOSE_RESULT: ${{ needs.compose-e2e.result }}
           CONTAINER_RESULT: ${{ needs.container-images.result }}
-        run: python3 scripts/check_policy_gate.py "$BRANCH_RESULT" "$COMMIT_RESULT" "$GO_RESULT" "$CONTAINER_RESULT"
+          DOCS_REQUIRED: ${{ needs.changes.outputs.docs }}
+          GO_REQUIRED: ${{ needs.changes.outputs.go }}
+          COMPOSE_REQUIRED: ${{ needs.changes.outputs.compose }}
+          CONTAINER_REQUIRED: ${{ needs.changes.outputs.container }}
+        run: |
+          python3 scripts/check_policy_gate.py \
+            "$CHANGES_RESULT" "$BRANCH_RESULT" "$COMMIT_RESULT" \
+            "$DOCS_RESULT" "$GO_RESULT" "$COMPOSE_RESULT" "$CONTAINER_RESULT" \
+            "$DOCS_REQUIRED" "$GO_REQUIRED" "$COMPOSE_REQUIRED" "$CONTAINER_REQUIRED"
