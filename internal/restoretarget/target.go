@@ -44,7 +44,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, store objectstore.Store, ident
 		return nil, tombstones.RestoreSnapshot{}, errors.New("restore target configuration or checkpoint is invalid")
 	}
 	service, err := recordings.NewService(pool, store, recordings.Limits{
-		MaxBytes: 1, PartBytes: 1, MaxParts: 1,
+		MaxBytes: 16, PartBytes: 16, MaxParts: 1,
 		SessionTTL: time.Hour, Retention: time.Hour, MaxDuration: time.Hour,
 	})
 	if err != nil {
