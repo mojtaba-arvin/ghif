@@ -401,6 +401,9 @@ func (t *Target) fenceAccount(ctx context.Context, action tombstones.PlanAction,
 		}
 		return tombstones.ApplyActionResult{}, fmt.Errorf("fence restored account: %w", err)
 	}
+	if err = t.identity.RefreshAccountDeletionState(ctx, userID); err != nil {
+		return tombstones.ApplyActionResult{}, fmt.Errorf("refresh restored account fence: %w", err)
+	}
 	return tombstones.ApplyActionResult{Result: "applied"}, nil
 }
 
