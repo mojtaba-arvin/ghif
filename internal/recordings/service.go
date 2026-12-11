@@ -202,9 +202,41 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 }
 
 func (s *Service) ProcessCleanup(ctx context.Context) error {
-	jobID, key, recordingID, leaseToken, err := s.ClaimCleanup(ctx)
-	if errors.Is(err, ErrNotFound) {
+	return s.processCleanup(ctx, "")
+}
+
+// ProcessCleanupForRecording drains only one recording's cleanup jobs and
+// refuses success if any job remains leased, delayed or otherwise incomplete.
+func (s *Service) ProcessCleanupForRecording(ctx context.Context, recordingID string) error {
+	if !validUUID(recordingID) {
 		return ErrNotFound
+	}
+	for {
+		err := s.processCleanup(ctx, recordingID)
+		if !errors.Is(err, ErrNotFound) {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		var pending bool
+		if err = s.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded')", recordingID).Scan(&pending); err != nil {
+			return err
+		}
+		if pending {
+			return ErrCleanupPending
+		}
+		return nil
+	}
+}
+
+func (s *Service) processCleanup(ctx context.Context, onlyRecordingID string) error {
+	var jobID, key, recordingID, leaseToken string
+	var err error
+	if onlyRecordingID == "" {
+		jobID, key, recordingID, leaseToken, err = s.ClaimCleanup(ctx)
+	} else {
+		jobID, key, recordingID, leaseToken, err = s.ClaimCleanupForRecording(ctx, onlyRecordingID)
 	}
 	if err != nil {
 		return err
