@@ -1,6 +1,6 @@
 # Restore reconciliation operator runbook
 
-Status: **draft / fail-closed**. Read-only planning, the append-only signed receipt ledger, receipt-chain verification, a repeatable read-only PostgreSQL/MinIO snapshot exporter, a scoped PostgreSQL/MinIO apply target and the operator snapshot/apply commands are implemented in the #116 delivery branch. Both API and processing-worker startup paths enforce the opt-in receipt gate. The disposable restore-from-before-deletion drill (#117) and final operator acceptance remain outstanding. This is not permission to expose a restored instance.
+Status: **implementation merged; operator procedure remains fail-closed**. PR #184 merged the concrete PostgreSQL/MinIO snapshot exporter and apply target, scoped cleanup, v2 hold reconstruction/release, fail-closed legacy handling and snapshot/apply/verify-restore CLI at `f73f8688706656ede5a94e6789f84f18698b9208`. Both API and processing-worker startup paths enforce the opt-in receipt gate. The #117 disposable drill now exercises the restored target, partial-failure retry, repeated replay, tenant isolation and active/released/expired holds; its first exact-head CI run passed, and current-main revalidation is in progress. This runbook is not permission to expose a restored instance.
 
 Parent: Ghif #88. Delivery is split across #111 (signed hold lifecycle), #115 (read-only plan), #116 (explicit apply and signed receipt), #117 (disposable restore harness) and this runbook (#118).
 
@@ -8,7 +8,7 @@ Parent: Ghif #88. Delivery is split across #111 (signed hold lifecycle), #115 (r
 
 A PostgreSQL dump and MinIO bucket mirror are one paired point-in-time backup. The independent deletion register and its signing/HMAC keys are a separate recovery source. Restoring an older pair without replay can resurrect an account, recording, transcript/result or processing reference deleted after the backup checkpoint.
 
-**Until #115 and #116 are merged and the #117 restore-from-before-deletion drill passes, keep the restored API, ingress and all workers stopped.** Verifying the register signature alone is not reconciliation.
+**For every real recovery, keep the restored API, ingress and all workers stopped until the independent register has been replayed against the selected paired backup, the signed receipt covers the current register head, and the operator has completed readiness checks.** Verifying the register signature alone is not reconciliation.
 
 ## Before restore
 
@@ -73,7 +73,7 @@ A schema-v2 hold created after the backup must be reconstructed with its validat
 
 ## Plan, review, apply and receipt
 
-The deterministic planner, live PostgreSQL/MinIO snapshot exporter, concrete apply target and snapshot, plan, apply, verify-restore and verify-receipts CLI commands are available. The #116 apply coordinator enforces exact plan-hash confirmation, a matching GHIF_RESTORE_BACKUP_ID, the restore startup fence, independent source-register path, per-action verification, scoped cleanup, idempotent retry after partial failure, per-event outcomes and receipt append only after successful verification. A missing object bucket fails closed; the apply command never creates an empty replacement bucket. VerifyRestoreReceipt rejects a receipt that does not cover the current register head. The #117 restore-from-before-deletion drill remains outstanding. A hand-written or incomplete snapshot is not recovery evidence. Do not start the restored service until the full workflow and restore drill pass.
+The deterministic planner, live PostgreSQL/MinIO snapshot exporter, concrete apply target and snapshot, plan, apply, verify-restore and verify-receipts CLI commands are available. The #116 apply coordinator enforces exact plan-hash confirmation, a matching GHIF_RESTORE_BACKUP_ID, the restore startup fence, independent source-register path, per-action verification, scoped cleanup, idempotent retry after partial failure, per-event outcomes and receipt append only after successful verification. A missing object bucket fails closed; the apply command never creates an empty replacement bucket. VerifyRestoreReceipt rejects a receipt that does not cover the current register head. The #117 drill exercises six signed events and nine planned actions against a restored PostgreSQL/MinIO pair. It injects a partial failure after recording cleanup, proves no receipt is written on failure, retries the same plan, repeats replay, verifies tenant isolation, preserves active-hold media in `deletion_pending`, and cleans released/expired hold media while retaining their evidence. A hand-written or incomplete snapshot is not recovery evidence. The drill is disposable CI evidence, not production RPO/RTO proof.
 
 1. **Snapshot and plan (#115/#116):** run snapshot against the restored PostgreSQL database and existing MinIO bucket. It reads a repeatable read-only database view, checks object presence and emits only opaque HMAC references and aggregate state. The independent register path and GHIF_RESTORE_BACKUP_ID are mandatory; the snapshot's backup_id, register_sequence and register_hash bind to the selected paired backup checkpoint. Review the generated file, then run plan with a fixed RFC3339 evaluation time. Do not substitute a hand-written or incomplete snapshot.
 
@@ -159,7 +159,7 @@ GHIF_RESTORE_IDENTIFIER_HMAC_KEY="$RESTORE_IDENTIFIER_HMAC_KEY" \
 `verify-receipts` verifies the receipt ledger chain; `verify-restore` additionally checks the exact backup ID, current register head, checkpoint hash, source-key fingerprint and fully applied event range. The API and worker startup gate independently repeat this coverage check. Keep the gate enabled until both processes start successfully.
 
 4. **Receipt:** the signed append-only receipt ledger and chain verifier are implemented. The coordinator emits one outcome per replay event and appends only after all target actions are verified. The startup helper additionally checks backup ID, checkpoint hash and current register head; API/worker startup verification is wired and remains mandatory in restored deployments.
-5. **Restore drill (#117):** restore a backup taken before deletion, replay the later tombstones, repeat the replay, inject partial failure and prove that deleted content cannot reappear while held content remains protected.
+5. **Restore drill (#117):** restore a backup taken before deletion, replay the later tombstones against the real PostgreSQL/MinIO target, repeat the replay, inject partial failure and retry the same plan, prove unrelated tenant isolation, preserve active-held media, and verify released/expired hold cleanup. The drill must verify the signed receipt against the independent register head.
 
 Only after all five steps pass may the operator proceed to readiness checks and controlled ingress restoration. Enable processing workers last, after provider credentials and tenant mapping are separately validated.
 
