@@ -53,6 +53,14 @@ class CIChangeClassifierTests(unittest.TestCase):
         self.assertTrue(plan.docs and plan.go and plan.compose and plan.container)
         self.assertFalse(plan.full)
 
+    def test_full_validation_does_not_drop_documentation_checks(self) -> None:
+        plan = classify_paths([".github/workflows/pull-request.yml", "docs/operations.md"])
+        self.assertTrue(plan.full and plan.docs and plan.go and plan.compose and plan.container)
+
+    def test_unknown_paths_preserve_docs_in_mixed_changes(self) -> None:
+        plan = classify_paths(["docs/operations.md", "new-runtime-config.toml"])
+        self.assertTrue(plan.full and plan.docs and plan.go and plan.compose and plan.container)
+
     def test_empty_input_fails_closed(self) -> None:
         self.assertTrue(classify_paths([]).full)
 
