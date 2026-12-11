@@ -115,6 +115,31 @@ func TestRemoteVaultVerifiedMediaFullRangeIfRangeAndTenantIsolation(t *testing.T
 	}
 }
 
+func TestRemoteVaultUnavailableMetadataRecordingReturnsStateConflict(t *testing.T) {
+	recordingService, _, _, pool, owner, _, _, authService := newRecordingIntegrationWithAuth(t)
+	metadataService := newTestMetadataService(t, pool, time.Hour)
+	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
+
+	created := remoteVaultRecordingRequest(t, handler, http.MethodPost, "/v1/recordings", owner, `{}`, "media-download-unavailable-0001")
+	if created.Code != http.StatusCreated {
+		t.Fatalf("metadata create status=%d body=%s", created.Code, created.Body.String())
+	}
+	var recording remoteVaultRecordingResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &recording); err != nil {
+		t.Fatal(err)
+	}
+	if recording.RecordingID == "" || recording.State != "created" {
+		t.Fatalf("unexpected metadata-only recording: %+v", recording)
+	}
+
+	unavailable := remoteVaultRecordingRequest(t, handler, http.MethodGet,
+		"/v1/recordings/"+recording.RecordingID+"/content", owner, "", "")
+	if unavailable.Code != http.StatusConflict || !strings.Contains(unavailable.Body.String(), `"code":"STATE_CONFLICT"`) {
+		t.Fatalf("unavailable metadata recording download status=%d body=%s, want 409 STATE_CONFLICT",
+			unavailable.Code, unavailable.Body.String())
+	}
+}
+
 func TestParseRemoteVaultByteRange(t *testing.T) {
 	tests := []struct {
 		name       string
