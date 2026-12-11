@@ -18,28 +18,28 @@ import (
 
 type recordingTarget struct {
 	id, userID, deviceID, objectKey, status, accountRef string
-	objectPresent bool
-	resultRows, providerReferences int
+	objectPresent                                       bool
+	resultRows, providerReferences                      int
 }
 
 type holdTarget struct {
 	id, recordingID, ref, registerRef, reasonCode, referenceHash, actorRole string
-	expiresAt, releasedAt *time.Time
-	releasedBy, releaseReasonCode string
+	expiresAt, releasedAt                                                   *time.Time
+	releasedBy, releaseReasonCode                                           string
 }
 
 type Target struct {
-	pool *pgxpool.Pool
-	store objectstore.Store
-	identifierKey []byte
-	plan tombstones.ReadOnlyPlan
-	events []tombstones.Event
-	identity *identity.Repository
-	recordings *recordings.Service
-	accounts map[string]string
+	pool            *pgxpool.Pool
+	store           objectstore.Store
+	identifierKey   []byte
+	plan            tombstones.ReadOnlyPlan
+	events          []tombstones.Event
+	identity        *identity.Repository
+	recordings      *recordings.Service
+	accounts        map[string]string
 	recordingsByRef map[string]recordingTarget
-	recordingsByID map[string]recordingTarget
-	holds map[string]holdTarget
+	recordingsByID  map[string]recordingTarget
+	holds           map[string]holdTarget
 }
 
 func New(ctx context.Context, pool *pgxpool.Pool, store objectstore.Store, identifierKey []byte, plan tombstones.ReadOnlyPlan, events []tombstones.Event) (*Target, tombstones.RestoreSnapshot, error) {
@@ -78,7 +78,7 @@ func (t *Target) Snapshot(ctx context.Context) (tombstones.RestoreSnapshot, erro
 
 	snapshot := tombstones.RestoreSnapshot{
 		BackupID: t.plan.BackupID, RegisterSequence: t.plan.CheckpointSequence,
-		Accounts: make([]tombstones.SnapshotAccount, 0),
+		Accounts:   make([]tombstones.SnapshotAccount, 0),
 		Recordings: make([]tombstones.SnapshotRecording, 0),
 	}
 	if t.plan.CheckpointSequence > 0 {
@@ -118,7 +118,7 @@ func (t *Target) Snapshot(ctx context.Context) (tombstones.RestoreSnapshot, erro
 
 	type row struct {
 		id, userID, deviceID, objectKey, status string
-		resultRows, providerReferences int
+		resultRows, providerReferences          int
 	}
 	recordRows, err := tx.Query(ctx, "SELECT r.id::text,r.user_id::text,r.device_id::text,COALESCE(r.object_key,''),r.status,"+
 		"(SELECT count(*) FROM processing_results pr WHERE pr.recording_id=r.id),"+
