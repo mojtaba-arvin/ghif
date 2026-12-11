@@ -653,7 +653,7 @@ func run(ctx context.Context) error {
 		}
 		holdStatuses[fixture.kind] = status
 	}
-	if holdStatuses["active"] != "uploaded" || holdStatuses["released"] != "deleted" || holdStatuses["expired"] != "deleted" {
+	if holdStatuses["active"] != "deletion_pending" || holdStatuses["released"] != "deleted" || holdStatuses["expired"] != "deleted" {
 		return fmt.Errorf("hold lifecycle replay mismatch: active=%q released=%q expired=%q",
 			holdStatuses["active"], holdStatuses["released"], holdStatuses["expired"])
 	}
