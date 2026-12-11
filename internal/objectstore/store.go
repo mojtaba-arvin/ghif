@@ -28,3 +28,7 @@ type Store interface {
 type VersionedDeleter interface {
 	DeleteAllVersions(context.Context, string) error
 }
+
+type VersionPresence interface {
+	HasAnyVersion(context.Context, string) (bool, error)
+}
