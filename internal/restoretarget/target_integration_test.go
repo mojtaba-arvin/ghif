@@ -14,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"\n\t"github.com/mojtaba-arvin/ghif/internal/database"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mojtaba-arvin/ghif/internal/database"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 )
