@@ -52,6 +52,7 @@ func NewHTTPHandler(service *Service) http.Handler {
 	mux.HandleFunc("POST /v1/auth/otp/challenges", service.handleRequestOTP)
 	mux.HandleFunc("POST /v1/auth/otp/verify", service.handleVerifyOTP)
 	mux.HandleFunc("POST /v1/auth/refresh", service.handleRefresh)
+	mux.Handle("GET /v1/auth/session", service.requireAuth(http.HandlerFunc(service.handleGetSession)))
 	mux.Handle("POST /v1/auth/logout", service.requireAuth(http.HandlerFunc(service.handleLogout)))
 	mux.Handle("DELETE /v1/account", service.requireAuth(http.HandlerFunc(service.handleDeleteAccount)))
 	mux.HandleFunc("GET /v1/account/deletion", service.handleGetAccountDeletionStatus)
