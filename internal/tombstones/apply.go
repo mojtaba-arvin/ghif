@@ -158,6 +158,9 @@ func ApplyReadOnlyPlan(
 			return ReconciliationReceipt{}, ErrReceiptAlreadyAdvanced
 		}
 	}
+	if err = validateLegacyHoldReleaseEvidence(events, checkpoint.Sequence, snapshot); err != nil {
+		return ReconciliationReceipt{}, fmt.Errorf("%w: %v", ErrApplyBlocked, err)
+	}
 
 	outcomes := make([]ReceiptOutcome, 0, plan.Summary.EventsToReplay)
 	preservedRecordings := make(map[string]struct{})
@@ -402,6 +405,27 @@ func verifyTargetForExistingReceipt(
 		}
 		if hasPreservedAction != (outcome.Result == "preserved") {
 			return ErrApplyTargetMismatch
+		}
+	}
+	return nil
+}
+
+func validateLegacyHoldReleaseEvidence(events []Event, checkpointSequence uint64, snapshot RestoreSnapshot) error {
+	holds := make(map[string]SnapshotHold)
+	for _, recording := range snapshot.Recordings {
+		for _, hold := range recording.Holds {
+			holds[hold.Ref] = hold
+		}
+	}
+	for _, event := range events {
+		if event.Sequence <= checkpointSequence || event.EventType != "retention_hold_released" ||
+			event.SchemaVersion != LegacySchemaVersion {
+			continue
+		}
+		hold, ok := holds[event.HoldRef]
+		if !ok || hold.ReleasedAt == nil || hold.ReleasedBy == "" ||
+			hold.ReleaseReasonCode != event.ReasonCode {
+			return errors.New("legacy v1 retention hold release lacks reconstructable release evidence; manual recovery is required")
 		}
 	}
 	return nil
