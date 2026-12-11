@@ -133,3 +133,21 @@ func TestRunVerifyRestoreRequiresIndependentRegisterAndReceipt(t *testing.T) {
 		t.Fatal("failed verification must not emit a success summary")
 	}
 }
+
+func TestRunApplyRequiresAbsoluteIndependentRegisterPath(t *testing.T) {
+	path, plan := validRestorePlanFile(t)
+	values := map[string]string{
+		"GHIF_RESTORE_BACKUP_ID": "backup-test",
+		"GHIF_RESTORE_RECONCILIATION_REQUIRED": "true",
+		"GHIF_RESTORE_TOMBSTONE_REGISTER_PATH": "relative/register.jsonl",
+	}
+	var output bytes.Buffer
+	err := run([]string{"apply", "--plan-file", path, "--confirm-plan-hash", plan.PlanHash},
+		func(key string) string { return values[key] }, &output)
+	if err == nil || !strings.Contains(err.Error(), "absolute path") {
+		t.Fatalf("apply must require an absolute independent register path: %v", err)
+	}
+	if output.Len() != 0 {
+		t.Fatal("failed apply must not emit a success summary")
+	}
+}
