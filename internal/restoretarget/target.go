@@ -483,8 +483,8 @@ func (t *Target) restoreHold(ctx context.Context, action tombstones.PlanAction, 
 		return tombstones.ApplyActionResult{Result: "already_applied"}, nil
 	}
 	record, ok := t.recordingsByRef[event.RecordingRef]
-	if !ok {
-		return tombstones.ApplyActionResult{}, errors.New("retention hold recording is absent from restore snapshot")
+	if !ok || record.accountRef != event.AccountRef {
+		return tombstones.ApplyActionResult{}, errors.New("retention hold recording owner is absent or mismatched in restore snapshot")
 	}
 	tx, err := t.pool.Begin(ctx)
 	if err != nil {
@@ -557,8 +557,8 @@ func (t *Target) releaseHold(ctx context.Context, action tombstones.PlanAction, 
 		return tombstones.ApplyActionResult{}, errors.New("legacy hold release has no reconstructable actor metadata")
 	}
 	record, ok := t.recordingsByID[hold.recordingID]
-	if !ok {
-		return tombstones.ApplyActionResult{}, errors.New("retention hold recording is absent")
+	if !ok || record.accountRef != event.AccountRef || t.recordingIDForRef(event.RecordingRef) != hold.recordingID {
+		return tombstones.ApplyActionResult{}, errors.New("retention hold recording owner or reference is mismatched")
 	}
 	tx, err := t.pool.Begin(ctx)
 	if err != nil {
