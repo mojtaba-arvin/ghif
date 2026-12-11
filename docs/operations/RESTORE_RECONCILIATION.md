@@ -1,6 +1,6 @@
 # Restore reconciliation operator runbook
 
-Status: **implementation merged; operator procedure remains fail-closed**. PR #184 merged the concrete PostgreSQL/MinIO snapshot exporter and apply target, scoped cleanup, v2 hold reconstruction/release, fail-closed legacy handling and snapshot/apply/verify-restore CLI at `f73f8688706656ede5a94e6789f84f18698b9208`. Both API and processing-worker startup paths enforce the opt-in receipt gate. The #117 disposable drill now exercises the restored target, partial-failure retry, repeated replay, tenant isolation and active/released/expired holds; its first exact-head CI run passed, and current-main revalidation is in progress. This runbook is not permission to expose a restored instance.
+Status: **implementation and disposable drill verified; operator procedure remains fail-closed**. PR #184 merged the concrete PostgreSQL/MinIO snapshot exporter and apply target, scoped cleanup, v2 hold reconstruction/release, fail-closed legacy handling and snapshot/apply/verify-restore CLI at `f73f8688706656ede5a94e6789f84f18698b9208`. PR #188 merged the full #117 backup/restore drill and this runbook at `37ea60a5e292788b465624f344883dfe7e71b0dd`. The six-event/nine-action drill, partial-failure retry, repeated replay, tenant isolation, active/released/expired holds, signed receipt, Go/race, Compose, multi-architecture images, documentation and policy checks all passed in current-main workflow run [#48817501877](https://github.com/mojtaba-arvin/ghif/actions/runs/48817501877) on head `038efd47895cae2186401c5f696ebbae06756e11`. Both API and processing-worker startup paths enforce the opt-in receipt gate. This is not permission to expose a restored instance or a production RPO/RTO claim.
 
 Parent: Ghif #88. Delivery is split across #111 (signed hold lifecycle), #115 (read-only plan), #116 (explicit apply and signed receipt), #117 (disposable restore harness) and this runbook (#118).
 
@@ -181,6 +181,8 @@ Only after all five steps pass may the operator proceed to readiness checks and 
 - Keep the register append-only. Never truncate it, rewrite an earlier event or move an immutable tag/receipt to hide a failure.
 
 ## Evidence record
+
+The 2026-12-11 disposable drill is recorded in [PR #188](https://github.com/mojtaba-arvin/ghif/pull/188) and [workflow run #48817501877](https://github.com/mojtaba-arvin/ghif/actions/runs/48817501877). Its synthetic CI timings and fixtures must not be used as production RPO/RTO or provider-erasure evidence.
 
 For each drill, record only:
 - exact Ghif commit and workflow run;
