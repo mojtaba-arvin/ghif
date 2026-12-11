@@ -471,6 +471,9 @@ func run(ctx context.Context) error {
 		defer cancel()
 		_ = client.RemoveObject(cleanupCtx, targetBucket, objectKey, minio.RemoveObjectOptions{})
 		_ = client.RemoveObject(cleanupCtx, targetBucket, otherObjectKey, minio.RemoveObjectOptions{})
+		for _, fixture := range holdFixtures {
+			_ = client.RemoveObject(cleanupCtx, targetBucket, fixture.objectKey, minio.RemoveObjectOptions{})
+		}
 		_ = client.RemoveBucket(cleanupCtx, targetBucket)
 	}()
 	restoredFile, err := os.Open(backupDir + "/media.wav")
@@ -493,6 +496,18 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("restore unrelated tenant media fixture: %w", err)
 	}
 	_ = otherRestoredFile.Close()
+	for _, fixture := range holdFixtures {
+		holdFile, openErr := os.Open(filepath.Join(backupDir, "media-hold-"+fixture.kind+".wav"))
+		if openErr != nil {
+			return openErr
+		}
+		if _, err = client.PutObject(ctx, targetBucket, fixture.objectKey, holdFile, int64(len(objectBytes)),
+			minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
+			_ = holdFile.Close()
+			return fmt.Errorf("restore %s-hold media fixture: %w", fixture.kind, err)
+		}
+		_ = holdFile.Close()
+	}
 	restoredObject, err := client.GetObject(ctx, targetBucket, objectKey, minio.GetObjectOptions{})
 	if err != nil {
 		return fmt.Errorf("read restored media fixture: %w", err)
@@ -566,9 +581,14 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("build live restore plan from restored snapshot: %w", err)
 	}
-	if plan.Summary.EventsToReplay != 2 || plan.Summary.Actions != 2 || len(plan.Conflicts) != 0 {
-		return fmt.Errorf("live restore plan is not the expected two-action replay: events=%d actions=%d conflicts=%d",
-			plan.Summary.EventsToReplay, plan.Summary.Actions, len(plan.Conflicts))
+	if plan.Summary.EventsToReplay != len(events) || plan.Summary.Actions == 0 {
+		return fmt.Errorf("live restore plan does not cover the complete register: events=%d actions=%d",
+			plan.Summary.EventsToReplay, plan.Summary.Actions)
+	}
+	for _, conflict := range plan.Conflicts {
+		if conflict.Code != "active_hold_preserved" {
+			return fmt.Errorf("live restore plan contains unexpected conflict %q", conflict.Code)
+		}
 	}
 	receiptPath := filepath.Join(registerDir, "receipts.jsonl")
 	faultTarget := &failOnceTarget{target: applyTarget, operation: "fence_account"}
