@@ -100,6 +100,19 @@ func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadS
 	return mux
 }
 
+func decodeRemoteVaultRecordingJSON(w http.ResponseWriter, r *http.Request, destination any) error {
+	// Reject declared oversized bodies before json.Decoder can read or buffer them.
+	if r.ContentLength > maxCreateBody {
+		return ErrTooLarge
+	}
+	err := decodeRecordingJSON(w, r, destination)
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) {
+		return ErrTooLarge
+	}
+	return err
+}
+
 func (s *Service) handleRemoteVaultUploadCreate(w http.ResponseWriter, r *http.Request) {
 	principal, ok := identity.PrincipalFromContext(r.Context())
 	if !ok {
@@ -111,7 +124,11 @@ func (s *Service) handleRemoteVaultUploadCreate(w http.ResponseWriter, r *http.R
 		return
 	}
 	var request remoteVaultUploadCreateRequest
-	if err := decodeRecordingJSON(w, r, &request); err != nil {
+	if err := decodeRemoteVaultRecordingJSON(w, r, &request); err != nil {
+		if errors.Is(err, ErrTooLarge) {
+			identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "SIZE_LIMIT", false)
+			return
+		}
 		identity.WriteRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
 		return
 	}
@@ -153,7 +170,11 @@ func (s *MetadataService) handleRemoteVaultCreate(w http.ResponseWriter, r *http
 	}
 
 	var request MetadataCreateRequest
-	if err := decodeRecordingJSON(w, r, &request); err != nil {
+	if err := decodeRemoteVaultRecordingJSON(w, r, &request); err != nil {
+		if errors.Is(err, ErrTooLarge) {
+			identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "SIZE_LIMIT", false)
+			return
+		}
 		identity.WriteRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
 		return
 	}
