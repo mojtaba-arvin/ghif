@@ -98,6 +98,12 @@ func (s *Service) handleRemoteVaultRequestAccountDeletion(w http.ResponseWriter,
 	if !authenticated {
 		status, err := s.ReplayRemoteVaultAccountDeletion(r.Context(), receipt, idempotencyKey)
 		if err != nil {
+			// An unauthenticated retry cannot start a new deletion. Treat an
+			// unknown receipt as a conflict rather than exposing whether it
+			// belongs to an existing account-deletion operation.
+			if errors.Is(err, ErrDeletionReceiptInvalid) {
+				err = ErrDeletionConflict
+			}
 			writeRemoteVaultAccountDeletionError(w, err)
 			return
 		}

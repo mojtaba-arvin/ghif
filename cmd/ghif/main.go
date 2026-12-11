@@ -171,11 +171,6 @@ func main() {
 			}
 			v1Routes.Handle("GET /v1/recording-media/{recordingID}", mediaDelivery)
 			v1Routes.Handle("GET /v1/recording-downloads/{recordingID}", mediaDelivery)
-			if cfg.RemoteVaultAPIEnabled {
-				// The versioned Remote Vault contract exposes media through the
-				// authenticated same-origin content resource, never an object URL.
-				v1Routes.Handle("GET /remote-vault/v1/recordings/{recordingID}/content", mediaDelivery)
-			}
 			logger.Info("recording ingestion and media delivery APIs enabled")
 		}
 		applicationRoutes = v1Routes
