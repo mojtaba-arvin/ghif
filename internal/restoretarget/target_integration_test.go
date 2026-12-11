@@ -38,6 +38,11 @@ func newRestoreIntegration(t *testing.T) (context.Context, *pgxpool.Pool, *objec
 	if err = database.MigrateUp(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
+	// The integration database is disposable and shared by tests in this package.
+	// Reset relational fixtures so each register is complete for the snapshot it plans.
+	if _, err = pool.Exec(ctx, "TRUNCATE TABLE users CASCADE"); err != nil {
+		t.Fatalf("reset disposable restore integration database: %v", err)
+	}
 	store, err := objectstore.NewMinIO(ctx, objectstore.MinIOConfig{
 		Endpoint: endpoint, AccessKey: os.Getenv("GHIF_TEST_S3_ACCESS_KEY"),
 		SecretKey: os.Getenv("GHIF_TEST_S3_SECRET_KEY"), Bucket: bucket, Region: "us-east-1",
