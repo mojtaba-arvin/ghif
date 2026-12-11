@@ -145,11 +145,37 @@ func run(ctx context.Context) error {
 		otherRecordingID, len(objectBytes)-44, 44); err != nil {
 		return fmt.Errorf("insert unrelated accepted media validation: %w", err)
 	}
+	holdFixtures := make([]holdFixture, 0, 3)
+	for _, kind := range []string{"active", "released", "expired"} {
+		raw, randomErr := randomID()
+		if randomErr != nil {
+			return randomErr
+		}
+		recordingID := formatUUID(raw)
+		objectKey := "backup-drill/" + recordingID + ".wav"
+		if _, err = sourceConn.Exec(ctx, `INSERT INTO recordings(
+			id,user_id,device_id,status,content_type,expected_size,actual_size,expected_sha256,sha256_hex,object_key,duration_ms,uploaded_at
+		) VALUES($1,$2,$3,'uploaded','audio/wav',$4,$4,$5,$5,$6,1,now())`,
+			recordingID, userID, deviceID, len(objectBytes), expectedHash, objectKey); err != nil {
+			return fmt.Errorf("insert %s-hold recording: %w", kind, err)
+		}
+		if _, err = sourceConn.Exec(ctx, `INSERT INTO recording_media_validations(
+			recording_id,state,declared_content_type,declared_duration_ms,verified_content_type,container_format,codec,
+			sample_rate,channels,bits_per_sample,verified_duration_ms,data_bytes,metadata_bytes,content_type_mismatch,duration_mismatch
+		) VALUES($1,'accepted','audio/wav',1,'audio/wav','riff-wav','pcm_s16le',16000,1,16,1,$2,$3,false,false)`,
+			recordingID, len(objectBytes)-44, 44); err != nil {
+			return fmt.Errorf("insert %s-hold media validation: %w", kind, err)
+		}
+		holdFixtures = append(holdFixtures, holdFixture{kind: kind, recordingID: recordingID, objectKey: objectKey})
+	}
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", recordingID)
 		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", otherRecordingID)
+		for _, fixture := range holdFixtures {
+			_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", fixture.recordingID)
+		}
 		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", userID)
 		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", otherUserID)
 	}()
@@ -173,6 +199,9 @@ func run(ctx context.Context) error {
 		defer cancel()
 		_ = client.RemoveObject(cleanupCtx, sourceBucket, objectKey, minio.RemoveObjectOptions{})
 		_ = client.RemoveObject(cleanupCtx, sourceBucket, otherObjectKey, minio.RemoveObjectOptions{})
+		for _, fixture := range holdFixtures {
+			_ = client.RemoveObject(cleanupCtx, sourceBucket, fixture.objectKey, minio.RemoveObjectOptions{})
+		}
 		_ = client.RemoveBucket(cleanupCtx, sourceBucket)
 	}()
 	if _, err = client.PutObject(ctx, sourceBucket, objectKey, strings.NewReader(string(objectBytes)), int64(len(objectBytes)),
@@ -182,6 +211,12 @@ func run(ctx context.Context) error {
 	if _, err = client.PutObject(ctx, sourceBucket, otherObjectKey, strings.NewReader(string(objectBytes)), int64(len(objectBytes)),
 		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
 		return fmt.Errorf("write unrelated source media fixture: %w", err)
+	}
+	for _, fixture := range holdFixtures {
+		if _, err = client.PutObject(ctx, sourceBucket, fixture.objectKey, strings.NewReader(string(objectBytes)), int64(len(objectBytes)),
+			minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
+			return fmt.Errorf("write %s-hold source media fixture: %w", fixture.kind, err)
+		}
 	}
 	sourceObject, err := client.GetObject(ctx, sourceBucket, objectKey, minio.GetObjectOptions{})
 	if err != nil {
