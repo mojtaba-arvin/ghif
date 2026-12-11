@@ -132,7 +132,6 @@ func run() error {
 	return nil
 }
 
-
 func seedProviderPendingReference(ctx context.Context, pool *pgxpool.Pool, userID, deviceID string) error {
 	recordingID, err := randomUUID()
 	if err != nil {
