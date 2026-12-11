@@ -49,7 +49,7 @@ func main() {
 
 func run(args []string, getenv environment, output io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: ghif-tombstones verify | verify-receipts | snapshot | plan | apply | public-key | hold-create | hold-release")
+		return errors.New("usage: ghif-tombstones verify | verify-receipts | verify-restore | snapshot | plan | apply | public-key | hold-create | hold-release")
 	}
 	switch args[0] {
 	case "snapshot":
@@ -58,6 +58,8 @@ func run(args []string, getenv environment, output io.Writer) error {
 		return runPlan(args[1:], getenv, output)
 	case "apply":
 		return runApply(args[1:], getenv, output)
+	case "verify-restore":
+		return runVerifyRestore(args[1:], getenv, output)
 	case "verify":
 		return runVerify(args[1:], getenv, output)
 	case "verify-receipts":
@@ -69,7 +71,7 @@ func run(args []string, getenv environment, output io.Writer) error {
 	case "hold-release":
 		return runHoldRelease(args[1:], getenv, output)
 	default:
-		return errors.New("usage: ghif-tombstones verify | verify-receipts | snapshot | plan | apply | public-key | hold-create | hold-release")
+		return errors.New("usage: ghif-tombstones verify | verify-receipts | verify-restore | snapshot | plan | apply | public-key | hold-create | hold-release")
 	}
 }
 
