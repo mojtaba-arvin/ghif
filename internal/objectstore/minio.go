@@ -121,6 +121,27 @@ func (s *MinIO) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+// HasAnyVersion reports whether the exact key has any current, non-current
+// or delete-marker version. Restore planning must not mistake a missing current
+// object for fully erased versioned media.
+func (s *MinIO) HasAnyVersion(ctx context.Context, key string) (bool, error) {
+	if err := validateKey(key); err != nil {
+		return false, err
+	}
+	objects := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
+		Prefix: key, Recursive: true, WithVersions: true,
+	})
+	for object := range objects {
+		if object.Err != nil {
+			return false, mapObjectError(object.Err)
+		}
+		if object.Key == key {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (s *MinIO) DeleteAllVersions(ctx context.Context, key string) error {
 	if err := validateKey(key); err != nil {
 		return err
