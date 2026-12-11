@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Ghif Mobile Client API
-  version: 1.0.0
+  version: 1.0.0-draft.1
   description: |
     Versioned client-facing contract for Android and iOS authentication and device
     lifecycle. Ghif owns identity, sessions, devices and account deletion. This
@@ -362,7 +362,7 @@ components:
           maxLength: 128
         platform:
           type: string
-          enum: [android, ios, web, desktop, other]
+          enum: ['', android, ios, web, desktop, other]
     TokenSet:
       type: object
       additionalProperties: false
