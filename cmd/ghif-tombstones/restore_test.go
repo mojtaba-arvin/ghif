@@ -121,7 +121,7 @@ func TestWriteRestoreSnapshotEmitsOnlyOpaqueReferencesAndAggregateState(t *testi
 
 func TestRunVerifyRestoreRequiresIndependentRegisterAndReceipt(t *testing.T) {
 	values := map[string]string{
-		"GHIF_RESTORE_BACKUP_ID": "backup-test",
+		"GHIF_RESTORE_BACKUP_ID":      "backup-test",
 		"GHIF_TOMBSTONE_RECEIPT_PATH": filepath.Join(t.TempDir(), "receipts.jsonl"),
 	}
 	var output bytes.Buffer
