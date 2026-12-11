@@ -72,7 +72,7 @@ func seedRestoreRecording(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	objectKey := "restore-target/" + recordingID + ".wav"
 	data := []byte("ghif restore target audio")
 	hash := sha256.Sum256(data)
-	if _, err = store.Put(ctx, objectKey, bytes.NewReader(data), "audio/wav"); err != nil {
+	if _, err = store.Put(ctx, objectKey, bytes.NewReader(data), int64(len(data)), "audio/wav", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = pool.Exec(ctx, "INSERT INTO recordings(id,user_id,device_id,status,content_type,expected_size,actual_size,expected_sha256,sha256_hex,object_key,duration_ms,uploaded_at) "+
