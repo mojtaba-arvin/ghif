@@ -24,6 +24,7 @@ var (
 	ErrTooLarge            = errors.New("recording upload too large")
 	ErrChecksumMismatch    = errors.New("recording checksum mismatch")
 	ErrStorageUnavailable  = errors.New("recording storage unavailable")
+	ErrCleanupPending      = errors.New("recording cleanup remains pending")
 	ErrInvalidMedia        = errors.New("recording media validation failed")
 )
 
