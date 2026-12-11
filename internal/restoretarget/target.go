@@ -243,8 +243,14 @@ func (t *Target) ApplyAction(ctx context.Context, action tombstones.PlanAction, 
 func (t *Target) VerifyAction(ctx context.Context, action tombstones.PlanAction, event tombstones.Event) error {
 	switch action.Operation {
 	case "fence_account":
+		if _, ok := t.accounts[action.AccountRef]; !ok && action.Outcome != "already_absent" {
+			return errors.New("planned account fence target is missing from the restore snapshot")
+		}
 		return t.verifyAccountFence(ctx, action.AccountRef)
 	case "cleanup_recording":
+		if _, ok := t.recordingsByRef[action.RecordingRef]; !ok && action.Outcome != "already_absent" {
+			return errors.New("planned recording cleanup target is missing from the restore snapshot")
+		}
 		return t.verifyRecordingCleanup(ctx, action.RecordingRef)
 	case "restore_hold":
 		return t.verifyRestoredHold(ctx, event)
@@ -348,7 +354,10 @@ func (t *Target) Summary(ctx context.Context, plan tombstones.ReadOnlyPlan) (tom
 func (t *Target) fenceAccount(ctx context.Context, action tombstones.PlanAction, event tombstones.Event) (tombstones.ApplyActionResult, error) {
 	userID, ok := t.accounts[action.AccountRef]
 	if !ok {
-		return tombstones.ApplyActionResult{Result: "already_applied"}, nil
+		if action.Outcome == "already_absent" {
+			return tombstones.ApplyActionResult{Result: "already_applied"}, nil
+		}
+		return tombstones.ApplyActionResult{}, errors.New("planned account fence target is missing from the restore snapshot")
 	}
 	var deletionState string
 	var requestExists bool
@@ -410,7 +419,10 @@ func (t *Target) fenceAccount(ctx context.Context, action tombstones.PlanAction,
 func (t *Target) cleanupRecording(ctx context.Context, action tombstones.PlanAction, event tombstones.Event) (tombstones.ApplyActionResult, error) {
 	record, ok := t.recordingsByRef[action.RecordingRef]
 	if !ok {
-		return tombstones.ApplyActionResult{Result: "already_applied"}, nil
+		if action.Outcome == "already_absent" {
+			return tombstones.ApplyActionResult{Result: "already_applied"}, nil
+		}
+		return tombstones.ApplyActionResult{}, errors.New("planned recording cleanup target is missing from the restore snapshot")
 	}
 	var status string
 	err := t.pool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", record.id).Scan(&status)
