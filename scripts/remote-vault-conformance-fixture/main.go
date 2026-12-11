@@ -118,12 +118,44 @@ func run() error {
 		if err = tx.Commit(ctx); err != nil {
 			return fmt.Errorf("fixture transaction could not be committed")
 		}
+		if fixture.name == "kotlin-b" || fixture.name == "swift-b" {
+			if err := seedProviderPendingReference(ctx, pool, userID, deviceID); err != nil {
+				return err
+			}
+		}
 		fmt.Fprintf(os.Stdout, "::add-mask::%s\n", token)
 		if _, err = fmt.Fprintf(envFile, "%s=%s\n", fixture.envKey, token); err != nil {
 			return fmt.Errorf("fixture token could not be exported")
 		}
 	}
 	fmt.Fprintln(os.Stdout, "created four disposable, isolated live-conformance identities")
+	return nil
+}
+
+
+func seedProviderPendingReference(ctx context.Context, pool *pgxpool.Pool, userID, deviceID string) error {
+	recordingID, err := randomUUID()
+	if err != nil {
+		return err
+	}
+	jobID, err := randomUUID()
+	if err != nil {
+		return err
+	}
+	providerSessionID, err := randomUUID()
+	if err != nil {
+		return err
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO recordings(id,user_id,device_id,status,deleted_at)
+		VALUES($1,$2,$3,'deleted',now())`, recordingID, userID, deviceID); err != nil {
+		return fmt.Errorf("provider-pending recording fixture could not be created")
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO processing_jobs(
+		id,recording_id,workflow_version,provider,state,attempts,max_attempts,next_attempt_at,idempotency_key,provider_session_id
+	) VALUES($1,$2,'conformance-v1','voxpipe','cancelled',1,3,now(),$3,$4)`,
+		jobID, recordingID, "remote-vault-conformance-provider-"+jobID, providerSessionID); err != nil {
+		return fmt.Errorf("provider-pending processing fixture could not be created")
+	}
 	return nil
 }
 
