@@ -202,7 +202,7 @@ jobs:
             echo "Ghif server did not stop cleanly" >&2
             exit 1
           fi
-          postgres_container="$(docker ps --filter ancestor=postgres:17.2 --format '{{.ID}}' | head -n 1)"
+          postgres_container="$(docker ps --filter ancestor=postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3 --format '{{.ID}}' | head -n 1)"
           test -n "$postgres_container"
           docker exec "$postgres_container" psql -U ghif -d ghif -v ON_ERROR_STOP=1 \
             -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION ghif; GRANT ALL ON SCHEMA public TO public;'
