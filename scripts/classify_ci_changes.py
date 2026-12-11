@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from dataclasses import dataclass
 
@@ -57,11 +56,12 @@ def classify_paths(paths: list[str]) -> ValidationPlan:
         return ValidationPlan(go=True, compose=True, container=True, full=True)
 
     docs = False
-    go = compose = container = False
+    go = compose = container = full = False
 
     for path in normalized:
         if path in CI_ROUTING_FILES or path.startswith(".github/"):
-            return ValidationPlan(docs=docs, go=True, compose=True, container=True, full=True)
+            full = True
+            continue
 
         if path.startswith(DOC_ROOTS) or path in DOC_FILES or path.startswith("README") or path.endswith(".md"):
             docs = True
@@ -83,9 +83,11 @@ def classify_paths(paths: list[str]) -> ValidationPlan:
 
         # Do not silently classify new runtime, policy, schema, build, or data
         # files as documentation-only. Unknown paths receive full validation.
-        return ValidationPlan(docs=docs, go=True, compose=True, container=True, full=True)
+        full = True
 
-    return ValidationPlan(docs=docs, go=go, compose=compose, container=container)
+    if full:
+        go = compose = container = True
+    return ValidationPlan(docs=docs, go=go, compose=compose, container=container, full=full)
 
 
 def main() -> int:
