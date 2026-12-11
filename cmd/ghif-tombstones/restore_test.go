@@ -137,7 +137,7 @@ func TestRunVerifyRestoreRequiresIndependentRegisterAndReceipt(t *testing.T) {
 func TestRunApplyRequiresAbsoluteIndependentRegisterPath(t *testing.T) {
 	path, plan := validRestorePlanFile(t)
 	values := map[string]string{
-		"GHIF_RESTORE_BACKUP_ID": "backup-test",
+		"GHIF_RESTORE_BACKUP_ID":               "backup-test",
 		"GHIF_RESTORE_RECONCILIATION_REQUIRED": "true",
 		"GHIF_RESTORE_TOMBSTONE_REGISTER_PATH": "relative/register.jsonl",
 	}
