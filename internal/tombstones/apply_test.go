@@ -325,3 +325,37 @@ func TestApplyReadOnlyPlanBlocksLegacyHoldManualRecovery(t *testing.T) {
 		t.Fatalf("blocked plan must not mutate target, calls=%d", target.applyCalls)
 	}
 }
+
+func TestApplyReadOnlyPlanBlocksLegacyHoldReleaseWithoutEvidenceBeforeMutation(t *testing.T) {
+	holdRef := strings.Repeat("c", 64)
+	fixture := newApplyFixture(t,
+		Event{SchemaVersion: LegacySchemaVersion, EventID: strings.Repeat("a", 64), EventType: "retention_hold_created",
+			AccountRef: strings.Repeat("1", 64), RecordingRef: strings.Repeat("2", 64),
+			HoldRef: holdRef, ReasonCode: "legal_hold"},
+		Event{SchemaVersion: LegacySchemaVersion, EventID: strings.Repeat("b", 64), EventType: "retention_hold_released",
+			AccountRef: strings.Repeat("1", 64), RecordingRef: strings.Repeat("2", 64),
+			HoldRef: holdRef, ReasonCode: "hold_lifted"},
+	)
+	foundManualRecovery := false
+	for _, conflict := range fixture.plan.Conflicts {
+		if conflict.Code == "manual_recovery_required" && conflict.Scope == holdRef {
+			foundManualRecovery = true
+		}
+	}
+	if !foundManualRecovery {
+		t.Fatalf("legacy release without snapshot evidence must be a plan conflict: %+v", fixture.plan.Conflicts)
+	}
+	target := newFakeRestoreApplyTarget()
+	receiptPath := applyFixtureReceiptPath(t)
+	_, err := ApplyReadOnlyPlan(context.Background(), fixture.plan, fixture.events, fixture.publicKey,
+		fixture.checkpoint, fixture.snapshot, target, receiptPath, fixture.identifierKey, fixture.plan.PlanHash, time.Time{})
+	if !errors.Is(err, ErrApplyBlocked) {
+		t.Fatalf("legacy release without evidence must block apply: %v", err)
+	}
+	if target.applyCalls != 0 {
+		t.Fatalf("manual recovery conflict must block before mutations, apply calls=%d", target.applyCalls)
+	}
+	if _, err = os.Stat(receiptPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("blocked legacy release must not write a receipt: %v", err)
+	}
+}
