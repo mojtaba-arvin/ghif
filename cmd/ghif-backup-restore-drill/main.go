@@ -587,7 +587,6 @@ func verifyRestorePlan(events []tombstones.Event, publicKey ed25519.PublicKey, b
 	return plan, nil
 }
 
-
 type failOnceTarget struct {
 	target    tombstones.RestoreApplyTarget
 	operation string
