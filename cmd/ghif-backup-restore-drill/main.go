@@ -256,6 +256,28 @@ func run(ctx context.Context) error {
 	if err != nil || !validFixture(otherBackedUpBytes, int64(len(objectBytes)), expectedHash) {
 		return errors.New("unrelated media backup fixture checksum validation failed")
 	}
+	for _, fixture := range holdFixtures {
+		sourceHoldObject, getErr := client.GetObject(ctx, sourceBucket, fixture.objectKey, minio.GetObjectOptions{})
+		if getErr != nil {
+			return fmt.Errorf("read %s-hold source media: %w", fixture.kind, getErr)
+		}
+		holdBackupPath := filepath.Join(backupDir, "media-hold-"+fixture.kind+".wav")
+		holdBackupFile, openErr := os.OpenFile(holdBackupPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+		if openErr != nil {
+			_ = sourceHoldObject.Close()
+			return openErr
+		}
+		_, holdCopyErr := io.Copy(holdBackupFile, sourceHoldObject)
+		holdCloseObjectErr := sourceHoldObject.Close()
+		holdCloseFileErr := holdBackupFile.Close()
+		if holdCopyErr != nil || holdCloseObjectErr != nil || holdCloseFileErr != nil {
+			return fmt.Errorf("copy %s-hold media into protected backup directory failed", fixture.kind)
+		}
+		holdBytes, readErr := os.ReadFile(holdBackupPath)
+		if readErr != nil || !validFixture(holdBytes, int64(len(objectBytes)), expectedHash) {
+			return fmt.Errorf("%s-hold media backup checksum validation failed", fixture.kind)
+		}
+	}
 
 	dumpPath := backupDir + "/postgres.dump"
 	dumpFile, err := os.OpenFile(dumpPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
@@ -287,6 +309,9 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("checksum database backup: %w", err)
 	}
 	manifest := fmt.Sprintf("%s  postgres.dump\n%s  media.wav\n%s  media-other.wav\n", dumpHash, expectedHash, expectedHash)
+	for _, fixture := range holdFixtures {
+		manifest += fmt.Sprintf("%s  media-hold-%s.wav\n", expectedHash, fixture.kind)
+	}
 	if err = os.WriteFile(backupDir+"/SHA256SUMS", []byte(manifest), 0600); err != nil {
 		return fmt.Errorf("write backup checksum manifest: %w", err)
 	}
@@ -315,12 +340,39 @@ func run(ctx context.Context) error {
 	if err = writer.AppendRecordingDeleted(userID, recordingID, "user_requested"); err != nil {
 		return fmt.Errorf("append recording deletion event after backup: %w", err)
 	}
+	for index := range holdFixtures {
+		fixture := &holdFixtures[index]
+		fixture.holdID, err = randomID()
+		if err != nil {
+			return err
+		}
+		var expiresAt *time.Time
+		if fixture.kind == "expired" {
+			expiry := started.UTC().Add(-time.Hour)
+			expiresAt = &expiry
+		}
+		referenceHash := strings.Repeat(string(rune('a'+index)), 64)
+		if err = writer.AppendRetentionHoldCreated(userID, fixture.recordingID, fixture.holdID,
+			"legal_hold", referenceHash, "compliance-operator", expiresAt); err != nil {
+			return fmt.Errorf("append %s hold-created event: %w", fixture.kind, err)
+		}
+		fixture.holdRef, err = writer.RetentionHoldRef(fixture.recordingID, fixture.holdID)
+		if err != nil {
+			return fmt.Errorf("derive %s hold reference: %w", fixture.kind, err)
+		}
+		if fixture.kind == "released" {
+			if err = writer.AppendRetentionHoldReleased(userID, fixture.recordingID, fixture.holdID,
+				"hold_lifted", "compliance-operator"); err != nil {
+				return fmt.Errorf("append released hold event: %w", err)
+			}
+		}
+	}
 	if err = writer.AppendAccountDeleted(userID); err != nil {
 		return fmt.Errorf("append account deletion event after backup: %w", err)
 	}
 	events, err := tombstones.Verify(registerPath, publicKey)
-	if err != nil || len(events) != 2 {
-		return errors.New("independent tombstone fixture did not verify as two events")
+	if err != nil || len(events) != 6 {
+		return errors.New("independent tombstone fixture did not verify as six events")
 	}
 	if relative, relErr := filepath.Rel(backupDir, registerPath); relErr != nil ||
 		relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(os.PathSeparator))) {
