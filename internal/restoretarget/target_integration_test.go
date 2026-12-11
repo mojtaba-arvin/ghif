@@ -266,7 +266,7 @@ func seedRestoreEmptyRecording(t *testing.T, ctx context.Context, pool *pgxpool.
 }
 
 func TestTargetFinalizesAccountDeletionForRecordingWithoutLocalObject(t *testing.T) {
-	ctx, pool, _ := newRestoreIntegration(t)
+	ctx, pool, store := newRestoreIntegration(t)
 	userID, recordingID := seedRestoreEmptyRecording(t, ctx, pool)
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
