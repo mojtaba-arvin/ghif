@@ -340,6 +340,27 @@ func BuildReadOnlyPlan(events []Event, publicKey ed25519.PublicKey, checkpoint R
 				plan.Summary.HoldsToRestore++
 			}
 		case "retention_hold_released":
+			if event.SchemaVersion == LegacySchemaVersion {
+				reconstructable := false
+				if recording, exists := recordings[event.RecordingRef]; exists {
+					for _, hold := range recording.Holds {
+						if hold.Ref == event.HoldRef && hold.ReleasedAt != nil && hold.ReleasedBy != "" &&
+							hold.ReleaseReasonCode == event.ReasonCode {
+							reconstructable = true
+							break
+						}
+					}
+				}
+				if !reconstructable {
+					addConflict(event.Sequence, "manual_recovery_required", event.HoldRef)
+					plan.Actions = append(plan.Actions, PlanAction{
+						Sequence: event.Sequence, EventID: event.EventID, Operation: "release_hold",
+						Outcome: "manual_recovery_required", AccountRef: event.AccountRef,
+						RecordingRef: event.RecordingRef, HoldRef: event.HoldRef,
+					})
+					continue
+				}
+			}
 			plan.Actions = append(plan.Actions, PlanAction{
 				Sequence: event.Sequence, EventID: event.EventID, Operation: "release_hold",
 				Outcome: "apply", AccountRef: event.AccountRef,

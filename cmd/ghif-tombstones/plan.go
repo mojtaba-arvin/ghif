@@ -71,7 +71,7 @@ func runPlan(args []string, getenv environment, output io.Writer) error {
 	if err != nil {
 		return errors.New("--evaluated-at must be RFC3339 with an explicit timezone")
 	}
-	registerPath := strings.TrimSpace(getenv("GHIF_TOMBSTONE_REGISTER_PATH"))
+	registerPath := restoreRegisterPath(getenv)
 	if registerPath == "" {
 		return errors.New("GHIF_TOMBSTONE_REGISTER_PATH is required")
 	}

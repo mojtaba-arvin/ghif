@@ -390,6 +390,31 @@ func insertAccountDeletionEvent(ctx context.Context, tx pgx.Tx, recordingID, use
 	return err
 }
 
+// RefreshAccountDeletionState recalculates the local/provider deletion
+// projection after restore replay finalizes recordings that had no object jobs.
+func (r *Repository) RefreshAccountDeletionState(ctx context.Context, userID string) error {
+	if r == nil || r.pool == nil || !validID(userID) {
+		return ErrInvalidInput
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var requestID string
+	err = tx.QueryRow(ctx, "SELECT id::text FROM account_deletion_requests WHERE user_id=$1 FOR UPDATE", userID).Scan(&requestID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return tx.Commit(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	if err = refreshAccountDeletionState(ctx, tx, userID, requestID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 func refreshAccountDeletionState(ctx context.Context, tx pgx.Tx, userID, requestID string) error {
 	var localPending, providerPending, retentionExceptions int
 	if err := tx.QueryRow(ctx, `SELECT

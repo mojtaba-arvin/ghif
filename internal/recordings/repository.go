@@ -948,6 +948,115 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 	return tx.Commit(ctx)
 }
 
+// FinalizeDeletionWithoutObject completes a deletion-pending recording when
+// there is no remaining local object or cleanup job. Account deletion may
+// legitimately leave provider erasure pending after local media is gone; an
+// individual recording deletion remains pending until that provider reference
+// is resolved.
+func (s *Service) FinalizeDeletionWithoutObject(ctx context.Context, userID, deviceID, recordingID string) error {
+	if !validUUID(userID) || !validUUID(deviceID) || !validUUID(recordingID) {
+		return ErrNotFound
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var objectKey, status string
+	err = tx.QueryRow(ctx, `SELECT COALESCE(object_key,''),status FROM recordings
+		WHERE id=$1 AND user_id=$2 AND device_id=$3 FOR UPDATE`, recordingID, userID, deviceID).Scan(&objectKey, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status == "deleted" {
+		return tx.Commit(ctx)
+	}
+	if status != "deletion_pending" {
+		return nil
+	}
+
+	var pendingJobs, pendingParts int
+	if err = tx.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded'", recordingID).Scan(&pendingJobs); err != nil {
+		return err
+	}
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM upload_parts p
+		JOIN upload_sessions u ON u.id=p.session_id
+		WHERE u.recording_id=$1 AND p.status<>'deleted'`, recordingID).Scan(&pendingParts); err != nil {
+		return err
+	}
+	if pendingJobs > 0 || pendingParts > 0 {
+		return ErrCleanupPending
+	}
+	var activeHold, hasAccountDeletion, providerPending bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM recording_retention_exceptions
+		WHERE recording_id=$1 AND released_at IS NULL AND (expires_at IS NULL OR expires_at>now()))`,
+		recordingID).Scan(&activeHold); err != nil {
+		return err
+	}
+	if activeHold {
+		return ErrCleanupPending
+	}
+	if _, err = tx.Exec(ctx, `UPDATE account_deletion_provider_refs p SET state='pending',updated_at=now()
+		FROM processing_jobs j
+		WHERE p.processing_job_id=j.id AND j.recording_id=$1 AND p.state='retention_exception'`, recordingID); err != nil {
+		return err
+	}
+	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM account_deletion_requests WHERE user_id=$1)", userID).Scan(&hasAccountDeletion); err != nil {
+		return err
+	}
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM processing_jobs
+		WHERE recording_id=$1 AND (provider_session_id IS NOT NULL OR attempts>0))`, recordingID).Scan(&providerPending); err != nil {
+		return err
+	}
+	if providerPending && !hasAccountDeletion {
+		return ErrCleanupPending
+	}
+	if objectKey != "" {
+		var cleanupSucceeded bool
+		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM recording_cleanup_jobs WHERE recording_id=$1 AND object_key=$2 AND state='succeeded')",
+			recordingID, objectKey).Scan(&cleanupSucceeded); err != nil {
+			return err
+		}
+		if !cleanupSucceeded {
+			return ErrCleanupPending
+		}
+		if versioned, ok := s.store.(objectstore.VersionPresence); ok {
+			present, versionErr := versioned.HasAnyVersion(ctx, objectKey)
+			if versionErr != nil {
+				return ErrStorageUnavailable
+			}
+			if present {
+				return ErrCleanupPending
+			}
+		} else if _, headErr := s.store.Head(ctx, objectKey); headErr == nil {
+			return ErrCleanupPending
+		} else if !errors.Is(headErr, objectstore.ErrObjectNotFound) {
+			return ErrStorageUnavailable
+		}
+		if _, err = tx.Exec(ctx, "DELETE FROM storage_objects WHERE object_key=$1", objectKey); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE recording_id=$1", recordingID); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE recordings SET status='deleted',deleted_at=COALESCE(deleted_at,now()),updated_at=now()
+		WHERE id=$1 AND status='deletion_pending'`, recordingID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 1 {
+		if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "deleted", "deletion_pending", "deleted", "system"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 func (s *Service) ScheduleRetention(ctx context.Context) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -1061,6 +1170,19 @@ func (s *Service) ExpireSessions(ctx context.Context) error {
 }
 
 func (s *Service) ClaimCleanup(ctx context.Context) (string, string, string, string, error) {
+	return s.claimCleanup(ctx, "")
+}
+
+// ClaimCleanupForRecording leases only cleanup work belonging to one recording.
+// Restore replay uses this scoped form so it cannot consume unrelated tenant jobs.
+func (s *Service) ClaimCleanupForRecording(ctx context.Context, recordingID string) (string, string, string, string, error) {
+	if !validUUID(recordingID) {
+		return "", "", "", "", ErrNotFound
+	}
+	return s.claimCleanup(ctx, recordingID)
+}
+
+func (s *Service) claimCleanup(ctx context.Context, onlyRecordingID string) (string, string, string, string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return "", "", "", "", err
@@ -1071,12 +1193,13 @@ func (s *Service) ClaimCleanup(ctx context.Context) (string, string, string, str
 	err = tx.QueryRow(ctx, `SELECT j.id,j.object_key,COALESCE(j.recording_id::text,'')
 		FROM recording_cleanup_jobs j
 		WHERE ((j.state='pending' AND j.next_attempt_at<=now()) OR (j.state='running' AND j.lease_until<=now()))
+		AND (NULLIF($1,'') IS NULL OR j.recording_id=NULLIF($1,'')::uuid)
 		AND (j.recording_id IS NULL OR NOT EXISTS (
 			SELECT 1 FROM recording_retention_exceptions e
 			WHERE e.recording_id=j.recording_id AND e.released_at IS NULL
 				AND (e.expires_at IS NULL OR e.expires_at>now())
 		))
-		ORDER BY j.next_attempt_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&id, &key, &recordingID)
+		ORDER BY j.next_attempt_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, onlyRecordingID).Scan(&id, &key, &recordingID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", "", "", ErrNotFound
 	}
