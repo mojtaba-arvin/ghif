@@ -320,7 +320,7 @@ func (t *Target) Summary(ctx context.Context, plan tombstones.ReadOnlyPlan) (tom
 		if event.Sequence <= plan.CheckpointSequence || event.Sequence > plan.EventThrough {
 			continue
 		}
-		if event.AccountRef != "" {
+		if event.EventType == "account_deleted" && event.AccountRef != "" {
 			if id, ok := t.accounts[event.AccountRef]; ok {
 				accountIDs[id] = struct{}{}
 			}
