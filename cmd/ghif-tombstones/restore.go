@@ -325,11 +325,11 @@ func openRestoreRuntime(ctx context.Context, getenv environment) (*pgxpool.Pool,
 		return nil, nil, nil, nil, errors.New("restored PostgreSQL database is unavailable")
 	}
 	store, err := objectstore.NewMinIOExistingBucket(ctx, objectstore.MinIOConfig{
-		Endpoint: strings.TrimSpace(getenv("GHIF_S3_ENDPOINT")),
+		Endpoint:  strings.TrimSpace(getenv("GHIF_S3_ENDPOINT")),
 		AccessKey: strings.TrimSpace(getenv("GHIF_S3_ACCESS_KEY")),
 		SecretKey: strings.TrimSpace(getenv("GHIF_S3_SECRET_KEY")),
-		Bucket: strings.TrimSpace(getenv("GHIF_S3_BUCKET")),
-		Region: region, UseSSL: useSSL,
+		Bucket:    strings.TrimSpace(getenv("GHIF_S3_BUCKET")),
+		Region:    region, UseSSL: useSSL,
 	})
 	if err != nil {
 		cleanupPool()
