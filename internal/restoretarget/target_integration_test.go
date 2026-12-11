@@ -104,6 +104,19 @@ func newRestorePlan(t *testing.T, ctx context.Context, pool *pgxpool.Pool, store
 func TestTargetAppliesRecordingDeletionAndVerifiesLocalCleanup(t *testing.T) {
 	ctx, pool, store := newRestoreIntegration(t)
 	userID, _, recordingID, objectKey := seedRestoreRecording(t, ctx, pool, store)
+	otherUserID, _, otherRecordingID, otherObjectKey := seedRestoreRecording(t, ctx, pool, store)
+	otherJobID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE recordings SET status='deletion_pending' WHERE id=$1", otherRecordingID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "INSERT INTO recording_cleanup_jobs(id,recording_id,object_key,state,next_attempt_at) VALUES($1,$2,$3,'pending',now()-interval '1 minute')",
+		otherJobID, otherRecordingID, otherObjectKey); err != nil {
+		t.Fatal(err)
+	}
+	_ = otherUserID
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -141,6 +154,19 @@ func TestTargetAppliesRecordingDeletionAndVerifiesLocalCleanup(t *testing.T) {
 	}
 	if status != "deleted" {
 		t.Fatalf("recording status = %q, want deleted", status)
+	}
+	if _, err = store.Head(ctx, otherObjectKey); err != nil {
+		t.Fatalf("scoped cleanup touched an unrelated recording object: %v", err)
+	}
+	var otherStatus, otherJobState string
+	if err = pool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", otherRecordingID).Scan(&otherStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, "SELECT state FROM recording_cleanup_jobs WHERE id=$1", otherJobID).Scan(&otherJobState); err != nil {
+		t.Fatal(err)
+	}
+	if otherStatus != "deletion_pending" || otherJobState != "pending" {
+		t.Fatalf("unrelated cleanup job was consumed: recording=%q job=%q", otherStatus, otherJobState)
 	}
 	if _, err = tombstones.VerifyRestoreReceipt(registerPath, receiptPath, publicKey, identifierKey, "restore-recording-test"); err != nil {
 		t.Fatalf("receipt does not cover the verified register: %v", err)
