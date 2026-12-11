@@ -20,8 +20,8 @@ func TestNewMinIOExistingBucketFailsClosedWhenBucketIsMissing(t *testing.T) {
 	cfg := MinIOConfig{
 		Endpoint: endpoint, AccessKey: os.Getenv("GHIF_TEST_S3_ACCESS_KEY"),
 		SecretKey: os.Getenv("GHIF_TEST_S3_SECRET_KEY"),
-		Bucket: fmt.Sprintf("ghif-restore-missing-%d", time.Now().UnixNano()),
-		Region: "us-east-1",
+		Bucket:    fmt.Sprintf("ghif-restore-missing-%d", time.Now().UnixNano()),
+		Region:    "us-east-1",
 	}
 	if _, err := NewMinIOExistingBucket(ctx, cfg); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("restore must reject a missing bucket instead of creating an empty replacement: %v", err)
