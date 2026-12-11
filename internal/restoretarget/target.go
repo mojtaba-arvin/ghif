@@ -546,9 +546,6 @@ func (t *Target) restoreHold(ctx context.Context, action tombstones.PlanAction, 
 func (t *Target) releaseHold(ctx context.Context, action tombstones.PlanAction, event tombstones.Event) (tombstones.ApplyActionResult, error) {
 	hold, ok := t.holds[event.HoldRef]
 	if !ok {
-		if event.SchemaVersion == tombstones.LegacySchemaVersion && t.legacyHoldIsInactiveForRef(event.HoldRef) {
-			return tombstones.ApplyActionResult{Result: "already_applied"}, nil
-		}
 		if event.SchemaVersion == tombstones.LegacySchemaVersion {
 			return tombstones.ApplyActionResult{}, errors.New("legacy hold release has no reconstructable actor metadata")
 		}
@@ -791,9 +788,6 @@ func (t *Target) verifyRestoredHold(ctx context.Context, event tombstones.Event)
 func (t *Target) verifyReleasedHold(ctx context.Context, event tombstones.Event) error {
 	hold, ok := t.holds[event.HoldRef]
 	if !ok {
-		if event.SchemaVersion == tombstones.LegacySchemaVersion && t.legacyHoldIsInactiveForRef(event.HoldRef) {
-			return nil
-		}
 		return errors.New("released retention hold is missing from restore target")
 	}
 	if hold.releasedAt == nil {
