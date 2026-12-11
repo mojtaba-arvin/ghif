@@ -948,6 +948,96 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 	return tx.Commit(ctx)
 }
 
+// FinalizeDeletionWithoutObject completes a deletion-pending recording when
+// there is no remaining local object or cleanup job. Account deletion may
+// legitimately leave provider erasure pending after local media is gone; an
+// individual recording deletion remains pending until that provider reference
+// is resolved.
+func (s *Service) FinalizeDeletionWithoutObject(ctx context.Context, userID, deviceID, recordingID string) error {
+	if !validUUID(userID) || !validUUID(deviceID) || !validUUID(recordingID) {
+		return ErrNotFound
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var objectKey, status string
+	err = tx.QueryRow(ctx, `SELECT COALESCE(object_key,''),status FROM recordings
+		WHERE id=$1 AND user_id=$2 AND device_id=$3 FOR UPDATE`, recordingID, userID, deviceID).Scan(&objectKey, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status == "deleted" {
+		return tx.Commit(ctx)
+	}
+	if status != "deletion_pending" {
+		return nil
+	}
+
+	var pendingJobs, pendingParts int
+	if err = tx.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded'", recordingID).Scan(&pendingJobs); err != nil {
+		return err
+	}
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM upload_parts p
+		JOIN upload_sessions u ON u.id=p.session_id
+		WHERE u.recording_id=$1 AND p.status<>'deleted'`, recordingID).Scan(&pendingParts); err != nil {
+		return err
+	}
+	if pendingJobs > 0 || pendingParts > 0 {
+		return ErrCleanupPending
+	}
+	var activeHold, hasAccountDeletion, providerPending bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM recording_retention_exceptions
+		WHERE recording_id=$1 AND released_at IS NULL AND (expires_at IS NULL OR expires_at>now()))`,
+		recordingID).Scan(&activeHold); err != nil {
+		return err
+	}
+	if activeHold {
+		return ErrCleanupPending
+	}
+	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM account_deletion_requests WHERE user_id=$1)", userID).Scan(&hasAccountDeletion); err != nil {
+		return err
+	}
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM processing_jobs
+		WHERE recording_id=$1 AND (provider_session_id IS NOT NULL OR attempts>0))`, recordingID).Scan(&providerPending); err != nil {
+		return err
+	}
+	if providerPending && !hasAccountDeletion {
+		return ErrCleanupPending
+	}
+	if objectKey != "" {
+		_, headErr := s.store.Head(ctx, objectKey)
+		if headErr == nil {
+			return ErrCleanupPending
+		}
+		if !errors.Is(headErr, objectstore.ErrObjectNotFound) {
+			return ErrStorageUnavailable
+		}
+		if _, err = tx.Exec(ctx, "DELETE FROM storage_objects WHERE object_key=$1", objectKey); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(ctx, "DELETE FROM processing_results WHERE recording_id=$1", recordingID); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE recordings SET status='deleted',deleted_at=COALESCE(deleted_at,now()),updated_at=now()
+		WHERE id=$1 AND status='deletion_pending'`, recordingID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 1 {
+		if err = insertRecordingEvent(ctx, tx, recordingID, userID, deviceID, "deleted", "deletion_pending", "deleted", "system"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 func (s *Service) ScheduleRetention(ctx context.Context) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
