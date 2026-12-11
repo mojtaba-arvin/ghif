@@ -21,6 +21,17 @@ type MinIO struct {
 }
 
 func NewMinIO(ctx context.Context, cfg MinIOConfig) (*MinIO, error) {
+	return newMinIO(ctx, cfg, true)
+}
+
+// NewMinIOExistingBucket opens an already provisioned bucket without creating
+// one. Restore reconciliation must fail closed when the expected backup bucket
+// is missing; creating an empty bucket would make every object appear deleted.
+func NewMinIOExistingBucket(ctx context.Context, cfg MinIOConfig) (*MinIO, error) {
+	return newMinIO(ctx, cfg, false)
+}
+
+func newMinIO(ctx context.Context, cfg MinIOConfig, createBucket bool) (*MinIO, error) {
 	if cfg.Endpoint == "" || cfg.AccessKey == "" || cfg.SecretKey == "" || cfg.Bucket == "" {
 		return nil, fmt.Errorf("incomplete MinIO configuration")
 	}
@@ -33,6 +44,9 @@ func NewMinIO(ctx context.Context, cfg MinIOConfig) (*MinIO, error) {
 		return nil, fmt.Errorf("check object bucket: %w", err)
 	}
 	if !exists {
+		if !createBucket {
+			return nil, fmt.Errorf("required object bucket %q is missing", cfg.Bucket)
+		}
 		if err = client.MakeBucket(ctx, cfg.Bucket, minio.MakeBucketOptions{Region: cfg.Region}); err != nil {
 			existsAfterRace, checkErr := client.BucketExists(ctx, cfg.Bucket)
 			if checkErr != nil || !existsAfterRace {
