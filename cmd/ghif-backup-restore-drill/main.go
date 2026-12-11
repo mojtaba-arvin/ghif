@@ -618,8 +618,13 @@ func run(ctx context.Context) error {
 	if repeatedReceipt.AppliedThrough != uint64(len(events)) {
 		return errors.New("repeated restore replay did not return the completed receipt")
 	}
-	if _, err = tombstones.VerifyRestoreReceipt(registerPath, receiptPath, publicKey, identifierKey, id); err != nil {
+	verifiedReceipt, err := tombstones.VerifyRestoreReceipt(registerPath, receiptPath, publicKey, identifierKey, id)
+	if err != nil {
 		return fmt.Errorf("verify signed receipt against current independent register: %w", err)
+	}
+	if verifiedReceipt.Summary.RetentionExceptions != 1 || verifiedReceipt.Summary.Preserved != 1 {
+		return fmt.Errorf("signed receipt does not record exactly one active-hold exception: preserved=%d exceptions=%d",
+			verifiedReceipt.Summary.Preserved, verifiedReceipt.Summary.RetentionExceptions)
 	}
 	var finalRecordingStatus, deletionState string
 	if err = restorePool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", recordingID).Scan(&finalRecordingStatus); err != nil {
@@ -628,11 +633,62 @@ func run(ctx context.Context) error {
 	if err = restorePool.QueryRow(ctx, "SELECT deletion_state FROM users WHERE id=$1", userID).Scan(&deletionState); err != nil {
 		return fmt.Errorf("read replayed account state: %w", err)
 	}
-	if finalRecordingStatus != "deleted" || deletionState != "completed" {
-		return fmt.Errorf("replay did not finalize deletion: recording=%q account=%q", finalRecordingStatus, deletionState)
+	if finalRecordingStatus != "deleted" || deletionState != "retention_exception" {
+		return fmt.Errorf("replay did not finalize account deletion with the active-hold exception: recording=%q account=%q",
+			finalRecordingStatus, deletionState)
 	}
 	if _, statErr := client.StatObject(ctx, targetBucket, objectKey, minio.StatObjectOptions{}); statErr == nil {
 		return errors.New("deleted recording media reappeared after replay")
+	}
+	holdStatuses := map[string]string{}
+	for _, fixture := range holdFixtures {
+		var status string
+		if err = restorePool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", fixture.recordingID).Scan(&status); err != nil {
+			return fmt.Errorf("read %s-hold recording state: %w", fixture.kind, err)
+		}
+		holdStatuses[fixture.kind] = status
+	}
+	if holdStatuses["active"] != "uploaded" || holdStatuses["released"] != "deleted" || holdStatuses["expired"] != "deleted" {
+		return fmt.Errorf("hold lifecycle replay mismatch: active=%q released=%q expired=%q",
+			holdStatuses["active"], holdStatuses["released"], holdStatuses["expired"])
+	}
+	var activeRef, activeReason, activeHash, activeActor string
+	var activeReleasedAt, activeExpiresAt *time.Time
+	activeFixture := holdFixtures[0]
+	if err = restorePool.QueryRow(ctx, "SELECT register_hold_ref,reason_code,reference_hash,created_by,released_at,expires_at FROM recording_retention_exceptions WHERE recording_id=$1", activeFixture.recordingID).
+		Scan(&activeRef, &activeReason, &activeHash, &activeActor, &activeReleasedAt, &activeExpiresAt); err != nil {
+		return fmt.Errorf("read reconstructed active hold evidence: %w", err)
+	}
+	if activeRef != activeFixture.holdRef || activeReason != "legal_hold" || activeHash != strings.Repeat("a", 64) ||
+		activeActor != "compliance-operator" || activeReleasedAt != nil || activeExpiresAt != nil {
+		return errors.New("active hold evidence was not reconstructed exactly")
+	}
+	var releasedAt *time.Time
+	var releasedBy, releaseReason string
+	releasedFixture := holdFixtures[1]
+	if err = restorePool.QueryRow(ctx, "SELECT released_at,released_by,release_reason_code FROM recording_retention_exceptions WHERE recording_id=$1", releasedFixture.recordingID).
+		Scan(&releasedAt, &releasedBy, &releaseReason); err != nil {
+		return fmt.Errorf("read released hold evidence: %w", err)
+	}
+	if releasedAt == nil || releasedBy != "compliance-operator" || releaseReason != "hold_lifted" {
+		return errors.New("released hold evidence was not reconstructed")
+	}
+	var expiredAt, expiredReleasedAt *time.Time
+	expiredFixture := holdFixtures[2]
+	if err = restorePool.QueryRow(ctx, "SELECT expires_at,released_at FROM recording_retention_exceptions WHERE recording_id=$1", expiredFixture.recordingID).
+		Scan(&expiredAt, &expiredReleasedAt); err != nil {
+		return fmt.Errorf("read expired hold evidence: %w", err)
+	}
+	if expiredAt == nil || !expiredAt.Before(evaluatedAt) || expiredReleasedAt != nil {
+		return errors.New("expired hold did not retain its original expiry evidence")
+	}
+	if _, err = client.StatObject(ctx, targetBucket, activeFixture.objectKey, minio.StatObjectOptions{}); err != nil {
+		return fmt.Errorf("active-hold media was not preserved: %w", err)
+	}
+	for _, fixture := range []holdFixture{releasedFixture, expiredFixture} {
+		if _, statErr := client.StatObject(ctx, targetBucket, fixture.objectKey, minio.StatObjectOptions{}); statErr == nil {
+			return fmt.Errorf("%s-hold media remained after deletion replay", fixture.kind)
+		}
 	}
 	var otherStatus string
 	if err = restorePool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", otherRecordingID).Scan(&otherStatus); err != nil {
@@ -654,44 +710,17 @@ func run(ctx context.Context) error {
 	if runID == "" {
 		runID = "local"
 	}
-	fmt.Printf("backup/restore replay fixture passed: commit=%s run=%s tombstone_events=%d source_deleted=true pre_replay_resurrection=confirmed live_snapshot=true planned_events=%d planned_actions=%d partial_failure_retry=verified repeated_replay=idempotent tenant_isolation=verified signed_receipt=verified restored_users=2 restored_devices=2 restored_recordings=2 object_size=%d sha256=%s restore_duration=%s total_duration=%s\n",
+	fmt.Printf("backup/restore replay fixture passed: commit=%s run=%s tombstone_events=%d source_deleted=true pre_replay_resurrection=confirmed live_snapshot=true planned_events=%d planned_actions=%d partial_failure_retry=verified repeated_replay=idempotent tenant_isolation=verified active_hold_preserved=true released_hold_cleanup=true expired_hold_cleanup=true signed_receipt=verified restored_users=2 restored_devices=2 restored_recordings=5 object_size=%d sha256=%s restore_duration=%s total_duration=%s\n",
 		commit, runID, len(events), plan.Summary.EventsToReplay, plan.Summary.Actions, len(restoredBytes), expectedHash, restoreDuration, time.Since(started).Round(time.Millisecond))
 	return nil
 }
 
-func verifyRestorePlan(events []tombstones.Event, publicKey ed25519.PublicKey, backupID, accountRef, recordingRef string, evaluatedAt time.Time) (tombstones.ReadOnlyPlan, error) {
-	if len(events) != 2 || events[0].EventType != "recording_deleted" || events[1].EventType != "account_deleted" {
-		return tombstones.ReadOnlyPlan{}, errors.New("restore fixture must contain recording and account deletion events")
-	}
-	checkpoint := tombstones.RestoreCheckpoint{
-		BackupID: backupID, Sequence: 0, EventHash: "",
-		SourceKeyFingerprint: tombstones.PublicKeyFingerprint(publicKey),
-	}
-	snapshot := tombstones.RestoreSnapshot{
-		BackupID: backupID, RegisterSequence: 0, RegisterHash: "",
-		Accounts: []tombstones.SnapshotAccount{{Ref: accountRef}},
-		Recordings: []tombstones.SnapshotRecording{{
-			Ref: recordingRef, AccountRef: accountRef, ObjectPresent: true,
-			ResultRows: 0, ProviderReferences: 0, Holds: []tombstones.SnapshotHold{},
-		}},
-	}
-	plan, err := tombstones.BuildReadOnlyPlan(events, publicKey, checkpoint, snapshot, evaluatedAt)
-	if err != nil {
-		return tombstones.ReadOnlyPlan{}, err
-	}
-	if plan.BackupID != backupID || plan.EventFrom != 1 || plan.EventThrough != uint64(len(events)) ||
-		plan.Summary.EventsToReplay != 2 || plan.Summary.Actions != 2 ||
-		plan.Summary.AccountsToFence != 1 || plan.Summary.RecordingsToClean != 1 ||
-		plan.Summary.Conflicts != 0 || len(plan.Conflicts) != 0 || len(plan.Actions) != 2 {
-		return tombstones.ReadOnlyPlan{}, errors.New("restore plan does not describe the expected account fence and recording cleanup")
-	}
-	if plan.Actions[0].Sequence != 1 || plan.Actions[0].Operation != "cleanup_recording" ||
-		plan.Actions[0].Outcome != "apply" || plan.Actions[0].RecordingRef != recordingRef ||
-		plan.Actions[1].Sequence != 2 || plan.Actions[1].Operation != "fence_account" ||
-		plan.Actions[1].Outcome != "apply" || plan.Actions[1].AccountRef != accountRef {
-		return tombstones.ReadOnlyPlan{}, errors.New("restore plan actions do not match the deleted fixture targets")
-	}
-	return plan, nil
+type holdFixture struct {
+	kind        string
+	recordingID string
+	objectKey   string
+	holdID      string
+	holdRef     string
 }
 
 type failOnceTarget struct {
