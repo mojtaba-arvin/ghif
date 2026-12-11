@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHTTPGetSessionRequiresBearerAndReturnsCurrentPrincipalProjection(t *testing.T) {
