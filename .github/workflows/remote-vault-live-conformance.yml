@@ -162,6 +162,33 @@ jobs:
           export REMOTE_VAULT_TOKEN_B="$REMOTE_VAULT_TOKEN_B_KOTLIN"
           java -jar /tmp/remote-vault-kotlin.jar
 
+      - name: Reset disposable database between language adapters
+        shell: bash
+        run: |
+          set -euo pipefail
+          server_pid="$(cat /tmp/ghif-conformance/server.pid)"
+          kill "$server_pid"
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if kill -0 "$server_pid" 2>/dev/null; then
+            echo "Ghif server did not stop cleanly" >&2
+            exit 1
+          fi
+          postgres_container="$(docker ps --filter ancestor=postgres:17.2 --format '{{.ID}}' | head -n 1)"
+          test -n "$postgres_container"
+          docker exec "$postgres_container" psql -U ghif -d ghif -v ON_ERROR_STOP=1 \
+            -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION ghif; GRANT ALL ON SCHEMA public TO public;'
+          /tmp/ghif > /tmp/ghif-conformance/server.log 2>&1 &
+          echo "$!" > /tmp/ghif-conformance/server.pid
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/readyz >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent --show-error http://127.0.0.1:8080/readyz >/dev/null
+          go run ./scripts/remote-vault-conformance-fixture/main.go
+
       - name: Run Swift live conformance
         shell: bash
         run: |
