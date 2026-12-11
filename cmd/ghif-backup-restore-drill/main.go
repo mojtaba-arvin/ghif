@@ -715,6 +715,41 @@ func run(ctx context.Context) error {
 	return nil
 }
 
+func verifyRestorePlan(events []tombstones.Event, publicKey ed25519.PublicKey, backupID, accountRef, recordingRef string, evaluatedAt time.Time) (tombstones.ReadOnlyPlan, error) {
+	if len(events) != 2 || events[0].EventType != "recording_deleted" || events[1].EventType != "account_deleted" {
+		return tombstones.ReadOnlyPlan{}, errors.New("restore fixture must contain recording and account deletion events")
+	}
+	checkpoint := tombstones.RestoreCheckpoint{
+		BackupID: backupID, Sequence: 0, EventHash: "",
+		SourceKeyFingerprint: tombstones.PublicKeyFingerprint(publicKey),
+	}
+	snapshot := tombstones.RestoreSnapshot{
+		BackupID: backupID, RegisterSequence: 0, RegisterHash: "",
+		Accounts: []tombstones.SnapshotAccount{{Ref: accountRef}},
+		Recordings: []tombstones.SnapshotRecording{{
+			Ref: recordingRef, AccountRef: accountRef, ObjectPresent: true,
+			ResultRows: 0, ProviderReferences: 0, Holds: []tombstones.SnapshotHold{},
+		}},
+	}
+	plan, err := tombstones.BuildReadOnlyPlan(events, publicKey, checkpoint, snapshot, evaluatedAt)
+	if err != nil {
+		return tombstones.ReadOnlyPlan{}, err
+	}
+	if plan.BackupID != backupID || plan.EventFrom != 1 || plan.EventThrough != uint64(len(events)) ||
+		plan.Summary.EventsToReplay != 2 || plan.Summary.Actions != 2 ||
+		plan.Summary.AccountsToFence != 1 || plan.Summary.RecordingsToClean != 1 ||
+		plan.Summary.Conflicts != 0 || len(plan.Conflicts) != 0 || len(plan.Actions) != 2 {
+		return tombstones.ReadOnlyPlan{}, errors.New("restore plan does not describe the expected account fence and recording cleanup")
+	}
+	if plan.Actions[0].Sequence != 1 || plan.Actions[0].Operation != "cleanup_recording" ||
+		plan.Actions[0].Outcome != "apply" || plan.Actions[0].RecordingRef != recordingRef ||
+		plan.Actions[1].Sequence != 2 || plan.Actions[1].Operation != "fence_account" ||
+		plan.Actions[1].Outcome != "apply" || plan.Actions[1].AccountRef != accountRef {
+		return tombstones.ReadOnlyPlan{}, errors.New("restore plan actions do not match the deleted fixture targets")
+	}
+	return plan, nil
+}
+
 type holdFixture struct {
 	kind        string
 	recordingID string
