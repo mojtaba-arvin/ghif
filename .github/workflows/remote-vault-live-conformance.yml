@@ -1,4 +1,5 @@
 name: Remote Vault live conformance
+run-name: Remote Vault live conformance / ${{ inputs.gateway_request_id }}
 
 on:
   pull_request:
@@ -14,6 +15,11 @@ on:
       - "go.mod"
       - "go.sum"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Request ID injected by GitHub Agent Gateway for exact run correlation
+        required: false
+        type: string
 
 permissions:
   contents: read
