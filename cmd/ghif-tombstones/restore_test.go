@@ -118,3 +118,18 @@ func TestWriteRestoreSnapshotEmitsOnlyOpaqueReferencesAndAggregateState(t *testi
 		t.Fatalf("snapshot omitted backup identity: %v", decoded)
 	}
 }
+
+func TestRunVerifyRestoreRequiresIndependentRegisterAndReceipt(t *testing.T) {
+	values := map[string]string{
+		"GHIF_RESTORE_BACKUP_ID": "backup-test",
+		"GHIF_TOMBSTONE_RECEIPT_PATH": filepath.Join(t.TempDir(), "receipts.jsonl"),
+	}
+	var output bytes.Buffer
+	err := run([]string{"verify-restore"}, func(key string) string { return values[key] }, &output)
+	if err == nil || !strings.Contains(err.Error(), "source-register and receipt paths") {
+		t.Fatalf("verify-restore must require independent source and receipt paths: %v", err)
+	}
+	if output.Len() != 0 {
+		t.Fatal("failed verification must not emit a success summary")
+	}
+}
