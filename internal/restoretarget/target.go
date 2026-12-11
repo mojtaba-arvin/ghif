@@ -155,14 +155,21 @@ func (t *Target) Snapshot(ctx context.Context) (tombstones.RestoreSnapshot, erro
 		}
 		objectPresent := false
 		if item.objectKey != "" {
-			_, headErr := t.store.Head(ctx, item.objectKey)
-			switch {
-			case headErr == nil:
-				objectPresent = true
-			case errors.Is(headErr, objectstore.ErrObjectNotFound):
-				objectPresent = false
-			default:
-				return tombstones.RestoreSnapshot{}, fmt.Errorf("inspect restored object presence: %w", headErr)
+			if versioned, ok := t.store.(objectstore.VersionPresence); ok {
+				objectPresent, err = versioned.HasAnyVersion(ctx, item.objectKey)
+				if err != nil {
+					return tombstones.RestoreSnapshot{}, fmt.Errorf("inspect restored object versions: %w", err)
+				}
+			} else {
+				_, headErr := t.store.Head(ctx, item.objectKey)
+				switch {
+				case headErr == nil:
+					objectPresent = true
+				case errors.Is(headErr, objectstore.ErrObjectNotFound):
+					objectPresent = false
+				default:
+					return tombstones.RestoreSnapshot{}, fmt.Errorf("inspect restored object presence: %w", headErr)
+				}
 			}
 		}
 		mapped := recordingTarget{
@@ -660,7 +667,15 @@ func (t *Target) verifyRecordingCleanup(ctx context.Context, recordingRef string
 		return errors.New("recording local cleanup is incomplete or protected by a hold")
 	}
 	if objectKey != "" {
-		if _, err = t.store.Head(ctx, objectKey); err == nil {
+		if versioned, ok := t.store.(objectstore.VersionPresence); ok {
+			present, versionErr := versioned.HasAnyVersion(ctx, objectKey)
+			if versionErr != nil {
+				return fmt.Errorf("verify recording object versions: %w", versionErr)
+			}
+			if present {
+				return errors.New("recording object version remains present after cleanup")
+			}
+		} else if _, err = t.store.Head(ctx, objectKey); err == nil {
 			return errors.New("recording object remains present after cleanup")
 		} else if !errors.Is(err, objectstore.ErrObjectNotFound) {
 			return fmt.Errorf("verify recording object absence: %w", err)
@@ -676,7 +691,17 @@ func (t *Target) verifyRecordingCleanup(ctx context.Context, recordingRef string
 			partRows.Close()
 			return err
 		}
-		if _, headErr := t.store.Head(ctx, key); headErr == nil {
+		if versioned, ok := t.store.(objectstore.VersionPresence); ok {
+			present, versionErr := versioned.HasAnyVersion(ctx, key)
+			if versionErr != nil {
+				partRows.Close()
+				return fmt.Errorf("verify upload part versions: %w", versionErr)
+			}
+			if present {
+				partRows.Close()
+				return errors.New("upload part object version remains present after cleanup")
+			}
+		} else if _, headErr := t.store.Head(ctx, key); headErr == nil {
 			partRows.Close()
 			return errors.New("upload part object remains present after cleanup")
 		} else if !errors.Is(headErr, objectstore.ErrObjectNotFound) {
@@ -720,6 +745,12 @@ func (t *Target) verifyPreservedRecording(ctx context.Context, action tombstones
 	}
 	if _, err := t.store.Head(ctx, objectKey); err != nil {
 		return fmt.Errorf("retention-held object is not present: %w", err)
+	}
+	if versioned, ok := t.store.(objectstore.VersionPresence); ok {
+		present, err := versioned.HasAnyVersion(ctx, objectKey)
+		if err != nil || !present {
+			return fmt.Errorf("retention-held object version is not present: %w", err)
+		}
 	}
 	var results int
 	if err := t.pool.QueryRow(ctx, "SELECT count(*) FROM processing_results WHERE recording_id=$1", record.id).Scan(&results); err != nil {
