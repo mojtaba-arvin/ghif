@@ -804,6 +804,10 @@ func (t *Target) verifyReleasedHold(ctx context.Context, event tombstones.Event)
 			hold.registerRef != event.HoldRef || !hold.releasedAt.Equal(event.CreatedAt.UTC().Truncate(time.Microsecond))) {
 		return errors.New("retention hold release does not match signed event evidence")
 	}
+	if event.SchemaVersion == tombstones.LegacySchemaVersion &&
+		(hold.releasedBy == "" || hold.releaseReasonCode != event.ReasonCode) {
+		return errors.New("legacy retention hold release evidence is incomplete")
+	}
 	return nil
 }
 
