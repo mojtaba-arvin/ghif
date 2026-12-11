@@ -2,7 +2,8 @@ package restoretarget
 
 import (
 	"context"
-	"crypto/rand"\n\t"crypto/sha256"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"time"
