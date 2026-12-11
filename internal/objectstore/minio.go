@@ -131,15 +131,23 @@ func (s *MinIO) HasAnyVersion(ctx context.Context, key string) (bool, error) {
 	objects := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
 		Prefix: key, Recursive: true, WithVersions: true,
 	})
+	found := false
+	var listErr error
 	for object := range objects {
 		if object.Err != nil {
-			return false, mapObjectError(object.Err)
+			if listErr == nil {
+				listErr = mapObjectError(object.Err)
+			}
+			continue
 		}
 		if object.Key == key {
-			return true, nil
+			found = true
 		}
 	}
-	return false, nil
+	if listErr != nil {
+		return false, listErr
+	}
+	return found, nil
 }
 
 func (s *MinIO) DeleteAllVersions(ctx context.Context, key string) error {
