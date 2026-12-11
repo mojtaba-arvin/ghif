@@ -22,6 +22,8 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/mojtaba-arvin/ghif/internal/database"
+	"github.com/mojtaba-arvin/ghif/internal/objectstore"
+	"github.com/mojtaba-arvin/ghif/internal/restoretarget"
 	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 )
 
@@ -108,11 +110,74 @@ func run(ctx context.Context) error {
 		recordingID, len(objectBytes)-44, 44); err != nil {
 		return fmt.Errorf("insert accepted media validation: %w", err)
 	}
+	otherUserRaw, err := randomID()
+	if err != nil {
+		return err
+	}
+	otherDeviceRaw, err := randomID()
+	if err != nil {
+		return err
+	}
+	otherRecordingRaw, err := randomID()
+	if err != nil {
+		return err
+	}
+	otherUserID := formatUUID(otherUserRaw)
+	otherDeviceID := formatUUID(otherDeviceRaw)
+	otherRecordingID := formatUUID(otherRecordingRaw)
+	otherObjectKey := "backup-drill/" + otherRecordingID + ".wav"
+	if _, err = sourceConn.Exec(ctx, "INSERT INTO users(id,phone_e164) VALUES($1,$2)", otherUserID, "+1556"+id[:7]); err != nil {
+		return fmt.Errorf("insert unrelated synthetic user: %w", err)
+	}
+	if _, err = sourceConn.Exec(ctx, "INSERT INTO devices(id,user_id,client_device_id) VALUES($1,$2,$3)", otherDeviceID, otherUserID, "backup-drill-other-"+id); err != nil {
+		return fmt.Errorf("insert unrelated synthetic device: %w", err)
+	}
+	if _, err = sourceConn.Exec(ctx, `INSERT INTO recordings(
+		id,user_id,device_id,status,content_type,expected_size,actual_size,expected_sha256,sha256_hex,object_key,duration_ms,uploaded_at
+	) VALUES($1,$2,$3,'uploaded','audio/wav',$4,$4,$5,$5,$6,1,now())`,
+		otherRecordingID, otherUserID, otherDeviceID, len(objectBytes), expectedHash, otherObjectKey); err != nil {
+		return fmt.Errorf("insert unrelated synthetic recording: %w", err)
+	}
+	if _, err = sourceConn.Exec(ctx, `INSERT INTO recording_media_validations(
+		recording_id,state,declared_content_type,declared_duration_ms,verified_content_type,container_format,codec,
+		sample_rate,channels,bits_per_sample,verified_duration_ms,data_bytes,metadata_bytes,content_type_mismatch,duration_mismatch
+	) VALUES($1,'accepted','audio/wav',1,'audio/wav','riff-wav','pcm_s16le',16000,1,16,1,$2,$3,false,false)`,
+		otherRecordingID, len(objectBytes)-44, 44); err != nil {
+		return fmt.Errorf("insert unrelated accepted media validation: %w", err)
+	}
+	holdFixtures := make([]holdFixture, 0, 3)
+	for _, kind := range []string{"active", "released", "expired"} {
+		raw, randomErr := randomID()
+		if randomErr != nil {
+			return randomErr
+		}
+		recordingID := formatUUID(raw)
+		objectKey := "backup-drill/" + recordingID + ".wav"
+		if _, err = sourceConn.Exec(ctx, `INSERT INTO recordings(
+			id,user_id,device_id,status,content_type,expected_size,actual_size,expected_sha256,sha256_hex,object_key,duration_ms,uploaded_at
+		) VALUES($1,$2,$3,'uploaded','audio/wav',$4,$4,$5,$5,$6,1,now())`,
+			recordingID, userID, deviceID, len(objectBytes), expectedHash, objectKey); err != nil {
+			return fmt.Errorf("insert %s-hold recording: %w", kind, err)
+		}
+		if _, err = sourceConn.Exec(ctx, `INSERT INTO recording_media_validations(
+			recording_id,state,declared_content_type,declared_duration_ms,verified_content_type,container_format,codec,
+			sample_rate,channels,bits_per_sample,verified_duration_ms,data_bytes,metadata_bytes,content_type_mismatch,duration_mismatch
+		) VALUES($1,'accepted','audio/wav',1,'audio/wav','riff-wav','pcm_s16le',16000,1,16,1,$2,$3,false,false)`,
+			recordingID, len(objectBytes)-44, 44); err != nil {
+			return fmt.Errorf("insert %s-hold media validation: %w", kind, err)
+		}
+		holdFixtures = append(holdFixtures, holdFixture{kind: kind, recordingID: recordingID, objectKey: objectKey})
+	}
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", recordingID)
+		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", otherRecordingID)
+		for _, fixture := range holdFixtures {
+			_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM recordings WHERE id=$1", fixture.recordingID)
+		}
 		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", userID)
+		_, _ = sourceConn.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", otherUserID)
 	}()
 
 	useSSL := strings.EqualFold(os.Getenv("GHIF_TEST_S3_USE_SSL"), "true")
@@ -133,11 +198,25 @@ func run(ctx context.Context) error {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = client.RemoveObject(cleanupCtx, sourceBucket, objectKey, minio.RemoveObjectOptions{})
+		_ = client.RemoveObject(cleanupCtx, sourceBucket, otherObjectKey, minio.RemoveObjectOptions{})
+		for _, fixture := range holdFixtures {
+			_ = client.RemoveObject(cleanupCtx, sourceBucket, fixture.objectKey, minio.RemoveObjectOptions{})
+		}
 		_ = client.RemoveBucket(cleanupCtx, sourceBucket)
 	}()
 	if _, err = client.PutObject(ctx, sourceBucket, objectKey, strings.NewReader(string(objectBytes)), int64(len(objectBytes)),
 		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
 		return fmt.Errorf("write source media fixture: %w", err)
+	}
+	if _, err = client.PutObject(ctx, sourceBucket, otherObjectKey, strings.NewReader(string(objectBytes)), int64(len(objectBytes)),
+		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
+		return fmt.Errorf("write unrelated source media fixture: %w", err)
+	}
+	for _, fixture := range holdFixtures {
+		if _, err = client.PutObject(ctx, sourceBucket, fixture.objectKey, strings.NewReader(string(objectBytes)), int64(len(objectBytes)),
+			minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
+			return fmt.Errorf("write %s-hold source media fixture: %w", fixture.kind, err)
+		}
 	}
 	sourceObject, err := client.GetObject(ctx, sourceBucket, objectKey, minio.GetObjectOptions{})
 	if err != nil {
@@ -157,6 +236,47 @@ func run(ctx context.Context) error {
 	backedUpBytes, err := os.ReadFile(backupDir + "/media.wav")
 	if err != nil || !validFixture(backedUpBytes, int64(len(objectBytes)), expectedHash) {
 		return errors.New("media backup fixture checksum validation failed")
+	}
+	otherSourceObject, err := client.GetObject(ctx, sourceBucket, otherObjectKey, minio.GetObjectOptions{})
+	if err != nil {
+		return fmt.Errorf("read unrelated source media fixture: %w", err)
+	}
+	otherBackupFile, err := os.OpenFile(backupDir+"/media-other.wav", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		_ = otherSourceObject.Close()
+		return err
+	}
+	_, otherCopyErr := io.Copy(otherBackupFile, otherSourceObject)
+	otherCloseObjectErr := otherSourceObject.Close()
+	otherCloseFileErr := otherBackupFile.Close()
+	if otherCopyErr != nil || otherCloseObjectErr != nil || otherCloseFileErr != nil {
+		return errors.New("copy unrelated source media into protected backup directory failed")
+	}
+	otherBackedUpBytes, err := os.ReadFile(backupDir + "/media-other.wav")
+	if err != nil || !validFixture(otherBackedUpBytes, int64(len(objectBytes)), expectedHash) {
+		return errors.New("unrelated media backup fixture checksum validation failed")
+	}
+	for _, fixture := range holdFixtures {
+		sourceHoldObject, getErr := client.GetObject(ctx, sourceBucket, fixture.objectKey, minio.GetObjectOptions{})
+		if getErr != nil {
+			return fmt.Errorf("read %s-hold source media: %w", fixture.kind, getErr)
+		}
+		holdBackupPath := filepath.Join(backupDir, "media-hold-"+fixture.kind+".wav")
+		holdBackupFile, openErr := os.OpenFile(holdBackupPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+		if openErr != nil {
+			_ = sourceHoldObject.Close()
+			return openErr
+		}
+		_, holdCopyErr := io.Copy(holdBackupFile, sourceHoldObject)
+		holdCloseObjectErr := sourceHoldObject.Close()
+		holdCloseFileErr := holdBackupFile.Close()
+		if holdCopyErr != nil || holdCloseObjectErr != nil || holdCloseFileErr != nil {
+			return fmt.Errorf("copy %s-hold media into protected backup directory failed", fixture.kind)
+		}
+		holdBytes, readErr := os.ReadFile(holdBackupPath)
+		if readErr != nil || !validFixture(holdBytes, int64(len(objectBytes)), expectedHash) {
+			return fmt.Errorf("%s-hold media backup checksum validation failed", fixture.kind)
+		}
 	}
 
 	dumpPath := backupDir + "/postgres.dump"
@@ -188,15 +308,17 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("checksum database backup: %w", err)
 	}
-	manifest := fmt.Sprintf("%s  postgres.dump\n%s  media.wav\n", dumpHash, expectedHash)
+	manifest := fmt.Sprintf("%s  postgres.dump\n%s  media.wav\n%s  media-other.wav\n", dumpHash, expectedHash, expectedHash)
+	for _, fixture := range holdFixtures {
+		manifest += fmt.Sprintf("%s  media-hold-%s.wav\n", expectedHash, fixture.kind)
+	}
 	if err = os.WriteFile(backupDir+"/SHA256SUMS", []byte(manifest), 0600); err != nil {
 		return fmt.Errorf("write backup checksum manifest: %w", err)
 	}
 
 	// Keep deletion intent outside the paired database/object backup. The
-	// restore below intentionally demonstrates the pre-replay resurrection
-	// condition; the read-only plan is verified after restore, but this fixture
-	// does not claim that a concrete apply target is wired yet.
+	// restore below demonstrates pre-replay resurrection before applying the
+	// independently signed events through the production PostgreSQL/MinIO target.
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return fmt.Errorf("generate disposable tombstone signing key: %w", err)
@@ -218,12 +340,39 @@ func run(ctx context.Context) error {
 	if err = writer.AppendRecordingDeleted(userID, recordingID, "user_requested"); err != nil {
 		return fmt.Errorf("append recording deletion event after backup: %w", err)
 	}
+	for index := range holdFixtures {
+		fixture := &holdFixtures[index]
+		fixture.holdID, err = randomID()
+		if err != nil {
+			return err
+		}
+		var expiresAt *time.Time
+		if fixture.kind == "expired" {
+			expiry := started.UTC().Add(-time.Hour)
+			expiresAt = &expiry
+		}
+		referenceHash := strings.Repeat(string(rune('a'+index)), 64)
+		if err = writer.AppendRetentionHoldCreated(userID, fixture.recordingID, fixture.holdID,
+			"legal_hold", referenceHash, "compliance-operator", expiresAt); err != nil {
+			return fmt.Errorf("append %s hold-created event: %w", fixture.kind, err)
+		}
+		fixture.holdRef, err = writer.RetentionHoldRef(fixture.recordingID, fixture.holdID)
+		if err != nil {
+			return fmt.Errorf("derive %s hold reference: %w", fixture.kind, err)
+		}
+		if fixture.kind == "released" {
+			if err = writer.AppendRetentionHoldReleased(userID, fixture.recordingID, fixture.holdID,
+				"hold_lifted", "compliance-operator"); err != nil {
+				return fmt.Errorf("append released hold event: %w", err)
+			}
+		}
+	}
 	if err = writer.AppendAccountDeleted(userID); err != nil {
 		return fmt.Errorf("append account deletion event after backup: %w", err)
 	}
 	events, err := tombstones.Verify(registerPath, publicKey)
-	if err != nil || len(events) != 2 {
-		return errors.New("independent tombstone fixture did not verify as two events")
+	if err != nil || len(events) != 6 {
+		return errors.New("independent tombstone fixture did not verify as six events")
 	}
 	if relative, relErr := filepath.Rel(backupDir, registerPath); relErr != nil ||
 		relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(os.PathSeparator))) {
@@ -231,6 +380,11 @@ func run(ctx context.Context) error {
 	}
 	if _, err = sourceConn.Exec(ctx, "DELETE FROM recordings WHERE id=$1", recordingID); err != nil {
 		return fmt.Errorf("delete source recording after backup: %w", err)
+	}
+	for _, fixture := range holdFixtures {
+		if _, err = sourceConn.Exec(ctx, "DELETE FROM recordings WHERE id=$1", fixture.recordingID); err != nil {
+			return fmt.Errorf("delete source %s-hold recording after backup: %w", fixture.kind, err)
+		}
 	}
 	if _, err = sourceConn.Exec(ctx, "DELETE FROM devices WHERE id=$1", deviceID); err != nil {
 		return fmt.Errorf("delete source device after backup: %w", err)
@@ -240,6 +394,9 @@ func run(ctx context.Context) error {
 	}
 	if err = client.RemoveObject(ctx, sourceBucket, objectKey, minio.RemoveObjectOptions{}); err != nil {
 		return fmt.Errorf("delete source object after backup: %w", err)
+	}
+	if _, statErr := client.StatObject(ctx, sourceBucket, otherObjectKey, minio.StatObjectOptions{}); statErr != nil {
+		return fmt.Errorf("unrelated tenant object was unexpectedly removed: %w", statErr)
 	}
 	var sourceRecordingCount int
 	if err = sourceConn.QueryRow(ctx, "SELECT count(*) FROM recordings WHERE id=$1", recordingID).Scan(&sourceRecordingCount); err != nil {
@@ -318,6 +475,10 @@ func run(ctx context.Context) error {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = client.RemoveObject(cleanupCtx, targetBucket, objectKey, minio.RemoveObjectOptions{})
+		_ = client.RemoveObject(cleanupCtx, targetBucket, otherObjectKey, minio.RemoveObjectOptions{})
+		for _, fixture := range holdFixtures {
+			_ = client.RemoveObject(cleanupCtx, targetBucket, fixture.objectKey, minio.RemoveObjectOptions{})
+		}
 		_ = client.RemoveBucket(cleanupCtx, targetBucket)
 	}()
 	restoredFile, err := os.Open(backupDir + "/media.wav")
@@ -330,6 +491,28 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("restore media fixture: %w", err)
 	}
 	_ = restoredFile.Close()
+	otherRestoredFile, err := os.Open(backupDir + "/media-other.wav")
+	if err != nil {
+		return err
+	}
+	if _, err = client.PutObject(ctx, targetBucket, otherObjectKey, otherRestoredFile, int64(len(otherBackedUpBytes)),
+		minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
+		_ = otherRestoredFile.Close()
+		return fmt.Errorf("restore unrelated tenant media fixture: %w", err)
+	}
+	_ = otherRestoredFile.Close()
+	for _, fixture := range holdFixtures {
+		holdFile, openErr := os.Open(filepath.Join(backupDir, "media-hold-"+fixture.kind+".wav"))
+		if openErr != nil {
+			return openErr
+		}
+		if _, err = client.PutObject(ctx, targetBucket, fixture.objectKey, holdFile, int64(len(objectBytes)),
+			minio.PutObjectOptions{ContentType: "audio/wav", UserMetadata: map[string]string{"sha256": expectedHash}}); err != nil {
+			_ = holdFile.Close()
+			return fmt.Errorf("restore %s-hold media fixture: %w", fixture.kind, err)
+		}
+		_ = holdFile.Close()
+	}
 	restoredObject, err := client.GetObject(ctx, targetBucket, objectKey, minio.GetObjectOptions{})
 	if err != nil {
 		return fmt.Errorf("read restored media fixture: %w", err)
@@ -373,9 +556,154 @@ func run(ctx context.Context) error {
 		return errors.New("corrupt object fixture unexpectedly passed validation")
 	}
 
-	plan, err := verifyRestorePlan(events, publicKey, id, events[0].AccountRef, events[0].RecordingRef, started.UTC())
+	restorePool, err := database.Open(ctx, targetURL.String())
 	if err != nil {
-		return fmt.Errorf("verify post-backup read-only restore plan: %w", err)
+		return fmt.Errorf("open restored database for replay: %w", err)
+	}
+	defer restorePool.Close()
+	restoreStore, err := objectstore.NewMinIOExistingBucket(ctx, objectstore.MinIOConfig{
+		Endpoint:  strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://"),
+		AccessKey: accessKey,
+		SecretKey: secretKey,
+		Bucket:    targetBucket,
+		Region:    "us-east-1",
+		UseSSL:    useSSL,
+	})
+	if err != nil {
+		return fmt.Errorf("open restored object bucket without creating it: %w", err)
+	}
+	evaluatedAt := started.UTC()
+	checkpoint := tombstones.RestoreCheckpoint{
+		BackupID: id, Sequence: 0, EventHash: "",
+		SourceKeyFingerprint: tombstones.PublicKeyFingerprint(publicKey),
+	}
+	stub := tombstones.ReadOnlyPlan{BackupID: id, EvaluatedAt: evaluatedAt}
+	applyTarget, snapshot, err := restoretarget.New(ctx, restorePool, restoreStore, identifierKey, stub, events)
+	if err != nil {
+		return fmt.Errorf("snapshot restored PostgreSQL/MinIO target: %w", err)
+	}
+	plan, err := tombstones.BuildReadOnlyPlan(events, publicKey, checkpoint, snapshot, evaluatedAt)
+	if err != nil {
+		return fmt.Errorf("build live restore plan from restored snapshot: %w", err)
+	}
+	if plan.Summary.EventsToReplay != len(events) || plan.Summary.Actions == 0 {
+		return fmt.Errorf("live restore plan does not cover the complete register: events=%d actions=%d",
+			plan.Summary.EventsToReplay, plan.Summary.Actions)
+	}
+	for _, conflict := range plan.Conflicts {
+		if conflict.Code != "active_hold_preserved" {
+			return fmt.Errorf("live restore plan contains unexpected conflict %q", conflict.Code)
+		}
+	}
+	receiptPath := filepath.Join(registerDir, "receipts.jsonl")
+	faultTarget := &failOnceTarget{target: applyTarget, operation: "fence_account"}
+	if _, err = tombstones.ApplyReadOnlyPlan(ctx, plan, events, publicKey, checkpoint, snapshot,
+		faultTarget, receiptPath, identifierKey, plan.PlanHash, time.Now().UTC()); err == nil {
+		return errors.New("injected partial failure unexpectedly completed without an error")
+	}
+	if _, statErr := os.Stat(receiptPath); !errors.Is(statErr, os.ErrNotExist) {
+		return errors.New("partial replay failure unexpectedly wrote a reconciliation receipt")
+	}
+	var partialRecordingStatus string
+	if err = restorePool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", recordingID).Scan(&partialRecordingStatus); err != nil {
+		return fmt.Errorf("read partial replay recording state: %w", err)
+	}
+	if partialRecordingStatus != "deleted" {
+		return fmt.Errorf("partial replay did not durably clean the first recording action: %q", partialRecordingStatus)
+	}
+	if _, err = tombstones.ApplyReadOnlyPlan(ctx, plan, events, publicKey, checkpoint, snapshot,
+		faultTarget, receiptPath, identifierKey, plan.PlanHash, time.Now().UTC()); err != nil {
+		return fmt.Errorf("retry partial restore replay: %w", err)
+	}
+	repeatedReceipt, err := tombstones.ApplyReadOnlyPlan(ctx, plan, events, publicKey, checkpoint, snapshot,
+		faultTarget, receiptPath, identifierKey, plan.PlanHash, time.Now().UTC())
+	if err != nil {
+		return fmt.Errorf("repeat completed restore replay: %w", err)
+	}
+	if repeatedReceipt.AppliedThrough != uint64(len(events)) {
+		return errors.New("repeated restore replay did not return the completed receipt")
+	}
+	verifiedReceipt, err := tombstones.VerifyRestoreReceipt(registerPath, receiptPath, publicKey, identifierKey, id)
+	if err != nil {
+		return fmt.Errorf("verify signed receipt against current independent register: %w", err)
+	}
+	if verifiedReceipt.Summary.RetentionExceptions != 1 || verifiedReceipt.Summary.Preserved != 1 {
+		return fmt.Errorf("signed receipt does not record exactly one active-hold exception: preserved=%d exceptions=%d",
+			verifiedReceipt.Summary.Preserved, verifiedReceipt.Summary.RetentionExceptions)
+	}
+	var finalRecordingStatus, deletionState string
+	if err = restorePool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", recordingID).Scan(&finalRecordingStatus); err != nil {
+		return fmt.Errorf("read replayed recording state: %w", err)
+	}
+	if err = restorePool.QueryRow(ctx, "SELECT deletion_state FROM users WHERE id=$1", userID).Scan(&deletionState); err != nil {
+		return fmt.Errorf("read replayed account state: %w", err)
+	}
+	if finalRecordingStatus != "deleted" || deletionState != "retention_exception" {
+		return fmt.Errorf("replay did not finalize account deletion with the active-hold exception: recording=%q account=%q",
+			finalRecordingStatus, deletionState)
+	}
+	if _, statErr := client.StatObject(ctx, targetBucket, objectKey, minio.StatObjectOptions{}); statErr == nil {
+		return errors.New("deleted recording media reappeared after replay")
+	}
+	holdStatuses := map[string]string{}
+	for _, fixture := range holdFixtures {
+		var status string
+		if err = restorePool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", fixture.recordingID).Scan(&status); err != nil {
+			return fmt.Errorf("read %s-hold recording state: %w", fixture.kind, err)
+		}
+		holdStatuses[fixture.kind] = status
+	}
+	if holdStatuses["active"] != "deletion_pending" || holdStatuses["released"] != "deleted" || holdStatuses["expired"] != "deleted" {
+		return fmt.Errorf("hold lifecycle replay mismatch: active=%q released=%q expired=%q",
+			holdStatuses["active"], holdStatuses["released"], holdStatuses["expired"])
+	}
+	var activeRef, activeReason, activeHash, activeActor string
+	var activeReleasedAt, activeExpiresAt *time.Time
+	activeFixture := holdFixtures[0]
+	if err = restorePool.QueryRow(ctx, "SELECT register_hold_ref,reason_code,reference_hash,created_by,released_at,expires_at FROM recording_retention_exceptions WHERE recording_id=$1", activeFixture.recordingID).
+		Scan(&activeRef, &activeReason, &activeHash, &activeActor, &activeReleasedAt, &activeExpiresAt); err != nil {
+		return fmt.Errorf("read reconstructed active hold evidence: %w", err)
+	}
+	if activeRef != activeFixture.holdRef || activeReason != "legal_hold" || activeHash != strings.Repeat("a", 64) ||
+		activeActor != "compliance-operator" || activeReleasedAt != nil || activeExpiresAt != nil {
+		return errors.New("active hold evidence was not reconstructed exactly")
+	}
+	var releasedAt *time.Time
+	var releasedBy, releaseReason string
+	releasedFixture := holdFixtures[1]
+	if err = restorePool.QueryRow(ctx, "SELECT released_at,released_by,release_reason_code FROM recording_retention_exceptions WHERE recording_id=$1", releasedFixture.recordingID).
+		Scan(&releasedAt, &releasedBy, &releaseReason); err != nil {
+		return fmt.Errorf("read released hold evidence: %w", err)
+	}
+	if releasedAt == nil || releasedBy != "compliance-operator" || releaseReason != "hold_lifted" {
+		return errors.New("released hold evidence was not reconstructed")
+	}
+	var expiredAt, expiredReleasedAt *time.Time
+	expiredFixture := holdFixtures[2]
+	if err = restorePool.QueryRow(ctx, "SELECT expires_at,released_at FROM recording_retention_exceptions WHERE recording_id=$1", expiredFixture.recordingID).
+		Scan(&expiredAt, &expiredReleasedAt); err != nil {
+		return fmt.Errorf("read expired hold evidence: %w", err)
+	}
+	if expiredAt == nil || !expiredAt.Before(evaluatedAt) || expiredReleasedAt != nil {
+		return errors.New("expired hold did not retain its original expiry evidence")
+	}
+	if _, err = client.StatObject(ctx, targetBucket, activeFixture.objectKey, minio.StatObjectOptions{}); err != nil {
+		return fmt.Errorf("active-hold media was not preserved: %w", err)
+	}
+	for _, fixture := range []holdFixture{releasedFixture, expiredFixture} {
+		if _, statErr := client.StatObject(ctx, targetBucket, fixture.objectKey, minio.StatObjectOptions{}); statErr == nil {
+			return fmt.Errorf("%s-hold media remained after deletion replay", fixture.kind)
+		}
+	}
+	var otherStatus string
+	if err = restorePool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", otherRecordingID).Scan(&otherStatus); err != nil {
+		return fmt.Errorf("read unrelated tenant recording state: %w", err)
+	}
+	if otherStatus != "uploaded" {
+		return fmt.Errorf("replay changed unrelated tenant recording state: %q", otherStatus)
+	}
+	if _, err = client.StatObject(ctx, targetBucket, otherObjectKey, minio.StatObjectOptions{}); err != nil {
+		return fmt.Errorf("replay removed unrelated tenant media: %w", err)
 	}
 
 	restoreDuration := time.Since(restoreStarted).Round(time.Millisecond)
@@ -387,7 +715,7 @@ func run(ctx context.Context) error {
 	if runID == "" {
 		runID = "local"
 	}
-	fmt.Printf("backup/restore pre-replay fixture passed: commit=%s run=%s tombstone_events=%d source_deleted=true pre_replay_resurrection=confirmed restore_plan_verified=true planned_events=%d planned_actions=%d replay=not_yet_available restored_users=1 restored_devices=1 restored_recordings=1 object_size=%d sha256=%s restore_duration=%s total_duration=%s\n",
+	fmt.Printf("backup/restore replay fixture passed: commit=%s run=%s tombstone_events=%d source_deleted=true pre_replay_resurrection=confirmed live_snapshot=true planned_events=%d planned_actions=%d partial_failure_retry=verified repeated_replay=idempotent tenant_isolation=verified active_hold_preserved=true released_hold_cleanup=true expired_hold_cleanup=true signed_receipt=verified restored_users=2 restored_devices=2 restored_recordings=5 object_size=%d sha256=%s restore_duration=%s total_duration=%s\n",
 		commit, runID, len(events), plan.Summary.EventsToReplay, plan.Summary.Actions, len(restoredBytes), expectedHash, restoreDuration, time.Since(started).Round(time.Millisecond))
 	return nil
 }
@@ -425,6 +753,40 @@ func verifyRestorePlan(events []tombstones.Event, publicKey ed25519.PublicKey, b
 		return tombstones.ReadOnlyPlan{}, errors.New("restore plan actions do not match the deleted fixture targets")
 	}
 	return plan, nil
+}
+
+type holdFixture struct {
+	kind        string
+	recordingID string
+	objectKey   string
+	holdID      string
+	holdRef     string
+}
+
+type failOnceTarget struct {
+	target    tombstones.RestoreApplyTarget
+	operation string
+	failed    bool
+}
+
+func (t *failOnceTarget) ApplyAction(ctx context.Context, action tombstones.PlanAction, event tombstones.Event) (tombstones.ApplyActionResult, error) {
+	if action.Operation == t.operation && !t.failed {
+		t.failed = true
+		return tombstones.ApplyActionResult{}, errors.New("injected restore replay failure")
+	}
+	return t.target.ApplyAction(ctx, action, event)
+}
+
+func (t *failOnceTarget) VerifyAction(ctx context.Context, action tombstones.PlanAction, event tombstones.Event) error {
+	return t.target.VerifyAction(ctx, action, event)
+}
+
+func (t *failOnceTarget) VerifyEvent(ctx context.Context, event tombstones.Event, plan tombstones.ReadOnlyPlan) (tombstones.ApplyActionResult, error) {
+	return t.target.VerifyEvent(ctx, event, plan)
+}
+
+func (t *failOnceTarget) Summary(ctx context.Context, plan tombstones.ReadOnlyPlan) (tombstones.ApplyTargetSummary, error) {
+	return t.target.Summary(ctx, plan)
 }
 
 func syntheticWAV() []byte {
