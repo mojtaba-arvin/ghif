@@ -822,15 +822,6 @@ func (t *Target) legacyHoldIsInactive(event tombstones.Event) bool {
 	return false
 }
 
-func (t *Target) legacyHoldIsInactiveForRef(ref string) bool {
-	for _, event := range t.events {
-		if event.EventType == "retention_hold_created" && event.HoldRef == ref {
-			return t.legacyHoldIsInactive(event)
-		}
-	}
-	return false
-}
-
 func (t *Target) activeHoldForRecording(recordingID string) (string, bool) {
 	for ref, hold := range t.holds {
 		if hold.recordingID == recordingID && t.holdIsActiveNow(hold) {
