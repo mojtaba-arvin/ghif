@@ -114,8 +114,8 @@ func runApply(args []string, getenv environment, output io.Writer) error {
 		return errors.New("GHIF_RESTORE_RECONCILIATION_REQUIRED=true is required while applying a restore plan")
 	}
 	registerPath := strings.TrimSpace(getenv("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH"))
-	if registerPath == "" {
-		return errors.New("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH is required for an independent source register")
+	if registerPath == "" || !filepath.IsAbs(registerPath) {
+		return errors.New("GHIF_RESTORE_TOMBSTONE_REGISTER_PATH must be an absolute path to the independent source register")
 	}
 	publicKey, err := restorePublicKey(getenv)
 	if err != nil {
