@@ -513,7 +513,7 @@ func (t *Target) restoreHold(ctx context.Context, action tombstones.PlanAction, 
 		return tombstones.ApplyActionResult{}, err
 	}
 	t.holds[event.HoldRef] = holdTarget{
-		id: holdID, recordingID: record.id, ref: event.HoldRef,
+		id: holdID, recordingID: record.id, ref: event.HoldRef, registerRef: event.HoldRef,
 		reasonCode: event.ReasonCode, referenceHash: event.ReferenceHash,
 		actorRole: event.ActorRole, expiresAt: event.ExpiresAt,
 	}
