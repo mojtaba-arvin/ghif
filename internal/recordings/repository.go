@@ -1061,6 +1061,19 @@ func (s *Service) ExpireSessions(ctx context.Context) error {
 }
 
 func (s *Service) ClaimCleanup(ctx context.Context) (string, string, string, string, error) {
+	return s.claimCleanup(ctx, "")
+}
+
+// ClaimCleanupForRecording leases only cleanup work belonging to one recording.
+// Restore replay uses this scoped form so it cannot consume unrelated tenant jobs.
+func (s *Service) ClaimCleanupForRecording(ctx context.Context, recordingID string) (string, string, string, string, error) {
+	if !validUUID(recordingID) {
+		return "", "", "", "", ErrNotFound
+	}
+	return s.claimCleanup(ctx, recordingID)
+}
+
+func (s *Service) claimCleanup(ctx context.Context, onlyRecordingID string) (string, string, string, string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return "", "", "", "", err
@@ -1071,12 +1084,13 @@ func (s *Service) ClaimCleanup(ctx context.Context) (string, string, string, str
 	err = tx.QueryRow(ctx, `SELECT j.id,j.object_key,COALESCE(j.recording_id::text,'')
 		FROM recording_cleanup_jobs j
 		WHERE ((j.state='pending' AND j.next_attempt_at<=now()) OR (j.state='running' AND j.lease_until<=now()))
+		AND (NULLIF($1,'') IS NULL OR j.recording_id=NULLIF($1,'')::uuid)
 		AND (j.recording_id IS NULL OR NOT EXISTS (
 			SELECT 1 FROM recording_retention_exceptions e
 			WHERE e.recording_id=j.recording_id AND e.released_at IS NULL
 				AND (e.expires_at IS NULL OR e.expires_at>now())
 		))
-		ORDER BY j.next_attempt_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&id, &key, &recordingID)
+		ORDER BY j.next_attempt_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, onlyRecordingID).Scan(&id, &key, &recordingID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", "", "", ErrNotFound
 	}
