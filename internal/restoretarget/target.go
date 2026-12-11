@@ -748,8 +748,11 @@ func (t *Target) verifyPreservedRecording(ctx context.Context, action tombstones
 	}
 	if versioned, ok := t.store.(objectstore.VersionPresence); ok {
 		present, err := versioned.HasAnyVersion(ctx, objectKey)
-		if err != nil || !present {
-			return fmt.Errorf("retention-held object version is not present: %w", err)
+		if err != nil {
+			return fmt.Errorf("inspect retention-held object versions: %w", err)
+		}
+		if !present {
+			return errors.New("retention-held object has no stored version")
 		}
 	}
 	var results int
