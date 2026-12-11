@@ -73,7 +73,7 @@ A schema-v2 hold created after the backup must be reconstructed with its validat
 
 ## Plan, review, apply and receipt
 
-The deterministic planner, live PostgreSQL/MinIO snapshot exporter, concrete apply target and snapshot, plan, apply and verify-receipts CLI commands are available. The #116 apply coordinator enforces exact plan-hash confirmation, a matching GHIF_RESTORE_BACKUP_ID, the restore startup fence, independent source-register path, per-action verification, scoped cleanup, idempotent retry after partial failure, per-event outcomes and receipt append only after successful verification. A missing object bucket fails closed; the apply command never creates an empty replacement bucket. VerifyRestoreReceipt rejects a receipt that does not cover the current register head. The #117 restore-from-before-deletion drill remains outstanding. A hand-written or incomplete snapshot is not recovery evidence. Do not start the restored service until the full workflow and restore drill pass.
+The deterministic planner, live PostgreSQL/MinIO snapshot exporter, concrete apply target and snapshot, plan, apply, verify-restore and verify-receipts CLI commands are available. The #116 apply coordinator enforces exact plan-hash confirmation, a matching GHIF_RESTORE_BACKUP_ID, the restore startup fence, independent source-register path, per-action verification, scoped cleanup, idempotent retry after partial failure, per-event outcomes and receipt append only after successful verification. A missing object bucket fails closed; the apply command never creates an empty replacement bucket. VerifyRestoreReceipt rejects a receipt that does not cover the current register head. The #117 restore-from-before-deletion drill remains outstanding. A hand-written or incomplete snapshot is not recovery evidence. Do not start the restored service until the full workflow and restore drill pass.
 
 1. **Snapshot and plan (#115/#116):** run snapshot against the restored PostgreSQL database and existing MinIO bucket. It reads a repeatable read-only database view, checks object presence and emits only opaque HMAC references and aggregate state. The independent register path and GHIF_RESTORE_BACKUP_ID are mandatory; the snapshot's backup_id, register_sequence and register_hash bind to the selected paired backup checkpoint. Review the generated file, then run plan with a fixed RFC3339 evaluation time. Do not substitute a hand-written or incomplete snapshot.
 
@@ -145,6 +145,18 @@ GHIF_S3_BUCKET="$RESTORED_S3_BUCKET" \
 ```
 
 The apply command requires the source register and receipt paths to be distinct absolute paths. It refuses to create a missing bucket, migrate the restored database or weaken the startup gate. If an object deletion or database step fails, no receipt is written; keep the instance fenced and retry the same plan after the scoped cleanup job is eligible again. Do not replace the plan or alter the checkpoint to bypass a partial failure.
+
+Before starting the API or workers, verify that the signed receipt covers the current independent register head:
+```sh
+GHIF_RESTORE_BACKUP_ID=backup-2026-12-05T120000Z \
+GHIF_RESTORE_TOMBSTONE_REGISTER_PATH=/recovery/tombstones.jsonl \
+GHIF_TOMBSTONE_RECEIPT_PATH=/recovery/receipts.jsonl \
+GHIF_TOMBSTONE_PUBLIC_KEY="$TOMBSTONE_PUBLIC_KEY" \
+GHIF_RESTORE_IDENTIFIER_HMAC_KEY="$RESTORE_IDENTIFIER_HMAC_KEY" \
+/ghif-tombstones verify-restore
+```
+
+`verify-receipts` verifies the receipt ledger chain; `verify-restore` additionally checks the exact backup ID, current register head, checkpoint hash, source-key fingerprint and fully applied event range. The API and worker startup gate independently repeat this coverage check. Keep the gate enabled until both processes start successfully.
 
 4. **Receipt:** the signed append-only receipt ledger and chain verifier are implemented. The coordinator emits one outcome per replay event and appends only after all target actions are verified. The startup helper additionally checks backup ID, checkpoint hash and current register head; API/worker startup verification is wired and remains mandatory in restored deployments.
 5. **Restore drill (#117):** restore a backup taken before deletion, replay the later tombstones, repeat the replay, inject partial failure and prove that deleted content cannot reappear while held content remains protected.
