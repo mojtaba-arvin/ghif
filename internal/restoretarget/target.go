@@ -436,6 +436,9 @@ func (t *Target) restoreHold(ctx context.Context, action tombstones.PlanAction, 
 		if hold, ok := t.holds[event.HoldRef]; ok && t.holdIsActiveNow(hold) {
 			return tombstones.ApplyActionResult{}, errors.New("legacy active retention hold has no reconstructable evidence metadata")
 		}
+		if !t.legacyHoldIsInactive(event) {
+			return tombstones.ApplyActionResult{}, errors.New("legacy retention hold has no reconstructable evidence metadata")
+		}
 		return tombstones.ApplyActionResult{Result: "already_applied"}, nil
 	}
 	if event.SchemaVersion != tombstones.SchemaVersion || event.ReferenceHash == "" || event.ActorRole == "" {
@@ -505,6 +508,9 @@ func (t *Target) restoreHold(ctx context.Context, action tombstones.PlanAction, 
 func (t *Target) releaseHold(ctx context.Context, action tombstones.PlanAction, event tombstones.Event) (tombstones.ApplyActionResult, error) {
 	hold, ok := t.holds[event.HoldRef]
 	if !ok {
+		if event.SchemaVersion == tombstones.LegacySchemaVersion && t.legacyHoldIsInactiveForRef(event.HoldRef) {
+			return tombstones.ApplyActionResult{Result: "already_applied"}, nil
+		}
 		if event.SchemaVersion == tombstones.LegacySchemaVersion {
 			return tombstones.ApplyActionResult{}, errors.New("legacy hold release has no reconstructable actor metadata")
 		}
