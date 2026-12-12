@@ -31,6 +31,7 @@ type Config struct {
 	RemoteVaultCursorKeys         map[string][]byte
 	RemoteVaultReceiptActiveKeyID string
 	RemoteVaultReceiptHMACKey     []byte
+	RemoteVaultReceiptKeys        map[string][]byte
 	OTPProvider                   string
 	OTPPepper                     []byte
 	RefreshTokenPepper            []byte
@@ -351,10 +352,28 @@ func Load(getenv func(string) string) (Config, error) {
 		if !validRemoteVaultReceiptKeyID(cfg.RemoteVaultReceiptActiveKeyID) {
 			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID must be a valid key ID")
 		}
-		cfg.RemoteVaultReceiptHMACKey, err = decodeSecret(getenv("GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY"), 32)
-		if err != nil {
-			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY: %w", err)
+		keyringValue := strings.TrimSpace(getenv("GHIF_REMOTE_VAULT_RECEIPT_KEYS"))
+		legacyKeyValue := strings.TrimSpace(getenv("GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY"))
+		if keyringValue != "" && legacyKeyValue != "" {
+			return Config{}, fmt.Errorf("configure GHIF_REMOTE_VAULT_RECEIPT_KEYS or legacy GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY, not both")
 		}
+		if keyringValue != "" {
+			cfg.RemoteVaultReceiptKeys, err = parseRemoteVaultReceiptKeys(keyringValue)
+			if err != nil {
+				return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_KEYS: %w", err)
+			}
+		} else {
+			cfg.RemoteVaultReceiptHMACKey, err = decodeSecret(legacyKeyValue, 32)
+			if err != nil {
+				return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY: %w", err)
+			}
+			cfg.RemoteVaultReceiptKeys = map[string][]byte{cfg.RemoteVaultReceiptActiveKeyID: cfg.RemoteVaultReceiptHMACKey}
+		}
+		activeKey, ok := cfg.RemoteVaultReceiptKeys[cfg.RemoteVaultReceiptActiveKeyID]
+		if !ok {
+			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID must name one key in GHIF_REMOTE_VAULT_RECEIPT_KEYS")
+		}
+		cfg.RemoteVaultReceiptHMACKey = append([]byte(nil), activeKey...)
 	}
 
 	cfg.TombstoneRegisterPath = strings.TrimSpace(getenv("GHIF_TOMBSTONE_REGISTER_PATH"))
@@ -568,6 +587,32 @@ func parseRemoteVaultCursorKeys(value string) (map[string][]byte, error) {
 		key, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil || len(key) != 32 {
 			return nil, fmt.Errorf("cursor key %q must decode to exactly 32 bytes", keyID)
+		}
+		keys[keyID] = key
+	}
+	return keys, nil
+}
+
+func parseRemoteVaultReceiptKeys(value string) (map[string][]byte, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, fmt.Errorf("must contain one or more key-id:base64 entries")
+	}
+	entries := strings.Split(value, ";")
+	if len(entries) > 4 {
+		return nil, fmt.Errorf("at most four receipt keys may be configured during rotation")
+	}
+	keys := make(map[string][]byte, len(entries))
+	for _, entry := range entries {
+		keyID, encoded, ok := strings.Cut(strings.TrimSpace(entry), ":")
+		if !ok || !validRemoteVaultReceiptKeyID(keyID) {
+			return nil, fmt.Errorf("each entry must use a valid key-id:base64 format")
+		}
+		if _, exists := keys[keyID]; exists {
+			return nil, fmt.Errorf("duplicate receipt key ID %q", keyID)
+		}
+		key, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil || len(key) < 32 {
+			return nil, fmt.Errorf("receipt key %q must decode to at least 32 bytes", keyID)
 		}
 		keys[keyID] = key
 	}
