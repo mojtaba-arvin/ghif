@@ -29,7 +29,7 @@ type Event struct {
 	OccurredAt  time.Time         `json:"occurred_at"`
 	AppVersion  string            `json:"app_version"`
 	Platform    string            `json:"platform"`
-	OperationID string            `json:"operation_id,omitempty"`
+	OperationID json.RawMessage  `json:"operation_id,omitempty"`
 	Properties  map[string]string `json:"properties"`
 }
 type BatchRequest struct {
@@ -127,6 +127,9 @@ func validateProperties(e Event) error {
 }
 
 func (r *Repository) Ingest(ctx context.Context, userID, deviceID string, events []Event, now time.Time) (BatchReceipt, error) {
+	if err := ValidateBatch(BatchRequest{SchemaVersion: 1, Events: events}, now); err != nil {
+		return BatchReceipt{}, err
+	}
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return BatchReceipt{}, fmt.Errorf("begin telemetry ingestion: %w", err)
@@ -198,8 +201,10 @@ func (r *Repository) Ingest(ctx context.Context, userID, deviceID string, events
 			continue
 		}
 		operationID := ""
-		if it.event.OperationID != nil {
-			operationID = *it.event.OperationID
+		if len(it.event.OperationID) > 0 {
+			if err = json.Unmarshal(it.event.OperationID, &operationID); err != nil {
+				return BatchReceipt{}, errors.New("invalid telemetry operation_id")
+			}
 		}
 		_, err = tx.Exec(ctx, "INSERT INTO mobile_telemetry_events (event_id,user_id,device_id,sequence,event_type,occurred_at,received_at,app_version,platform,operation_id,properties,payload_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULLIF($10,'')::uuid,$11::jsonb,$12)",
 			it.event.EventID, userID, deviceID, it.event.Sequence, it.event.EventType, it.event.OccurredAt, now, it.event.AppVersion, it.event.Platform, operationID, string(it.props), it.hash[:])
