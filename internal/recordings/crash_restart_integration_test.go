@@ -119,7 +119,7 @@ func TestCrashChildProcess(t *testing.T) {
 		t.Skip("subprocess entry point")
 	}
 	bucket := os.Getenv("GHIF_CRASH_TEST_BUCKET")
-	service, pool, ctx := openCrashTestService(t, bucket)
+	service, _, ctx := openCrashTestService(t, bucket)
 	crashPoint := os.Getenv("GHIF_CRASH_POINT")
 	service.crashHook = func(point string) {
 		if point == crashPoint {
