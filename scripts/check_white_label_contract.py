@@ -216,7 +216,7 @@ def validate_contract(root: Path, require_profile: bool = False) -> str:
         names = _validate_zip(archive_path, asset["sha256"])
         _inside_archive(names, asset[resource_field])
         if platform == "android":
-            _validate_android_assets(names, asset[resource_field])
+            _validate_android_assets(archive_path, names, asset[resource_field])
         else:
             _validate_ios_assets(archive_path, names, asset[resource_field])
 
