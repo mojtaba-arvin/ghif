@@ -71,14 +71,17 @@ func NewRemoteVaultRecordingHandler(service *MetadataService, authentication *id
 // NewRemoteVaultRecordingHandlerWithUploads adds the opt-in upload-session projection to metadata routes.
 func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadService *Service, authentication *identity.Service) http.Handler {
 	mux := http.NewServeMux()
-	authenticated := func(handler http.Handler) http.Handler {
-		return authentication.RequireRemoteVaultAuth(handler)
+	read := func(handler http.Handler) http.Handler {
+		return authentication.RequireRemoteVaultScope(identity.ScopeVaultRead, handler)
 	}
-	mux.Handle("POST /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultCreate)))
-	mux.Handle("GET /v1/recordings", authenticated(http.HandlerFunc(service.handleRemoteVaultList)))
-	mux.Handle("GET /v1/recordings/{recordingID}", authenticated(http.HandlerFunc(service.handleRemoteVaultGet)))
-	uploadRoute := func(handler func(*Service, http.ResponseWriter, *http.Request)) http.Handler {
-		return authenticated(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	write := func(handler http.Handler) http.Handler {
+		return authentication.RequireRemoteVaultScope(identity.ScopeVaultWrite, handler)
+	}
+	mux.Handle("POST /v1/recordings", write(http.HandlerFunc(service.handleRemoteVaultCreate)))
+	mux.Handle("GET /v1/recordings", read(http.HandlerFunc(service.handleRemoteVaultList)))
+	mux.Handle("GET /v1/recordings/{recordingID}", read(http.HandlerFunc(service.handleRemoteVaultGet)))
+	uploadRoute := func(scope string, handler func(*Service, http.ResponseWriter, *http.Request)) http.Handler {
+		return authentication.RequireRemoteVaultScope(scope, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if uploadService == nil {
 				identity.WriteRemoteVaultError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", true)
 				return
@@ -86,15 +89,15 @@ func NewRemoteVaultRecordingHandlerWithUploads(service *MetadataService, uploadS
 			handler(uploadService, w, r)
 		}))
 	}
-	mux.Handle("GET /v1/recordings/{recordingID}/content", uploadRoute((*Service).handleRemoteVaultMedia))
-	mux.Handle("POST /v1/recordings/{recordingID}/uploads", uploadRoute((*Service).handleRemoteVaultUploadCreate))
-	mux.Handle("GET /v1/uploads/{uploadID}", uploadRoute((*Service).handleRemoteVaultUploadGet))
-	mux.Handle("PUT /v1/uploads/{uploadID}/parts/{partNumber}", uploadRoute((*Service).handleRemoteVaultUploadPart))
-	mux.Handle("DELETE /v1/uploads/{uploadID}", uploadRoute((*Service).handleRemoteVaultUploadCancel))
-	mux.Handle("POST /v1/uploads/{uploadID}/complete", uploadRoute((*Service).handleRemoteVaultUploadComplete))
-	mux.Handle("DELETE /v1/recordings/{recordingID}", uploadRoute((*Service).handleRemoteVaultRecordingDelete))
-	mux.Handle("GET /v1/recording-deletions/{deletionID}", uploadRoute((*Service).handleRemoteVaultDeletionStatus))
-	mux.Handle("/", authenticated(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /v1/recordings/{recordingID}/content", uploadRoute(identity.ScopeVaultRead, (*Service).handleRemoteVaultMedia))
+	mux.Handle("POST /v1/recordings/{recordingID}/uploads", uploadRoute(identity.ScopeVaultWrite, (*Service).handleRemoteVaultUploadCreate))
+	mux.Handle("GET /v1/uploads/{uploadID}", uploadRoute(identity.ScopeVaultRead, (*Service).handleRemoteVaultUploadGet))
+	mux.Handle("PUT /v1/uploads/{uploadID}/parts/{partNumber}", uploadRoute(identity.ScopeVaultWrite, (*Service).handleRemoteVaultUploadPart))
+	mux.Handle("DELETE /v1/uploads/{uploadID}", uploadRoute(identity.ScopeVaultWrite, (*Service).handleRemoteVaultUploadCancel))
+	mux.Handle("POST /v1/uploads/{uploadID}/complete", uploadRoute(identity.ScopeVaultWrite, (*Service).handleRemoteVaultUploadComplete))
+	mux.Handle("DELETE /v1/recordings/{recordingID}", uploadRoute(identity.ScopeVaultWrite, (*Service).handleRemoteVaultRecordingDelete))
+	mux.Handle("GET /v1/recording-deletions/{deletionID}", uploadRoute(identity.ScopeVaultRead, (*Service).handleRemoteVaultDeletionStatus))
+	mux.Handle("/", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		identity.WriteRemoteVaultError(w, http.StatusNotFound, "NOT_FOUND", false)
 	})))
 	return mux
