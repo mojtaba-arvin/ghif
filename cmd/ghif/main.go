@@ -209,8 +209,11 @@ func main() {
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var workerDone chan struct{}
+	var telemetryDone chan struct{}
 	if telemetryRepository != nil {
+		telemetryDone = make(chan struct{})
 		go func() {
+			defer close(telemetryDone)
 			if retentionErr := telemetryRepository.RunRetention(signalCtx, time.Hour); retentionErr != nil && !errors.Is(retentionErr, context.Canceled) {
 				logger.Error("mobile telemetry retention worker stopped", "error", retentionErr)
 			}
@@ -230,6 +233,9 @@ func main() {
 	stop()
 	if workerDone != nil {
 		<-workerDone
+	}
+	if telemetryDone != nil {
+		<-telemetryDone
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		logger.Error("ghif api stopped with error", "error", err)
