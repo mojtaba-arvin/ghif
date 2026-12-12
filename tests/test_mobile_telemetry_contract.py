@@ -47,6 +47,7 @@ class MobileTelemetryContractTests(unittest.TestCase):
         self.assertTrue(validate_kpi_fixture("invalid-kpi-ratio.json"))
         self.assertTrue(validate_kpi_fixture("invalid-kpi-zero-denominator.json"))
         self.assertTrue(validate_kpi_fixture("invalid-kpi-ratio-mismatch.json"))
+        self.assertTrue(validate_kpi_fixture("invalid-kpi-numerator-over-denominator.json"))
 
     def test_contract_requires_auth_and_explicit_bounds(self) -> None:
         contract = load_contract()
