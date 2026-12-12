@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 	"testing"
+	"time"
 )
 
 func TestAccessTokenValidation(t *testing.T) {
