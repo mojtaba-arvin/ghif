@@ -267,7 +267,7 @@ jobs:
               for key in (
                   "REMOTE_VAULT_TOKEN_A_KOTLIN", "REMOTE_VAULT_TOKEN_B_KOTLIN",
                   "REMOTE_VAULT_TOKEN_A_SWIFT", "REMOTE_VAULT_TOKEN_B_SWIFT",
-                  "GHIF_AUTH_ACCESS_TOKEN_KEYS", "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY", "GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY",
+                  "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY", "GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY",
                   "GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY", "GHIF_S3_SECRET_KEY",
               ):
                   secret = os.environ.get(key, "")
