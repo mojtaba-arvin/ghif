@@ -118,8 +118,7 @@ func TestCrashChildProcess(t *testing.T) {
 	if os.Getenv("GHIF_CRASH_CHILD") != "1" {
 		t.Skip("subprocess entry point")
 	}
-	bucket := os.Getenv("GHIF_CRASH_TEST_BUCKET")
-	service, _, ctx := openCrashTestService(t, bucket)
+	service, _, ctx := openCrashTestService(t, os.Getenv("GHIF_CRASH_TEST_BUCKET"))
 	crashPoint := os.Getenv("GHIF_CRASH_POINT")
 	service.crashHook = func(point string) {
 		if point == crashPoint {
@@ -127,16 +126,27 @@ func TestCrashChildProcess(t *testing.T) {
 		}
 	}
 
-	part := syntheticWAV()[:16]
-	partDigest := sha256.Sum256(part)
-	partHash := hex.EncodeToString(partDigest[:])
-	if partHash != os.Getenv("GHIF_CRASH_TEST_PART_HASH") {
-		t.Fatal("subprocess part digest does not match parent fixture")
+	var err error
+	switch os.Getenv("GHIF_CRASH_TEST_OPERATION") {
+	case "upload_part":
+		part := syntheticWAV()[:16]
+		partDigest := sha256.Sum256(part)
+		partHash := hex.EncodeToString(partDigest[:])
+		if partHash != os.Getenv("GHIF_CRASH_TEST_PART_HASH") {
+			t.Fatal("subprocess part digest does not match parent fixture")
+		}
+		_, err = service.UploadPart(ctx, os.Getenv("GHIF_CRASH_TEST_USER_ID"), os.Getenv("GHIF_CRASH_TEST_DEVICE_ID"),
+			os.Getenv("GHIF_CRASH_TEST_SESSION_ID"), 1, bytes.NewReader(part), int64(len(part)), partHash)
+	case "finalize":
+		_, err = service.Finalize(ctx, os.Getenv("GHIF_CRASH_TEST_USER_ID"), os.Getenv("GHIF_CRASH_TEST_DEVICE_ID"),
+			os.Getenv("GHIF_CRASH_TEST_SESSION_ID"))
+	case "cleanup":
+		err = service.ProcessCleanup(ctx)
+	default:
+		t.Fatalf("unsupported crash-test operation %q", os.Getenv("GHIF_CRASH_TEST_OPERATION"))
 	}
-	_, err := service.UploadPart(ctx, os.Getenv("GHIF_CRASH_TEST_USER_ID"), os.Getenv("GHIF_CRASH_TEST_DEVICE_ID"),
-		os.Getenv("GHIF_CRASH_TEST_SESSION_ID"), 1, bytes.NewReader(part), int64(len(part)), partHash)
 	if err != nil {
-		t.Fatalf("child upload before crash point: %v", err)
+		t.Fatalf("child operation before crash point: %v", err)
 	}
 	t.Fatal("configured process crash point was not reached")
 }
@@ -186,8 +196,14 @@ func createCrashTestUploadSession(t *testing.T, handler http.Handler, owner test
 
 func runCrashChild(t *testing.T, bucket, userID, deviceID, sessionID, partHash, crashPoint string) {
 	t.Helper()
+	runCrashChildOperation(t, "upload_part", bucket, userID, deviceID, sessionID, partHash, crashPoint)
+}
+
+func runCrashChildOperation(t *testing.T, operation, bucket, userID, deviceID, sessionID, partHash, crashPoint string) {
+	t.Helper()
 	values := map[string]string{
 		"GHIF_CRASH_CHILD":           "1",
+		"GHIF_CRASH_TEST_OPERATION":  operation,
 		"GHIF_CRASH_TEST_BUCKET":     bucket,
 		"GHIF_CRASH_TEST_USER_ID":    userID,
 		"GHIF_CRASH_TEST_DEVICE_ID":  deviceID,
