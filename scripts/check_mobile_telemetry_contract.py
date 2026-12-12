@@ -107,7 +107,7 @@ def main() -> int:
         if not validate_fixture(name):
             raise SystemExit(f"{name} unexpectedly valid")
     print(
-        "mobile telemetry contract valid: 3 valid fixtures, 3 rejected fixtures, "
+        "mobile telemetry contract valid: 3 valid fixtures, 4 rejected fixtures, "
         "OpenAPI route/security/retention policy verified"
     )
     return 0
