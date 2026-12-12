@@ -45,6 +45,7 @@ class MobileTelemetryContractTests(unittest.TestCase):
 
     def test_kpi_report_rejects_account_level_dimensions(self) -> None:
         self.assertTrue(validate_kpi_fixture("invalid-kpi-user-dimension.json"))
+        self.assertTrue(validate_kpi_fixture("invalid-kpi-ratio.json"))
 
     def test_contract_requires_auth_and_explicit_bounds(self) -> None:
         contract = load_contract()
