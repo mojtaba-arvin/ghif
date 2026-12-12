@@ -158,7 +158,6 @@ func seedProviderPendingReference(ctx context.Context, pool *pgxpool.Pool, userI
 	return nil
 }
 
-
 func loadTokenManagers(issuer, audience string) (map[string]*identity.TokenManager, string, string, error) {
 	activeKeyID := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
 	activePrivateRaw := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"))
