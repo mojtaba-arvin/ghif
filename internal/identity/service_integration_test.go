@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -130,6 +131,44 @@ func TestAccountDeletionRevokesIdentityAndReturnsReceiptStatus(t *testing.T) {
 	lookedUp, err := service.GetAccountDeletionStatus(ctx, receipt)
 	if err != nil || lookedUp.State != "completed" {
 		t.Fatalf("receipt status lookup: status=%+v err=%v", lookedUp, err)
+	}
+}
+
+func TestRemoteVaultAccountDeletionStoresOnlyKeyedReceiptDigest(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0171", "192.0.2.171", nil)
+	principal, err := service.Authenticate(ctx, tokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded := bytes.Repeat([]byte{0x5c}, 32)
+	receipt := base64.RawURLEncoding.EncodeToString(decoded)
+	const idempotencyKey = "remote-vault-keyed-receipt-0001"
+	status, err := service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, receipt, idempotencyKey)
+	if err != nil || status.DeletionID == "" {
+		t.Fatalf("Remote Vault deletion: status=%+v err=%v", status, err)
+	}
+
+	var storedHash []byte
+	var hashVersion, keyID string
+	if err = service.repository.pool.QueryRow(ctx, `SELECT receipt_hash,receipt_hash_version,receipt_hash_key_id
+		FROM account_deletion_requests WHERE user_id=$1`, principal.UserID).Scan(&storedHash, &hashVersion, &keyID); err != nil {
+		t.Fatal(err)
+	}
+	wantHash := remoteVaultReceiptDigest(service.remoteVaultReceiptKey, decoded)
+	legacyHash := sha256.Sum256(decoded)
+	if !bytes.Equal(storedHash, wantHash) || bytes.Equal(storedHash, legacyHash[:]) ||
+		bytes.Equal(storedHash, decoded) || hashVersion != "hmac-sha256-v1" || keyID != service.remoteVaultReceiptKeyID {
+		t.Fatalf("receipt digest storage mismatch: version=%q key_id=%q digest_matches_hmac=%v", hashVersion, keyID, bytes.Equal(storedHash, wantHash))
+	}
+
+	replayed, err := service.ReplayRemoteVaultAccountDeletion(ctx, receipt, idempotencyKey)
+	if err != nil || replayed.DeletionID != status.DeletionID {
+		t.Fatalf("keyed receipt replay: first=%+v replay=%+v err=%v", status, replayed, err)
+	}
+	lookedUp, err := service.GetAccountDeletionStatus(ctx, receipt)
+	if err != nil || lookedUp.DeletionID != status.DeletionID {
+		t.Fatalf("keyed receipt status lookup: status=%+v err=%v", lookedUp, err)
 	}
 }
 
