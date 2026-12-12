@@ -49,6 +49,10 @@ class MobileTelemetryContractTests(unittest.TestCase):
             contract["paths"]["/v1/telemetry/events"]["post"]["security"],
             [{"bearerAuth": []}],
         )
+        self.assertEqual(
+            contract["paths"]["/v1/telemetry/kpis"]["get"]["security"],
+            [{"operatorBearerAuth": []}],
+        )
 
     def test_kpi_definitions_distinguish_install_from_activation(self) -> None:
         from pathlib import Path
