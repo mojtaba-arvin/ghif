@@ -47,6 +47,22 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 	if err != nil {
 		return PartReceipt{}, err
 	}
+	if work.InProgress {
+		if contentLength != work.ExpectedSize {
+			return PartReceipt{}, ErrInvalidInput
+		}
+		reader := newHashReader(body)
+		if _, err = io.Copy(io.Discard, reader); err != nil {
+			if isRequestReadTimeout(err) || errors.Is(err, context.DeadlineExceeded) {
+				return PartReceipt{}, ErrRequestTimeout
+			}
+			return PartReceipt{}, ErrInvalidInput
+		}
+		if reader.size != work.ExpectedSize || !strings.EqualFold(reader.SHA256(), work.ExpectedHash) {
+			return PartReceipt{}, ErrChecksumMismatch
+		}
+		return s.waitForStoredPart(ctx, userID, deviceID, sessionID, partNumber, work.ExpectedSize, work.ExpectedHash, work.LeaseUntil)
+	}
 	if contentLength != work.ExpectedSize {
 		if !work.AlreadyStored {
 			_ = s.FailPart(ctx, work, "part_size_mismatch")
@@ -108,6 +124,58 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 func isRequestReadTimeout(err error) bool {
 	var networkError net.Error
 	return errors.As(err, &networkError) && networkError.Timeout()
+}
+
+// waitForStoredPart makes an identical concurrent PUT observe the first
+// request's durable receipt instead of returning a transient state conflict.
+func (s *Service) waitForStoredPart(
+	ctx context.Context,
+	userID, deviceID, sessionID string,
+	partNumber int,
+	expectedSize int64,
+	expectedHash string,
+	leaseUntil time.Time,
+) (PartReceipt, error) {
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		_, parts, err := s.GetSession(ctx, userID, deviceID, sessionID)
+		if err != nil {
+			return PartReceipt{}, err
+		}
+		found := false
+		for _, part := range parts {
+			if part.PartNumber != partNumber {
+				continue
+			}
+			found = true
+			switch part.Status {
+			case "stored":
+				if part.Size != expectedSize || !strings.EqualFold(part.SHA256, expectedHash) {
+					return PartReceipt{}, ErrPartConflict
+				}
+				return part, nil
+			case "failed", "cleanup_pending":
+				return PartReceipt{}, ErrStorageUnavailable
+			}
+		}
+		if !found {
+			return PartReceipt{}, ErrConflict
+		}
+		if !leaseUntil.IsZero() && !time.Now().Before(leaseUntil) {
+			return PartReceipt{}, ErrStorageUnavailable
+		}
+
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return PartReceipt{}, ErrRequestTimeout
+			}
+			return PartReceipt{}, ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func matchesSupportedMediaHeader(header []byte) bool {
