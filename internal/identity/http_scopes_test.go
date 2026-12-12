@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -127,5 +128,5 @@ func TestJWKSHandlerPublishesOnlyConfiguredPublicKeys(t *testing.T) {
 }
 
 func bytesContainPrivateJWK(value []byte) bool {
-	return strings.Contains(string(value), "\"d\"")
+	return bytes.Contains(value, []byte("\"d\""))
 }
