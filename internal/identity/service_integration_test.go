@@ -770,6 +770,44 @@ func TestRemoteVaultReceiptRateLimitsUseHMACBuckets(t *testing.T) {
 		t.Fatalf("expected invalid receipt attempt limit, got %v", err)
 	}
 
+	forceCounter := func(bucketType string, key []byte) {
+		t.Helper()
+		if _, err := service.repository.pool.Exec(ctx, `UPDATE remote_vault_receipt_rate_limits SET request_count=2147483647 WHERE bucket_type=$1 AND bucket_key=$2`, bucketType, key); err != nil {
+			t.Fatalf("force %s counter to max: %v", bucketType, err)
+		}
+	}
+	assertCounter := func(bucketType string, key []byte, want int) {
+		t.Helper()
+		var got int
+		if err := service.repository.pool.QueryRow(ctx, `SELECT request_count FROM remote_vault_receipt_rate_limits WHERE bucket_type=$1 AND bucket_key=$2`, bucketType, key).Scan(&got); err != nil {
+			t.Fatalf("read %s counter: %v", bucketType, err)
+		}
+		if got != want {
+			t.Fatalf("%s counter = %d, want saturated value %d", bucketType, got, want)
+		}
+	}
+
+	receiptKey := keyedDigest(service.otpPepper, "remote-vault:receipt-status:receipt:"+string(receiptBytes))
+	forceCounter("status_receipt", receiptKey)
+	if err := service.CheckRemoteVaultReceiptStatusRateLimit(ctx, receiptRemoteAddr, receipt); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("saturated receipt counter should stay rate limited, got %v", err)
+	}
+	assertCounter("status_receipt", receiptKey, 31)
+
+	statusIPKey := keyedDigest(service.otpPepper, "remote-vault:receipt-status:ip:"+remoteIP(ipRemoteAddr))
+	forceCounter("status_ip", statusIPKey)
+	if err := service.CheckRemoteVaultReceiptStatusRateLimit(ctx, ipRemoteAddr, nextReceipt); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("saturated status IP counter should stay rate limited, got %v", err)
+	}
+	assertCounter("status_ip", statusIPKey, 61)
+
+	invalidIPKey := keyedDigest(service.otpPepper, "remote-vault:invalid-receipt:ip:"+remoteIP(invalidRemoteAddr))
+	forceCounter("invalid_ip", invalidIPKey)
+	if err := service.RecordRemoteVaultInvalidReceiptAttempt(ctx, invalidRemoteAddr); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("saturated invalid IP counter should stay rate limited, got %v", err)
+	}
+	assertCounter("invalid_ip", invalidIPKey, 11)
+
 	rows, err := service.repository.pool.Query(ctx, `SELECT bucket_type, bucket_key FROM remote_vault_receipt_rate_limits`)
 	if err != nil {
 		t.Fatal(err)
