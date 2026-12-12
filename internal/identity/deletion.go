@@ -655,4 +655,3 @@ func byteaCandidates(candidates map[string][]byte) [][]byte {
 	}
 	return values
 }
-
