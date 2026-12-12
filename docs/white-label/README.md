@@ -1,0 +1,92 @@
+# Ghif white-label brand profile contract
+
+**Contract:** `ghif.brand-profile/v1`
+
+**Owner:** Ghif
+**Consumers:** `android-sim-call-recorder` and `ios-sim-call-recorder`
+
+This is the canonical, versioned build-time contract for the Ghif product identity. Mobile repositories own their build systems and validate the profile; they must not invent production identifiers or copy divergent brand values into separate documentation.
+
+## Ownership boundaries
+
+| Concern | Owner |
+|---|---|
+| Product display name, approved palette, logos and app icon source assets | Ghif |
+| Canonical profile schema, revision and public runtime configuration | Ghif |
+| Android application ID, launcher resource packaging, Gradle flavor | Android consumer validates/packages |
+| iOS bundle ID, App Group, Keychain/background-session namespaces, entitlements and Xcode scheme | iOS consumer validates/packages |
+| OTP, sessions, device ownership/revocation, telemetry and KPI APIs | Ghif backend contracts |
+| Optional backup/restore HTTP protocol and vectors | Remote Vault Contract |
+| Signing identities, keystores, Apple team, store accounts and private credentials | Release owner; never part of this profile |
+
+A white-label build is a packaging capability, not proof of backend conformance, store approval, carrier compatibility or production readiness.
+
+## Profile shape
+
+The normative JSON Schema is [brand-profile.schema.json](./brand-profile.schema.json). A production profile must provide:
+
+- Stable profile revision and brand ID.
+- A display name no longer than 30 printable characters (shared Android/iOS limit).
+- Distinct Android application ID and iOS bundle ID, App Group, Keychain service and background upload-session identifier. The iOS Share Extension ID is derived as `<bundleId>.share`.
+- One palette expressed as opaque `#RRGGBB` values.
+- Versioned Android and iOS asset locations plus SHA-256 digests for every shipped asset bundle.
+- Optional public Ghif API origin and public client ID.
+- Independent feature switches for identity/device, telemetry, push and Remote Vault.
+
+The schema deliberately does not contain signing keys, OTP secrets, bearer tokens, private API credentials, APNs private keys or store credentials.
+
+## Consumer mapping
+
+### Android
+
+The Android Gradle flavor currently accepts these properties:
+
+| Profile field | Gradle property |
+|---|---|
+| `platforms.android.applicationId` | `ghifApplicationId` |
+| `displayName` | `ghifAppName` |
+| `palette.primary` | `ghifBrandPrimary` |
+| `palette.onPrimary` | `ghifBrandOnPrimary` |
+| `palette.secondary` | `ghifBrandSecondary` |
+| `assets.android.resourceDirectory` | `ghifBrandResDir` |
+| `runtime.ghifApiBaseUrl` | `ghifApiBaseUrl` |
+| `runtime.ghifClientId` | `ghifClientId` |
+
+The standalone flavor must remain buildable without this profile. A Ghif flavor must fail closed if its identity, palette or launcher resources are absent or invalid.
+
+### iOS
+
+The iOS XcodeGen Ghif configuration accepts:
+
+| Profile field | Environment variable |
+|---|---|
+| `platforms.ios.bundleIdentifier` | `GHIF_BUNDLE_IDENTIFIER` |
+| `displayName` | `GHIF_DISPLAY_NAME` |
+| `platforms.ios.appGroupIdentifier` | `GHIF_APP_GROUP_IDENTIFIER` |
+| `platforms.ios.keychainService` | `GHIF_REMOTE_VAULT_KEYCHAIN_SERVICE` |
+| `platforms.ios.backgroundSessionIdentifier` | `GHIF_REMOTE_VAULT_BACKGROUND_SESSION_IDENTIFIER` |
+| `palette.primary` | `GHIF_ACCENT_COLOR_HEX` |
+| `assets.ios.assetCatalogPath` | `Apps/Ghif/Resources/BrandAssets.xcassets` |
+
+The iOS standalone scheme must remain independent of Ghif settings. App Group, Keychain and background-session namespaces must not collide with standalone identifiers.
+
+## Optional service configuration
+
+Ghif identity/device APIs, telemetry, push and Remote Vault are separate capabilities. A client may enable each independently. Disabling any remote capability must not disable local recording, consent, playback, export, local storage or deletion.
+
+Remote Vault is not the Ghif login or analytics API. Its base URL/version is configured separately from `runtime.ghifApiBaseUrl`; it remains disabled unless explicitly enabled and pinned to a contract revision. Do not claim stable-v1 conformance while the independent contract is still draft.
+
+## Asset distribution and integrity
+
+- Keep source assets in a reviewed Ghif-owned directory and distribute immutable, versioned archives or pinned repository revisions.
+- Record SHA-256 digests in the profile; consumers verify the digest before packaging.
+- Android must supply adaptive launcher foreground/background and density fallback resources.
+- iOS must supply a valid app icon asset catalog, including an opaque 1024×1024 universal PNG.
+- CI-only neutral icons and example IDs are test fixtures only; they must never be published as production brand assets.
+- Never store generated signing material or private credentials beside brand assets.
+
+## Current publication status
+
+The schema and consumer mapping are published as scaffolding. **There is not yet a production-ready Ghif profile or distributable brand bundle.** The current repository does not establish an approved Android application ID, iOS bundle ID/App Group/Keychain/background identifiers, final palette, logo or app icon. Those values must be supplied/approved by the product owner; placeholders must not be treated as release inputs.
+
+The client build work is tracked in Android [#242](https://github.com/mojtaba-arvin/android-sim-call-recorder/issues/242) and iOS [#247](https://github.com/mojtaba-arvin/ios-sim-call-recorder/issues/247). Optional backend integrations remain gated by Ghif [#174](https://github.com/mojtaba-arvin/ghif/issues/174) and [#175](https://github.com/mojtaba-arvin/ghif/issues/175). This contract is tracked by Ghif [#208](https://github.com/mojtaba-arvin/ghif/issues/208).
