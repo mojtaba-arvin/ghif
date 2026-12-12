@@ -124,12 +124,15 @@ func TestTokenManagerKeyRotationOverlapAndJWKS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keySet := map[string]ed25519.PrivateKey{"key-old": oldPrivate, "key-new": newPrivate}
-	oldSigner, err := NewTokenManagerWithKeySet(keySet, "key-old", "ghif-test", "ghif-api")
+	verifyKeys := map[string]ed25519.PublicKey{
+		"key-old": oldPrivate.Public().(ed25519.PublicKey),
+		"key-new": newPrivate.Public().(ed25519.PublicKey),
+	}
+	oldSigner, err := NewTokenManagerWithKeySet(oldPrivate, "key-old", verifyKeys, "ghif-test", "ghif-api")
 	if err != nil {
 		t.Fatal(err)
 	}
-	newSigner, err := NewTokenManagerWithKeySet(keySet, "key-new", "ghif-test", "ghif-api")
+	newSigner, err := NewTokenManagerWithKeySet(newPrivate, "key-new", verifyKeys, "ghif-test", "ghif-api")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +161,7 @@ func TestTokenManagerKeyRotationOverlapAndJWKS(t *testing.T) {
 	if bytes.Contains(encoded, []byte("\"d\"")) {
 		t.Fatal("JWKS must not expose private key material")
 	}
-	retired, err := NewTokenManagerWithKeySet(map[string]ed25519.PrivateKey{"key-new": newPrivate}, "key-new", "ghif-test", "ghif-api")
+	retired, err := NewTokenManagerWithKeySet(newPrivate, "key-new", map[string]ed25519.PublicKey{"key-new": newPrivate.Public().(ed25519.PublicKey)}, "ghif-test", "ghif-api")
 	if err != nil {
 		t.Fatal(err)
 	}
