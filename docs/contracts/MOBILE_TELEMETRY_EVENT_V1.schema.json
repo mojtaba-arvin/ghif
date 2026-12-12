@@ -4,20 +4,35 @@
     "EventBatchRequest": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version", "events"],
+      "required": [
+        "schema_version",
+        "events"
+      ],
       "properties": {
-        "schema_version": { "const": 1 },
+        "schema_version": {
+          "const": 1
+        },
         "events": {
           "type": "array",
           "minItems": 1,
           "maxItems": 50,
           "items": {
             "oneOf": [
-              { "$ref": "#/$defs/AppOpenedEvent" },
-              { "$ref": "#/$defs/RecordingStartedEvent" },
-              { "$ref": "#/$defs/RecordingSavedEvent" },
-              { "$ref": "#/$defs/RecordingFailedEvent" },
-              { "$ref": "#/$defs/PushPermissionChangedEvent" }
+              {
+                "$ref": "#/$defs/AppOpenedEvent"
+              },
+              {
+                "$ref": "#/$defs/RecordingStartedEvent"
+              },
+              {
+                "$ref": "#/$defs/RecordingSavedEvent"
+              },
+              {
+                "$ref": "#/$defs/RecordingFailedEvent"
+              },
+              {
+                "$ref": "#/$defs/PushPermissionChangedEvent"
+              }
             ]
           }
         }
@@ -26,19 +41,41 @@
     "EventBatchReceipt": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["accepted_count", "duplicate_count", "events"],
+      "required": [
+        "accepted_count",
+        "duplicate_count",
+        "events"
+      ],
       "properties": {
-        "accepted_count": { "type": "integer", "minimum": 0 },
-        "duplicate_count": { "type": "integer", "minimum": 0 },
+        "accepted_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duplicate_count": {
+          "type": "integer",
+          "minimum": 0
+        },
         "events": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["event_id", "disposition"],
+            "required": [
+              "event_id",
+              "disposition"
+            ],
             "properties": {
-              "event_id": { "type": "string", "format": "uuid" },
-              "disposition": { "type": "string", "enum": ["accepted", "duplicate"] }
+              "event_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "disposition": {
+                "type": "string",
+                "enum": [
+                  "accepted",
+                  "duplicate"
+                ]
+              }
             }
           }
         }
@@ -47,95 +84,320 @@
     "AppOpenedEvent": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["event_id", "sequence", "event_type", "occurred_at", "app_version", "platform", "properties"],
+      "required": [
+        "event_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "app_version",
+        "platform",
+        "properties"
+      ],
       "properties": {
-        "event_id": { "type": "string", "format": "uuid" },
-        "sequence": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 },
-        "event_type": { "const": "app_opened" },
-        "occurred_at": { "type": "string", "format": "date-time" },
-        "app_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$" },
-        "platform": { "type": "string", "enum": ["android", "ios"] },
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854776000
+        },
+        "event_type": {
+          "const": "app_opened"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
+        },
         "properties": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["launch_source"],
-          "properties": { "launch_source": { "type": "string", "enum": ["launcher", "notification", "deep_link", "other"] } }
+          "required": [
+            "launch_source"
+          ],
+          "properties": {
+            "launch_source": {
+              "type": "string",
+              "enum": [
+                "launcher",
+                "notification",
+                "deep_link",
+                "other"
+              ]
+            }
+          }
         }
       }
     },
     "RecordingStartedEvent": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["event_id", "sequence", "event_type", "occurred_at", "app_version", "platform", "properties"],
+      "required": [
+        "event_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "app_version",
+        "platform",
+        "properties",
+        "operation_id"
+      ],
       "properties": {
-        "event_id": { "type": "string", "format": "uuid" },
-        "sequence": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 },
-        "event_type": { "const": "recording_started" },
-        "occurred_at": { "type": "string", "format": "date-time" },
-        "app_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$" },
-        "platform": { "type": "string", "enum": ["android", "ios"] },
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854776000
+        },
+        "event_type": {
+          "const": "recording_started"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
+        },
         "properties": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["capture_mode"],
-          "properties": { "capture_mode": { "type": "string", "enum": ["manual", "scheduled", "other"] } }
+          "required": [
+            "capture_mode"
+          ],
+          "properties": {
+            "capture_mode": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "scheduled",
+                "other"
+              ]
+            }
+          }
+        },
+        "operation_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Random per-attempt correlation ID; not a media/recording ID and never an analytics dimension."
         }
       }
     },
     "RecordingSavedEvent": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["event_id", "sequence", "event_type", "occurred_at", "app_version", "platform", "properties"],
+      "required": [
+        "event_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "app_version",
+        "platform",
+        "properties",
+        "operation_id"
+      ],
       "properties": {
-        "event_id": { "type": "string", "format": "uuid" },
-        "sequence": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 },
-        "event_type": { "const": "recording_saved" },
-        "occurred_at": { "type": "string", "format": "date-time" },
-        "app_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$" },
-        "platform": { "type": "string", "enum": ["android", "ios"] },
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854776000
+        },
+        "event_type": {
+          "const": "recording_saved"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
+        },
         "properties": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["duration_bucket"],
-          "properties": { "duration_bucket": { "type": "string", "enum": ["lt_1m", "1_5m", "5_15m", "15_30m", "30_60m", "gt_60m"] } }
+          "required": [
+            "duration_bucket"
+          ],
+          "properties": {
+            "duration_bucket": {
+              "type": "string",
+              "enum": [
+                "lt_1m",
+                "1_5m",
+                "5_15m",
+                "15_30m",
+                "30_60m",
+                "gt_60m"
+              ]
+            }
+          }
+        },
+        "operation_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Random per-attempt correlation ID; not a media/recording ID and never an analytics dimension."
         }
       }
     },
     "RecordingFailedEvent": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["event_id", "sequence", "event_type", "occurred_at", "app_version", "platform", "properties"],
+      "required": [
+        "event_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "app_version",
+        "platform",
+        "properties",
+        "operation_id"
+      ],
       "properties": {
-        "event_id": { "type": "string", "format": "uuid" },
-        "sequence": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 },
-        "event_type": { "const": "recording_failed" },
-        "occurred_at": { "type": "string", "format": "date-time" },
-        "app_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$" },
-        "platform": { "type": "string", "enum": ["android", "ios"] },
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854776000
+        },
+        "event_type": {
+          "const": "recording_failed"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
+        },
         "properties": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["failure_class"],
-          "properties": { "failure_class": { "type": "string", "enum": ["permission_denied", "storage_unavailable", "capture_unavailable", "user_cancelled", "unknown"] } }
+          "required": [
+            "failure_class"
+          ],
+          "properties": {
+            "failure_class": {
+              "type": "string",
+              "enum": [
+                "permission_denied",
+                "storage_unavailable",
+                "capture_unavailable",
+                "user_cancelled",
+                "unknown"
+              ]
+            }
+          }
+        },
+        "operation_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Random per-attempt correlation ID; not a media/recording ID and never an analytics dimension."
         }
       }
     },
     "PushPermissionChangedEvent": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["event_id", "sequence", "event_type", "occurred_at", "app_version", "platform", "properties"],
+      "required": [
+        "event_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "app_version",
+        "platform",
+        "properties"
+      ],
       "properties": {
-        "event_id": { "type": "string", "format": "uuid" },
-        "sequence": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 },
-        "event_type": { "const": "push_permission_changed" },
-        "occurred_at": { "type": "string", "format": "date-time" },
-        "app_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$" },
-        "platform": { "type": "string", "enum": ["android", "ios"] },
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854776000
+        },
+        "event_type": {
+          "const": "push_permission_changed"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
+        },
         "properties": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["permission_state"],
-          "properties": { "permission_state": { "type": "string", "enum": ["granted", "denied", "provisional", "not_determined"] } }
+          "required": [
+            "permission_state"
+          ],
+          "properties": {
+            "permission_state": {
+              "type": "string",
+              "enum": [
+                "granted",
+                "denied",
+                "provisional",
+                "not_determined"
+              ]
+            }
+          }
         }
       }
     }
