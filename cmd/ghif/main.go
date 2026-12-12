@@ -23,6 +23,7 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/observability"
 	"github.com/mojtaba-arvin/ghif/internal/processing"
 	"github.com/mojtaba-arvin/ghif/internal/recordings"
+	"github.com/mojtaba-arvin/ghif/internal/telemetry"
 	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 )
 
@@ -93,6 +94,7 @@ func main() {
 
 	var applicationRoutes http.Handler
 	var recordingService *recordings.Service
+	var telemetryRepository *telemetry.Repository
 	if cfg.AuthEnabled {
 		tokenManager, tokenErr := identity.NewTokenManagerWithKeySet(cfg.AccessTokenPrivateKey, cfg.AccessTokenKeyID, cfg.AccessTokenVerifyPublicKeys, cfg.AuthIssuer, cfg.AuthAudience)
 		if tokenErr != nil {
@@ -143,6 +145,16 @@ func main() {
 		v1Routes.Handle("/v1/devices/", identityRoutes)
 		v1Routes.Handle("/v1/account", identityRoutes)
 		v1Routes.Handle("/v1/account/", identityRoutes)
+		if cfg.MobileTelemetryEnabled {
+			initializedTelemetryRepository, telemetryErr := telemetry.NewRepository(dbPool)
+			if telemetryErr != nil {
+				logger.Error("mobile telemetry repository initialization failed", "error", telemetryErr)
+				os.Exit(2)
+			}
+			telemetryRepository = initializedTelemetryRepository
+			v1Routes.Handle("/v1/telemetry/", telemetry.NewHTTPHandler(telemetryRepository, identityService))
+			logger.Info("optional mobile telemetry ingestion enabled")
+		}
 		if cfg.RemoteVaultAPIEnabled {
 			sessionProjection := identity.NewRemoteVaultVersionHandler(identity.NewRemoteVaultProjectionHandler(identityService))
 			v1Routes.Handle("/remote-vault/", http.StripPrefix("/remote-vault", sessionProjection))
@@ -197,6 +209,16 @@ func main() {
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var workerDone chan struct{}
+	var telemetryDone chan struct{}
+	if telemetryRepository != nil {
+		telemetryDone = make(chan struct{})
+		go func() {
+			defer close(telemetryDone)
+			if retentionErr := telemetryRepository.RunRetention(signalCtx, time.Hour); retentionErr != nil && !errors.Is(retentionErr, context.Canceled) {
+				logger.Error("mobile telemetry retention worker stopped", "error", retentionErr)
+			}
+		}()
+	}
 	if recordingService != nil {
 		workerDone = make(chan struct{})
 		go func() {
@@ -211,6 +233,9 @@ func main() {
 	stop()
 	if workerDone != nil {
 		<-workerDone
+	}
+	if telemetryDone != nil {
+		<-telemetryDone
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		logger.Error("ghif api stopped with error", "error", err)

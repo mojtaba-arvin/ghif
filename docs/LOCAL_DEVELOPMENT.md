@@ -58,6 +58,8 @@ Compose uses named volumes `postgres-data` and `minio-data`. `docker compose dow
 
 ## Identity and OTP
 
+Identity endpoints are disabled by default (`GHIF_AUTH_ENABLED=false`). Optional mobile telemetry ingestion is also disabled by default and requires `GHIF_MOBILE_TELEMETRY_ENABLED=true` together with authenticated device sessions. When enabled, clients POST bounded batches to `/v1/telemetry/events`; raw events expire after 90 days and are purged immediately as part of account deletion. Telemetry remains optional and does not gate recording or upload.
+
 Identity endpoints are disabled by default (`GHIF_AUTH_ENABLED=false`). To enable them, the deployment owner must provide:
 - PostgreSQL connection configuration.
 - Three base64 secrets: OTP verifier pepper, refresh-token pepper and an Ed25519 private-key seed (or 64-byte private key).
