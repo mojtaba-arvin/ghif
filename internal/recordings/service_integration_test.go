@@ -50,6 +50,16 @@ type testPrincipal struct {
 
 func newRecordingIntegrationWithAuth(t *testing.T) (*Service, http.Handler, *objectstore.MinIO, *pgxpool.Pool, testPrincipal, testPrincipal, context.Context, *identity.Service) {
 	t.Helper()
+	bucketSuffix, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(bucketSuffix, "-", "")[:8]
+	return newRecordingIntegrationWithAuthForBucket(t, bucket, true)
+}
+
+func newRecordingIntegrationWithAuthForBucket(t *testing.T, bucket string, reset bool) (*Service, http.Handler, *objectstore.MinIO, *pgxpool.Pool, testPrincipal, testPrincipal, context.Context, *identity.Service) {
+	t.Helper()
 	databaseURL := os.Getenv("GHIF_TEST_DATABASE_URL")
 	endpoint := os.Getenv("GHIF_TEST_S3_ENDPOINT")
 	if databaseURL == "" || endpoint == "" {
@@ -65,19 +75,17 @@ func newRecordingIntegrationWithAuth(t *testing.T) (*Service, http.Handler, *obj
 	if err = database.MigrateUp(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	// The integration suite uses a disposable database and runs serially; clear recordings and their dependent lifecycle queues between cases.
-	if _, err = pool.Exec(ctx, "TRUNCATE TABLE recordings CASCADE"); err != nil {
-		t.Fatal(err)
-	}
-	bucketSuffix, err := newUUID()
-	if err != nil {
-		t.Fatal(err)
+	if reset {
+		// The integration suite uses a disposable database and runs serially; clear recordings and their dependent lifecycle queues between cases.
+		if _, err = pool.Exec(ctx, "TRUNCATE TABLE recordings CASCADE"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	store, err := objectstore.NewMinIO(ctx, objectstore.MinIOConfig{
 		Endpoint:  endpoint,
 		AccessKey: os.Getenv("GHIF_TEST_S3_ACCESS_KEY"),
 		SecretKey: os.Getenv("GHIF_TEST_S3_SECRET_KEY"),
-		Bucket:    os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(bucketSuffix, "-", "")[:8],
+		Bucket:    bucket,
 		Region:    "us-east-1",
 	})
 	if err != nil {
