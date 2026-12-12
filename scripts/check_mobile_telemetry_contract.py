@@ -51,6 +51,10 @@ def load_contract() -> dict[str, Any]:
         raise ValueError("batch bound must remain explicit")
     if policy.get("retention", {}).get("raw_events") != "P90D":
         raise ValueError("raw event retention must remain explicit")
+    if "503" not in operation.get("responses", {}):
+        raise ValueError("telemetry outage behavior must be documented as 503")
+    if not policy.get("correlation", {}).get("operation_id"):
+        raise ValueError("recording lifecycle correlation must be explicit")
     if policy.get("reporting", {}).get("maximum_window") != "P400D":
         raise ValueError("aggregate reporting window must remain bounded")
     if policy.get("reporting", {}).get("group_by") != ["date", "platform", "app_version"]:
@@ -89,6 +93,7 @@ def main() -> int:
         "forbidden-property-batch.json",
         "client-supplied-owner-batch.json",
         "free-form-property-batch.json",
+        "recording-without-operation-id-batch.json",
     )
     for name in valid:
         errors = validate_fixture(name)
