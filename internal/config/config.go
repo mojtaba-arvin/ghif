@@ -27,6 +27,7 @@ type Config struct {
 
 	AuthEnabled                   bool
 	RemoteVaultAPIEnabled         bool
+	MobileTelemetryEnabled        bool
 	RemoteVaultCursorActiveKeyID  string
 	RemoteVaultCursorKeys         map[string][]byte
 	RemoteVaultReceiptActiveKeyID string
@@ -280,6 +281,14 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("GHIF_AUTH_ENABLED: %w", err)
 	}
 	cfg.AuthEnabled = authEnabled
+	mobileTelemetryEnabled, err := parseBool(getenv("GHIF_MOBILE_TELEMETRY_ENABLED"), false)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_MOBILE_TELEMETRY_ENABLED: %w", err)
+	}
+	cfg.MobileTelemetryEnabled = mobileTelemetryEnabled
+	if cfg.MobileTelemetryEnabled && !cfg.AuthEnabled {
+		return Config{}, fmt.Errorf("GHIF_MOBILE_TELEMETRY_ENABLED requires GHIF_AUTH_ENABLED=true")
+	}
 	cfg.OTPProvider = strings.ToLower(strings.TrimSpace(valueOr(getenv("GHIF_OTP_PROVIDER"), "disabled")))
 	cfg.KavenegarAPIKey = strings.TrimSpace(getenv("GHIF_KAVENEGAR_API_KEY"))
 	cfg.KavenegarTemplate = strings.TrimSpace(getenv("GHIF_KAVENEGAR_TEMPLATE"))
