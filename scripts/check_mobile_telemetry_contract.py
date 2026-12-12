@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -102,8 +103,23 @@ def validate_kpi_fixture(name: str) -> list[str]:
         "$defs": schema["$defs"],
     }
     validator = Draft202012Validator(report_schema, format_checker=FormatChecker())
-    errors = sorted(validator.iter_errors(load_fixture(name)), key=lambda error: list(error.path))
-    return [error.message for error in errors]
+    report = load_fixture(name)
+    errors = sorted(validator.iter_errors(report), key=lambda error: list(error.path))
+    messages = [error.message for error in errors]
+    if messages:
+        return messages
+    for result in report.get("results", []):
+        if result.get("unit") != "ratio":
+            continue
+        numerator = result["numerator"]
+        denominator = result["denominator"]
+        if numerator > denominator:
+            messages.append("ratio numerator must not exceed denominator")
+            continue
+        expected = numerator / denominator
+        if not math.isclose(result["value"], expected, rel_tol=1e-6, abs_tol=1e-6):
+            messages.append("ratio value must equal numerator / denominator within 1e-6")
+    return messages
 
 
 def main() -> int:
