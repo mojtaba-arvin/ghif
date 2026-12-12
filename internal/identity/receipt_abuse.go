@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"math"
@@ -79,4 +80,29 @@ func logRemoteVaultSecuritySignal(requestID, outcome, signal string, observedNet
 		"abuse_signal", signal,
 		"observed_networks", observedNetworks,
 	)
+}
+
+func (s *Service) RunRemoteVaultSecurityRetention(ctx context.Context, interval time.Duration, logger *slog.Logger) error {
+	if interval <= 0 {
+		interval = time.Hour
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	prune := func() {
+		if err := s.repository.PruneRemoteVaultSecurityData(ctx, time.Now().UTC()); err != nil && !errors.Is(err, context.Canceled) {
+			logger.Error("remote vault security retention failed", "error", err)
+		}
+	}
+	prune()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			prune()
+		}
+	}
 }
