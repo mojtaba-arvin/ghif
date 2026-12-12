@@ -22,27 +22,27 @@ var (
 )
 
 type Event struct {
- EventID string \`json:"event_id"\`
- Sequence int64 \`json:"sequence"\`
- EventType string \`json:"event_type"\`
- OccurredAt time.Time \`json:"occurred_at"\`
- AppVersion string \`json:"app_version"\`
- Platform string \`json:"platform"\`
- OperationID string \`json:"operation_id,omitempty"\`
- Properties map[string]string \`json:"properties"\`
+ EventID string `json:"event_id"`
+ Sequence int64 `json:"sequence"`
+ EventType string `json:"event_type"`
+ OccurredAt time.Time `json:"occurred_at"`
+ AppVersion string `json:"app_version"`
+ Platform string `json:"platform"`
+ OperationID string `json:"operation_id,omitempty"`
+ Properties map[string]string `json:"properties"`
 }
 type BatchRequest struct {
- SchemaVersion int \`json:"schema_version"\`
- Events []Event \`json:"events"\`
+ SchemaVersion int `json:"schema_version"`
+ Events []Event `json:"events"`
 }
 type EventDisposition struct {
- EventID string \`json:"event_id"\`
- Disposition string \`json:"disposition"\`
+ EventID string `json:"event_id"`
+ Disposition string `json:"disposition"`
 }
 type BatchReceipt struct {
- AcceptedCount int \`json:"accepted_count"\`
- DuplicateCount int \`json:"duplicate_count"\`
- Events []EventDisposition \`json:"events"\`
+ AcceptedCount int `json:"accepted_count"`
+ DuplicateCount int `json:"duplicate_count"`
+ Events []EventDisposition `json:"events"`
 }
 type Repository struct { pool *pgxpool.Pool }
 
