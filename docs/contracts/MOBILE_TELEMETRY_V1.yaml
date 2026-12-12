@@ -179,7 +179,7 @@ x-ghif-telemetry-policy:
   reporting:
     endpoint: GET /v1/telemetry/kpis
     authentication: Operator-provisioned GHIF_TELEMETRY_OPERATOR_KEY; independent of mobile-user JWTs.
-    operator_key: 32-byte high-entropy base64url secret; compare in constant time and never log or return it.
+    operator_key: GHIF_TELEMETRY_OPERATOR_KEY is a 32-byte high-entropy base64url secret; compare in constant time and never log or return it.
     maximum_window: P400D
     group_by: [date, platform, app_version]
     privacy: No account-level or device-level dimensions or exports.
