@@ -904,7 +904,7 @@ func TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts(t *testing.T) {
 	rotatedService, err := NewServiceWithRemoteVaultReceiptKeySet(
 		oldService.repository, fake, oldService.tokens, oldService.otpPepper, oldService.refreshPepper,
 		"receipt-new", map[string][]byte{
-			"receipt-old": bytes.Repeat([]byte{0x63}, 32),
+			"receipt-test": bytes.Repeat([]byte{0x63}, 32),
 			"receipt-new": newKey,
 		},
 	)
