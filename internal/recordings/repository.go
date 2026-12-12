@@ -21,6 +21,8 @@ type partWork struct {
 	ExpectedSize  int64
 	ExpectedHash  string
 	AlreadyStored bool
+	InProgress    bool
+	LeaseUntil    time.Time
 	ETag          string
 }
 
@@ -428,7 +430,15 @@ func (s *Service) ClaimPart(ctx context.Context, userID, deviceID, sessionID str
 				return Session{}, partWork{}, err
 			}
 			if leaseUntil != nil && time.Now().Before(*leaseUntil) {
-				return Session{}, partWork{}, ErrConflict
+				if work.ExpectedSize != size || work.ExpectedHash != partHash {
+					return Session{}, partWork{}, ErrPartConflict
+				}
+				work.InProgress = true
+				work.LeaseUntil = *leaseUntil
+				if err = tx.Commit(ctx); err != nil {
+					return Session{}, partWork{}, err
+				}
+				return session, work, nil
 			}
 			var pendingCount int
 			if err = tx.QueryRow(ctx, "SELECT count(*) FROM upload_parts WHERE session_id=$1 AND status='pending'", sessionID).Scan(&pendingCount); err != nil {
