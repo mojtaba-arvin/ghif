@@ -10,7 +10,8 @@
       "platform": "ios",
       "properties": {
         "duration_bucket": "5_15m"
-      }
+      },
+      "operation_id": "22222222-2222-4222-8222-222222222222"
     },
     {
       "event_id": "7d64e8b0-2b44-4c8f-a5e1-4f4a0f2c1011",
@@ -21,7 +22,8 @@
       "platform": "ios",
       "properties": {
         "failure_class": "storage_unavailable"
-      }
+      },
+      "operation_id": "22222222-2222-4222-8222-222222222222"
     }
   ]
 }
