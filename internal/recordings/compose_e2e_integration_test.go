@@ -270,6 +270,79 @@ func TestComposeRemoteVaultPartTransferUsesMinIO(t *testing.T) {
 	}
 }
 
+type composeBlockingStore struct {
+	delegate    objectstore.Store
+	started     chan struct{}
+	release     chan struct{}
+	startOnce   sync.Once
+	releaseOnce sync.Once
+}
+
+func (s *composeBlockingStore) Put(ctx context.Context, key string, body io.Reader, size int64, contentType string, metadata map[string]string) (objectstore.ObjectInfo, error) {
+	info, err := s.delegate.Put(ctx, key, body, size, contentType, metadata)
+	if err == nil && strings.HasPrefix(key, "recordings/staging/") {
+		s.startOnce.Do(func() {
+			close(s.started)
+			<-s.release
+		})
+	}
+	return info, err
+}
+
+func (s *composeBlockingStore) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	return s.delegate.Get(ctx, key)
+}
+
+func (s *composeBlockingStore) Head(ctx context.Context, key string) (objectstore.ObjectInfo, error) {
+	return s.delegate.Head(ctx, key)
+}
+
+func (s *composeBlockingStore) Delete(ctx context.Context, key string) error {
+	return s.delegate.Delete(ctx, key)
+}
+
+func (s *composeBlockingStore) unblock() {
+	s.releaseOnce.Do(func() { close(s.release) })
+}
+
+type composeSignalReader struct {
+	io.Reader
+	readComplete chan struct{}
+	once         sync.Once
+}
+
+func (r *composeSignalReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err == io.EOF {
+		r.once.Do(func() { close(r.readComplete) })
+	}
+	return n, err
+}
+
+func remoteVaultPartRequestWithReader(
+	t *testing.T,
+	handler http.Handler,
+	principal testPrincipal,
+	uploadID string,
+	partNumber int,
+	body io.Reader,
+	contentLength int64,
+	contentRange string,
+	contentDigest string,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodPut,
+		"/v1/uploads/"+uploadID+"/parts/"+strconv.Itoa(partNumber), body)
+	request.ContentLength = contentLength
+	request.Header.Set("Authorization", "Bearer "+principal.token)
+	request.Header.Set("Content-Type", "application/octet-stream")
+	request.Header.Set("Content-Range", contentRange)
+	request.Header.Set("Content-Digest", contentDigest)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	return response
+}
+
 func createComposeRemoteVaultUploadSession(t *testing.T, handler http.Handler, owner testPrincipal, key string) string {
 	t.Helper()
 	metadata := remoteVaultRecordingRequest(t, handler, http.MethodPost, "/v1/recordings", owner, `{}`, key+"-metadata")
@@ -308,7 +381,7 @@ func TestComposeDurabilityDUR001LostPartResponseAndRetry(t *testing.T) {
 	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
 	uploadID := createComposeRemoteVaultUploadSession(t, handler, owner, "dur001-compose-0001")
 
-	part := []byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt ")
+	part := []byte("RIFF\x04\x00\x00\x00WAVEfmt ")
 	contentRange := "bytes 0-15/60"
 	digest := remoteVaultContentDigest(part)
 	// The client intentionally discards this response after the server commits
@@ -382,31 +455,58 @@ func TestComposeDurabilityDUR002ConcurrentIdenticalPartPuts(t *testing.T) {
 	part := []byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt ")
 	contentRange := "bytes 0-15/60"
 	digest := remoteVaultContentDigest(part)
-	start := make(chan struct{})
-	responses := make([]*httptest.ResponseRecorder, 2)
-	var wait sync.WaitGroup
-	for i := range responses {
-		wait.Add(1)
-		go func(index int) {
-			defer wait.Done()
-			<-start
-			responses[index] = remoteVaultPartRequest(t, handler, owner, uploadID, 1, part, contentRange, digest, nil)
-		}(i)
+	blocker := &composeBlockingStore{
+		delegate: store,
+		started:  make(chan struct{}),
+		release:  make(chan struct{}),
 	}
-	close(start)
-	wait.Wait()
+	recordingService.store = blocker
+	defer blocker.unblock()
 
-	var receipts [2]remoteVaultPartReceiptResponse
-	for i, response := range responses {
+	firstResponse := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		firstResponse <- remoteVaultPartRequest(t, handler, owner, uploadID, 1, part, contentRange, digest, nil)
+	}()
+	<-blocker.started
+
+	bodyRead := make(chan struct{})
+	secondResponse := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		reader := &composeSignalReader{Reader: bytes.NewReader(part), readComplete: bodyRead}
+		secondResponse <- remoteVaultPartRequestWithReader(t, handler, owner, uploadID, 1, reader,
+			int64(len(part)), contentRange, digest)
+	}()
+	select {
+	case <-bodyRead:
+		// The second request reached the identical in-flight claim and consumed
+		// its own body while the first request is held before receipt commit.
+	case response := <-secondResponse:
+		blocker.unblock()
+		<-firstResponse
+		t.Fatalf("identical in-flight retry returned before reading body: status=%d body=%s", response.Code, response.Body.String())
+	case <-time.After(5 * time.Second):
+		blocker.unblock()
+		<-firstResponse
+		<-secondResponse
+		t.Fatal("identical in-flight retry did not reach the body verification path")
+	}
+	blocker.unblock()
+	first := <-firstResponse
+	second := <-secondResponse
+	for index, response := range []*httptest.ResponseRecorder{first, second} {
 		if response == nil || response.Code != http.StatusOK {
 			if response == nil {
-				t.Fatalf("concurrent identical part request %d returned no response", i)
+				t.Fatalf("concurrent identical part request %d returned no response", index)
 			}
-			t.Fatalf("concurrent identical part request %d status=%d body=%s", i, response.Code, response.Body.String())
+			t.Fatalf("concurrent identical part request %d status=%d body=%s", index, response.Code, response.Body.String())
 		}
-		if err := json.Unmarshal(response.Body.Bytes(), &receipts[i]); err != nil {
-			t.Fatal(err)
-		}
+	}
+	var receipts [2]remoteVaultPartReceiptResponse
+	if err := json.Unmarshal(first.Body.Bytes(), &receipts[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(second.Body.Bytes(), &receipts[1]); err != nil {
+		t.Fatal(err)
 	}
 	if receipts[0] != receipts[1] {
 		t.Fatalf("concurrent identical callers received different receipts: first=%+v second=%+v", receipts[0], receipts[1])
@@ -465,58 +565,46 @@ func TestComposeDurabilityDUR003ConcurrentDifferentPartPayloadsHaveSingleWinner(
 	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
 	uploadID := createComposeRemoteVaultUploadSession(t, handler, owner, "dur003-compose-0001")
 
-	payloads := [][]byte{
-		[]byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt "),
-		[]byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt "),
-	}
-	payloads[1][15] = 'x'
+	firstPayload := []byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt ")
+	secondPayload := append([]byte(nil), firstPayload...)
+	secondPayload[15] = 'x'
 	contentRange := "bytes 0-15/60"
-	digests := []string{remoteVaultContentDigest(payloads[0]), remoteVaultContentDigest(payloads[1])}
-	start := make(chan struct{})
-	responses := make([]*httptest.ResponseRecorder, 2)
-	var wait sync.WaitGroup
-	for i := range responses {
-		wait.Add(1)
-		go func(index int) {
-			defer wait.Done()
-			<-start
-			responses[index] = remoteVaultPartRequest(t, handler, owner, uploadID, 1, payloads[index],
-				contentRange, digests[index], nil)
-		}(i)
+	blocker := &composeBlockingStore{
+		delegate: store,
+		started:  make(chan struct{}),
+		release:  make(chan struct{}),
 	}
-	close(start)
-	wait.Wait()
+	recordingService.store = blocker
+	defer blocker.unblock()
 
-	winner := -1
-	conflicts := 0
-	for i, response := range responses {
-		if response == nil {
-			t.Fatalf("concurrent conflicting part request %d returned no response", i)
-		}
-		switch response.Code {
-		case http.StatusOK:
-			if winner != -1 {
-				t.Fatalf("both conflicting payloads were accepted: first=%d second=%d", winner, i)
-			}
-			winner = i
-		case http.StatusConflict:
-			if !strings.Contains(response.Body.String(), "PART_CONFLICT") {
-				t.Fatalf("losing payload returned wrong conflict code: %s", response.Body.String())
-			}
-			conflicts++
-		default:
-			t.Fatalf("conflicting payload request %d status=%d body=%s", i, response.Code, response.Body.String())
-		}
+	firstResponse := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		firstResponse <- remoteVaultPartRequest(t, handler, owner, uploadID, 1, firstPayload,
+			contentRange, remoteVaultContentDigest(firstPayload), nil)
+	}()
+	<-blocker.started
+
+	loser := remoteVaultPartRequest(t, handler, owner, uploadID, 1, secondPayload,
+		contentRange, remoteVaultContentDigest(secondPayload), nil)
+	if loser.Code != http.StatusConflict || !strings.Contains(loser.Body.String(), "PART_CONFLICT") {
+		blocker.unblock()
+		<-firstResponse
+		t.Fatalf("different in-flight payload status=%d body=%s, want 409 PART_CONFLICT", loser.Code, loser.Body.String())
 	}
-	if winner == -1 || conflicts != 1 {
-		t.Fatalf("concurrent conflicting outcomes winner=%d conflicts=%d, want one winner and one PART_CONFLICT", winner, conflicts)
+	blocker.unblock()
+	winner := <-firstResponse
+	if winner == nil || winner.Code != http.StatusOK {
+		if winner == nil {
+			t.Fatal("winning part request returned no response")
+		}
+		t.Fatalf("winning part request status=%d body=%s", winner.Code, winner.Body.String())
 	}
 
+	expectedHash := remoteVaultPartSHA256(firstPayload)
 	_, parts, err := recordingService.GetSession(ctx, owner.userID, owner.deviceID, uploadID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	expectedHash := remoteVaultPartSHA256(payloads[winner])
 	if len(parts) != 1 || parts[0].Status != "stored" || parts[0].SHA256 != expectedHash {
 		t.Fatalf("stored part does not match the winning payload: %+v want_sha=%s", parts, expectedHash)
 	}
@@ -533,7 +621,7 @@ func TestComposeDurabilityDUR003ConcurrentDifferentPartPayloadsHaveSingleWinner(
 		uploadID).Scan(&partID, &objectKey, &status, &actualSize, &storedHash); err != nil {
 		t.Fatal(err)
 	}
-	if status != "stored" || actualSize != int64(len(payloads[winner])) || storedHash != expectedHash {
+	if status != "stored" || actualSize != int64(len(firstPayload)) || storedHash != expectedHash {
 		t.Fatalf("winner row status=%s size=%d hash=%s", status, actualSize, storedHash)
 	}
 	var cleanupCount int
@@ -555,7 +643,7 @@ func TestComposeDurabilityDUR003ConcurrentDifferentPartPayloadsHaveSingleWinner(
 	if closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	if !bytes.Equal(storedBytes, payloads[winner]) {
+	if !bytes.Equal(storedBytes, firstPayload) {
 		t.Fatalf("object bytes do not match winning payload")
 	}
 }
