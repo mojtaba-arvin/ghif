@@ -219,6 +219,10 @@ func writeRecordingError(w http.ResponseWriter, err error) {
 		status, code = http.StatusNotFound, "not_found"
 	case errors.Is(err, ErrConflict):
 		status, code = http.StatusConflict, "state_conflict"
+	case errors.Is(err, ErrQuotaExceeded):
+		status, code = http.StatusTooManyRequests, "quota_exceeded"
+	case errors.Is(err, ErrRequestTimeout):
+		status, code = http.StatusRequestTimeout, "request_timeout"
 	case errors.Is(err, ErrTooLarge):
 		status, code = http.StatusRequestEntityTooLarge, "too_large"
 	case errors.Is(err, ErrInvalidMedia):

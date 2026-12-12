@@ -301,6 +301,10 @@ func writeRemoteVaultRecordingError(w http.ResponseWriter, err error) {
 		identity.WriteRemoteVaultError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", false)
 	case errors.Is(err, ErrMissingParts), errors.Is(err, ErrStateConflict), errors.Is(err, ErrConflict):
 		identity.WriteRemoteVaultError(w, http.StatusConflict, "STATE_CONFLICT", false)
+	case errors.Is(err, ErrQuotaExceeded):
+		identity.WriteRemoteVaultError(w, http.StatusTooManyRequests, "RATE_LIMITED", true)
+	case errors.Is(err, ErrRequestTimeout):
+		identity.WriteRemoteVaultError(w, http.StatusRequestTimeout, "REQUEST_TIMEOUT", true)
 	case errors.Is(err, ErrTooLarge):
 		identity.WriteRemoteVaultError(w, http.StatusRequestEntityTooLarge, "SIZE_LIMIT", false)
 	case errors.Is(err, ErrInvalidMedia):
