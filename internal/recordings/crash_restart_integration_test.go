@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"sync"
 	"strings"
 	"testing"
 	"time"
@@ -268,7 +269,6 @@ func openCrashTestService(t *testing.T, bucket string) (*Service, *pgxpool.Pool,
 	}
 	return service, pool, ctx
 }
-
 
 func TestComposePerUserStagedQuotaSerializesConcurrentDevices(t *testing.T) {
 	suffix, err := newUUID()
