@@ -44,6 +44,8 @@ class MobileTelemetryContractTests(unittest.TestCase):
         self.assertEqual(policy["offline_queue"]["max_bytes"], 1048576)
         self.assertEqual(policy["retention"]["raw_events"], "P90D")
         self.assertEqual(policy["retention"]["per_user_daily_contributions"], "P400D")
+        self.assertEqual(policy["feature_flag"]["default"], False)
+        self.assertIn("GHIF_TELEMETRY_OPERATOR_KEY", policy["reporting"]["operator_key"])
         self.assertIn("store_installs", policy["authoritative_sources"])
         self.assertEqual(
             contract["paths"]["/v1/telemetry/events"]["post"]["security"],
