@@ -6,8 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"os"
+	"strings"
 	"sync"
 	"testing"
+
+	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 )
 
 func createSyntheticSession(t *testing.T, service *Service, owner testPrincipal, key string, audio []byte) (Session, string) {
