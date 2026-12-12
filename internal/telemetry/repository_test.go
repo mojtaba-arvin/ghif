@@ -39,7 +39,7 @@ func TestValidateBatchRequiresOperationIDForRecordingEvents(t *testing.T) {
 	}
 }
 
-func TestValidateBatchRejectsPresentEmptyOperationIDOnNonRecordingEvent(t *testing.T) {
+func TestValidateBatchRejectsNullOperationIDOnNonRecordingEvent(t *testing.T) {
 	now := time.Now().UTC()
 	empty := json.RawMessage([]byte("null"))
 	batch := BatchRequest{SchemaVersion: 1, Events: []Event{{
@@ -53,6 +53,6 @@ func TestValidateBatchRejectsPresentEmptyOperationIDOnNonRecordingEvent(t *testi
 		Properties: map[string]string{"launch_source": "launcher"},
 	}}}
 	if err := ValidateBatch(batch, now); err == nil {
-		t.Fatal("expected explicitly present operation_id to be rejected")
+		t.Fatal("expected explicit null operation_id to be rejected")
 	}
 }
