@@ -94,7 +94,7 @@ func main() {
 	var applicationRoutes http.Handler
 	var recordingService *recordings.Service
 	if cfg.AuthEnabled {
-		tokenManager, tokenErr := identity.NewTokenManager(ed25519.PrivateKey(cfg.AccessTokenPrivateKey), cfg.AccessTokenKeyID, cfg.AuthIssuer, cfg.AuthAudience)
+		tokenManager, tokenErr := identity.NewTokenManagerWithKeySet(cfg.AccessTokenPrivateKeys, cfg.AccessTokenActiveKeyID, cfg.AuthIssuer, cfg.AuthAudience)
 		if tokenErr != nil {
 			logger.Error("identity token configuration failed", "error", tokenErr)
 			os.Exit(2)
@@ -136,6 +136,7 @@ func main() {
 		}
 		v1Routes := http.NewServeMux()
 		identityRoutes := identity.NewHTTPHandler(identityService)
+		v1Routes.Handle("/.well-known/jwks.json", identityRoutes)
 		v1Routes.Handle("/v1/auth/", identityRoutes)
 		v1Routes.Handle("/v1/devices", identityRoutes)
 		v1Routes.Handle("/v1/devices/", identityRoutes)
