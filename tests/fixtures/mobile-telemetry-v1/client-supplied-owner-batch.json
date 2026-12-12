@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "event_id": "7d64e8b0-2b44-4c8f-a5e1-4f4a0f2c1040",
+      "sequence": 40,
+      "event_type": "app_opened",
+      "occurred_at": "2026-12-12T12:40:00Z",
+      "app_version": "1.2.3",
+      "platform": "android",
+      "user_id": "00000000-0000-4000-8000-000000000001",
+      "device_id": "00000000-0000-4000-8000-000000000002",
+      "properties": {
+        "launch_source": "launcher"
+      }
+    }
+  ]
+}
