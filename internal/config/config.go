@@ -56,10 +56,10 @@ type Config struct {
 	RecordingMaxBytes              int64
 	RecordingMaxStagedBytesPerUser int64
 	RecordingPartBytes             int64
-	RecordingMaxParts    int
-	RecordingSessionTTL  time.Duration
-	RecordingRetention   time.Duration
-	RecordingMaxDuration time.Duration
+	RecordingMaxParts              int
+	RecordingSessionTTL            time.Duration
+	RecordingRetention             time.Duration
+	RecordingMaxDuration           time.Duration
 
 	ProcessingEnabled        bool
 	ProcessingConcurrency    int
