@@ -21,6 +21,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.RemoteVaultAPIEnabled {
 		t.Fatal("Remote Vault API must be disabled by default")
 	}
+	if cfg.MobileTelemetryEnabled {
+		t.Fatal("mobile telemetry must be disabled by default")
+	}
 	if cfg.DatabaseConfigured() || cfg.StorageConfigured() {
 		t.Fatal("unset dependencies must remain optional")
 	}
@@ -106,6 +109,17 @@ func TestAuthIsDisabledByDefault(t *testing.T) {
 	}
 	if cfg.AuthEnabled || cfg.OTPProvider != "disabled" {
 		t.Fatalf("auth must be disabled by default: %+v", cfg)
+	}
+}
+
+func TestMobileTelemetryRequiresAuth(t *testing.T) {
+	values := map[string]string{"GHIF_MOBILE_TELEMETRY_ENABLED": "true"}
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("mobile telemetry must require explicit authentication configuration")
+	}
+	values["GHIF_MOBILE_TELEMETRY_ENABLED"] = "sometimes"
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("invalid mobile telemetry opt-in value must be rejected")
 	}
 }
 
