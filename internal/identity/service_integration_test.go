@@ -667,6 +667,7 @@ func TestRemoteVaultAccountDeletionReceiptProjection(t *testing.T) {
 	}
 
 	retry := httptest.NewRequest(http.MethodPost, "/v1/account/deletions", strings.NewReader(`{"confirm":true}`))
+	retry.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
 	retry.Header.Set("Content-Type", "application/json")
 	retry.Header.Set("Idempotency-Key", "remote-vault-delete-0001")
 	retry.Header.Set("X-Deletion-Receipt", receipt)

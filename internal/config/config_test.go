@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/base64"
 	"log/slog"
 	"testing"
@@ -155,6 +156,11 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	if !cfg.AuthEnabled || !cfg.RemoteVaultAPIEnabled || len(cfg.OTPPepper) != 32 || len(cfg.RefreshTokenPepper) != 32 || len(cfg.AccessTokenPrivateKey) != 64 {
 		t.Fatalf("identity configuration was not loaded: %+v", cfg)
 	}
+	activePublicKey := cfg.AccessTokenPrivateKey.Public().(ed25519.PublicKey)
+	if cfg.AccessTokenKeyID != "key-test" || len(cfg.AccessTokenVerifyPublicKeys) != 1 ||
+		!bytes.Equal(cfg.AccessTokenVerifyPublicKeys["key-test"], activePublicKey) {
+		t.Fatalf("active signing key and public verification key were not loaded: active=%q keys=%d", cfg.AccessTokenKeyID, len(cfg.AccessTokenVerifyPublicKeys))
+	}
 	if cfg.RemoteVaultCursorActiveKeyID != "cursor-2026" || len(cfg.RemoteVaultCursorKeys["cursor-2026"]) != 32 {
 		t.Fatalf("Remote Vault cursor keyring was not loaded: active=%q keys=%v", cfg.RemoteVaultCursorActiveKeyID, len(cfg.RemoteVaultCursorKeys))
 	}
@@ -275,5 +281,95 @@ func validProcessingEnvironment() map[string]string {
 		"GHIF_VOXPIPE_OIDC_AUDIENCE":      "voxpipe-api",
 		"GHIF_VOXPIPE_OIDC_TENANT_ID":     "8d20a4e1-4d6b-4c4a-9c2a-8b2f3e6d5a10",
 		"GHIF_VOXPIPE_OIDC_SCOPE":         "ingestion:read ingestion:write transcript:result:read",
+	}
+}
+
+
+func TestAuthLoadsActiveSigningKeyAndPublicVerificationSet(t *testing.T) {
+	oldPrivate := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x11}, ed25519.SeedSize))
+	newPrivate := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x22}, ed25519.SeedSize))
+	oldPublic := oldPrivate.Public().(ed25519.PublicKey)
+	newPublic := newPrivate.Public().(ed25519.PublicKey)
+	values := map[string]string{
+		"GHIF_AUTH_ENABLED":                    "true",
+		"GHIF_DATABASE_URL":                    "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER":                 base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_REFRESH_PEPPER":             base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY":   base64.StdEncoding.EncodeToString(newPrivate.Seed()),
+		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":        "key-new",
+		"GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS":   "key-old:" + base64.StdEncoding.EncodeToString(oldPublic) + ";key-new:" + base64.StdEncoding.EncodeToString(newPublic),
+		"GHIF_AUTH_ISSUER":                     "https://identity.example.test",
+		"GHIF_AUTH_AUDIENCE":                   "remote-vault-api",
+		"GHIF_OTP_PROVIDER":                    "kavenegar",
+		"GHIF_KAVENEGAR_API_KEY":                "test-owner-key",
+		"GHIF_KAVENEGAR_TEMPLATE":               "test-owner-template",
+	}
+	cfg, err := Load(func(key string) string { return values[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AccessTokenKeyID != "key-new" || !bytes.Equal(cfg.AccessTokenPrivateKey, newPrivate) {
+		t.Fatal("active signing private key was not loaded")
+	}
+	if len(cfg.AccessTokenVerifyPublicKeys) != 2 ||
+		!bytes.Equal(cfg.AccessTokenVerifyPublicKeys["key-old"], oldPublic) ||
+		!bytes.Equal(cfg.AccessTokenVerifyPublicKeys["key-new"], newPublic) {
+		t.Fatalf("public-only overlap key set not loaded: %+v", cfg.AccessTokenVerifyPublicKeys)
+	}
+}
+
+func TestAuthRejectsInvalidAccessTokenVerificationKeySetConfiguration(t *testing.T) {
+	activePrivate := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x22}, ed25519.SeedSize))
+	activePublic := activePrivate.Public().(ed25519.PublicKey)
+	otherPrivate := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x33}, ed25519.SeedSize))
+	base := map[string]string{
+		"GHIF_AUTH_ENABLED":                  "true",
+		"GHIF_DATABASE_URL":                  "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_REFRESH_PEPPER":           base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": base64.StdEncoding.EncodeToString(activePrivate.Seed()),
+		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":      "key-new",
+		"GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS": "key-old:" + base64.StdEncoding.EncodeToString(otherPrivate.Public().(ed25519.PublicKey)) + ";key-new:" + base64.StdEncoding.EncodeToString(activePublic),
+		"GHIF_AUTH_ISSUER":                   "ghif-test",
+		"GHIF_AUTH_AUDIENCE":                 "ghif-api-test",
+		"GHIF_OTP_PROVIDER":                  "kavenegar",
+		"GHIF_KAVENEGAR_API_KEY":             "test-owner-key",
+		"GHIF_KAVENEGAR_TEMPLATE":            "test-owner-template",
+	}
+	tests := []struct {
+		name   string
+		mutate func(map[string]string)
+	}{
+		{name: "active key missing", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_KEY_ID"] = "missing"
+		}},
+		{name: "duplicate key ID", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS"] += ";key-new:" + base64.StdEncoding.EncodeToString(activePublic)
+		}},
+		{name: "retired private key set rejected", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_KEYS"] = "key-old:" + base64.StdEncoding.EncodeToString(otherPrivate)
+			values["GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID"] = "key-new"
+		}},
+		{name: "invalid public key length", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS"] = "key-new:" + base64.StdEncoding.EncodeToString([]byte("short"))
+		}},
+		{name: "active public key mismatch", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS"] = "key-new:" + base64.StdEncoding.EncodeToString(otherPrivate.Public().(ed25519.PublicKey))
+		}},
+		{name: "invalid active private key", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"] = base64.StdEncoding.EncodeToString([]byte("short"))
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			values := make(map[string]string, len(base))
+			for key, value := range base {
+				values[key] = value
+			}
+			test.mutate(values)
+			if _, err := Load(func(key string) string { return values[key] }); err == nil {
+				t.Fatal("invalid access token verification configuration must fail closed")
+			}
+		})
 	}
 }

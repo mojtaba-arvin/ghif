@@ -41,6 +41,16 @@ type Principal struct {
 	SessionID string
 	DeviceID  string
 	ExpiresAt time.Time
+	Scopes    []string
+}
+
+func (p Principal) HasScope(scope string) bool {
+	for _, granted := range p.Scopes {
+		if granted == scope {
+			return true
+		}
+	}
+	return false
 }
 
 func NewService(repository *Repository, delivery OTPDelivery, tokens *TokenManager, otpPepper, refreshPepper []byte) (*Service, error) {
@@ -198,7 +208,11 @@ func (s *Service) Authenticate(ctx context.Context, rawAccessToken string) (Prin
 	if !active {
 		return Principal{}, ErrUnauthorized
 	}
-	return Principal{UserID: claims.Subject, SessionID: claims.SessionID, DeviceID: deviceID, ExpiresAt: expiresAt}, nil
+	scopes, err := normalizeAccessScopeString(claims.Scope)
+	if err != nil {
+		return Principal{}, ErrUnauthorized
+	}
+	return Principal{UserID: claims.Subject, SessionID: claims.SessionID, DeviceID: deviceID, ExpiresAt: expiresAt, Scopes: scopes}, nil
 }
 
 func (s *Service) Logout(ctx context.Context, principal Principal) error {

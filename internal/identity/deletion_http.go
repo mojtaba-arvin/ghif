@@ -3,7 +3,6 @@ package identity
 import (
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -88,6 +87,23 @@ func projectRemoteVaultAccountDeletion(status AccountDeletionStatus) remoteVault
 }
 
 func (s *Service) handleRemoteVaultRequestAccountDeletion(w http.ResponseWriter, r *http.Request) {
+	principal, authenticated := PrincipalFromContext(r.Context())
+	if !authenticated && len(r.Header.Values("Authorization")) > 0 {
+		// A deletion request revokes its own session. A client retrying the same
+		// receipt/idempotency pair may therefore present an expired or revoked
+		// bearer token; treat failed authentication as receipt-only replay, which
+		// cannot create a new deletion. A valid but under-scoped token is still
+		// rejected below rather than downgraded.
+		if rawToken, ok := parseBearerToken(r.Header); ok {
+			var authErr error
+			principal, authErr = s.Authenticate(r.Context(), rawToken)
+			authenticated = authErr == nil
+		}
+	}
+	if authenticated && !principal.HasScope(ScopeVaultWrite) {
+		writeRemoteVaultError(w, http.StatusForbidden, "FORBIDDEN", false)
+		return
+	}
 	var request remoteVaultAccountDeletionRequest
 	if err := decodeAuthJSON(w, r, &request); err != nil || !request.Confirm {
 		writeRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
@@ -96,15 +112,6 @@ func (s *Service) handleRemoteVaultRequestAccountDeletion(w http.ResponseWriter,
 	idempotencyKey := r.Header.Get("Idempotency-Key")
 	receipt := r.Header.Get("X-Deletion-Receipt")
 
-	principal, authenticated := PrincipalFromContext(r.Context())
-	if !authenticated {
-		header := strings.TrimSpace(r.Header.Get("Authorization"))
-		if strings.HasPrefix(header, "Bearer ") {
-			var authErr error
-			principal, authErr = s.Authenticate(r.Context(), strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
-			authenticated = authErr == nil
-		}
-	}
 	if !authenticated {
 		if err := s.CheckRemoteVaultReceiptStatusRateLimit(r.Context(), r.RemoteAddr, receipt); err != nil {
 			writeRemoteVaultAccountDeletionError(w, err)
