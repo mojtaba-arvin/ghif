@@ -53,8 +53,9 @@ type Config struct {
 	RestoreBackupID               string
 	RestoreReconciliationRequired bool
 
-	RecordingMaxBytes    int64
-	RecordingPartBytes   int64
+	RecordingMaxBytes              int64
+	RecordingMaxStagedBytesPerUser int64
+	RecordingPartBytes             int64
 	RecordingMaxParts    int
 	RecordingSessionTTL  time.Duration
 	RecordingRetention   time.Duration
@@ -82,29 +83,29 @@ type Config struct {
 
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		HTTPAddr:                 ":8080",
-		ShutdownTimeout:          10 * time.Second,
-		LogLevel:                 slog.LevelInfo,
-		S3Bucket:                 "ghif-audio",
-		S3Region:                 "us-east-1",
-		OTPProvider:              "disabled",
+		HTTPAddr:                       ":8080",
+		ShutdownTimeout:                10 * time.Second,
+		LogLevel:                       slog.LevelInfo,
+		S3Bucket:                       "ghif-audio",
+		S3Region:                       "us-east-1",
+		OTPProvider:                    "disabled",
 		RecordingMaxBytes:              512 << 20,
 		RecordingMaxStagedBytesPerUser: 3 * (512 << 20),
 		RecordingPartBytes:             8 << 20,
-		RecordingMaxParts:        64,
-		RecordingSessionTTL:      24 * time.Hour,
-		RecordingRetention:       90 * 24 * time.Hour,
-		RecordingMaxDuration:     4 * time.Hour,
-		ProcessingConcurrency:    1,
-		ProcessingPollInterval:   15 * time.Second,
-		ProcessingLeaseDuration:  15 * time.Minute,
-		ProcessingRetryBaseDelay: 5 * time.Second,
-		ProcessingRetryMaxDelay:  5 * time.Minute,
-		WorkerHTTPAddr:           ":8081",
-		VoxPipeScope:             "ingestion:read ingestion:write transcript:result:read",
-		VoxPipeTokenTimeout:      10 * time.Second,
-		VoxPipeRequestTimeout:    5 * time.Minute,
-		VoxPipeMaxResponseBytes:  1 << 20,
+		RecordingMaxParts:              64,
+		RecordingSessionTTL:            24 * time.Hour,
+		RecordingRetention:             90 * 24 * time.Hour,
+		RecordingMaxDuration:           4 * time.Hour,
+		ProcessingConcurrency:          1,
+		ProcessingPollInterval:         15 * time.Second,
+		ProcessingLeaseDuration:        15 * time.Minute,
+		ProcessingRetryBaseDelay:       5 * time.Second,
+		ProcessingRetryMaxDelay:        5 * time.Minute,
+		WorkerHTTPAddr:                 ":8081",
+		VoxPipeScope:                   "ingestion:read ingestion:write transcript:result:read",
+		VoxPipeTokenTimeout:            10 * time.Second,
+		VoxPipeRequestTimeout:          5 * time.Minute,
+		VoxPipeMaxResponseBytes:        1 << 20,
 	}
 	var err error
 	if raw := getenv("GHIF_HTTP_ADDR"); raw != "" {
