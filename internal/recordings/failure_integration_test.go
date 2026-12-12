@@ -197,3 +197,52 @@ func TestConcurrentIdempotencyAndDuplicateFinalize(t *testing.T) {
 		t.Fatalf("duplicate finalize metadata counts: recordings=%d storage_objects=%d", recordingCount, objectCount)
 	}
 }
+
+
+type injectedReadTimeout struct{}
+
+func (injectedReadTimeout) Error() string   { return "injected request body read timeout" }
+func (injectedReadTimeout) Timeout() bool   { return true }
+func (injectedReadTimeout) Temporary() bool { return true }
+
+type timeoutAfterPrefixReader struct {
+	prefix []byte
+	sent   bool
+}
+
+func (r *timeoutAfterPrefixReader) Read(buffer []byte) (int, error) {
+	if !r.sent {
+		r.sent = true
+		return copy(buffer, r.prefix), nil
+	}
+	return 0, injectedReadTimeout{}
+}
+
+func TestUploadPartSlowBodyReturnsTimeoutAndSchedulesCleanup(t *testing.T) {
+	service, _, _, pool, owner, _, ctx := newRecordingIntegration(t)
+	service.store = newFakeStore()
+	service.limits.PartBytes = 32
+	audio := syntheticWAV()
+	session, _ := createSyntheticSession(t, service, owner, "slow-upload-timeout-key-0001", audio)
+	part := audio[:32]
+	partDigest := sha256.Sum256(part)
+	reader := &timeoutAfterPrefixReader{prefix: part[:16]}
+	if _, err := service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, 1, reader,
+		int64(len(part)), hex.EncodeToString(partDigest[:])); !errors.Is(err, ErrRequestTimeout) {
+		t.Fatalf("slow upload body error=%v, want ErrRequestTimeout", err)
+	}
+	var partStatus string
+	if err := pool.QueryRow(ctx, "SELECT status FROM upload_parts WHERE session_id=$1 AND part_number=1", session.ID).Scan(&partStatus); err != nil {
+		t.Fatal(err)
+	}
+	if partStatus != "failed" {
+		t.Fatalf("timed-out part status=%q, want failed", partStatus)
+	}
+	var cleanupCount int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE part_id=(SELECT id FROM upload_parts WHERE session_id=$1 AND part_number=1)", session.ID).Scan(&cleanupCount); err != nil {
+		t.Fatal(err)
+	}
+	if cleanupCount != 1 {
+		t.Fatalf("timed-out upload cleanup jobs=%d, want one durable cleanup job", cleanupCount)
+	}
+}
