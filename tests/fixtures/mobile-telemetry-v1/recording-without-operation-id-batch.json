@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "event_id": "7d64e8b0-2b44-4c8f-a5e1-4f4a0f2c1060",
+      "sequence": 60,
+      "event_type": "recording_started",
+      "occurred_at": "2026-12-12T13:00:00Z",
+      "app_version": "1.2.3",
+      "platform": "android",
+      "properties": {
+        "capture_mode": "manual"
+      }
+    }
+  ]
+}
