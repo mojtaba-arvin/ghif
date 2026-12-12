@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mojtaba-arvin/ghif/internal/database"
+	"github.com/mojtaba-arvin/ghif/internal/identity"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 )
 
@@ -410,5 +412,80 @@ func TestComposeDatabaseAcknowledgementFailureNeverReturnsSuccess(t *testing.T) 
 	restored, ok := remoteVaultPartReceipt(parts, 1)
 	if !ok || restored.SHA256 != partHash || restored.SizeBytes != int64(len(part)) {
 		t.Fatalf("durable part receipt missing after recovery: receipt=%+v found=%v", restored, ok)
+	}
+}
+
+func TestComposePerUserStagedQuotaSerializesConcurrentDevices(t *testing.T) {
+	suffix, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(suffix, "-", "")[:8]
+	service, _, _, pool, owner, _, ctx, authService := newRecordingIntegrationWithAuthForBucket(t, bucket, true)
+	audio := syntheticWAV()
+	audioDigest := sha256.Sum256(audio)
+	request := CreateRequest{
+		ContentType: "audio/wav", ExpectedSize: int64(len(audio)),
+		ExpectedSHA256: hex.EncodeToString(audioDigest[:]), DurationMS: 1,
+	}
+	service.limits.MaxStagedBytesPerUser = int64(len(audio)) + int64(len(audio))/2
+	secondDevice, err := authService.RegisterDevice(ctx, owner.userID, identity.DeviceInput{
+		ClientDeviceID: "quota-second-device", DisplayName: "Quota second device", Platform: "ios",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type result struct {
+		deviceID string
+		session  Session
+		err      error
+	}
+	results := make(chan result, 2)
+	var wait sync.WaitGroup
+	for _, deviceID := range []string{owner.deviceID, secondDevice.ID} {
+		wait.Add(1)
+		go func(deviceID string) {
+			defer wait.Done()
+			session, createErr := service.CreateSession(ctx, owner.userID, deviceID,
+				"quota-race-"+strings.ReplaceAll(deviceID, "-", "")[:12], request)
+			results <- result{deviceID: deviceID, session: session, err: createErr}
+		}(deviceID)
+	}
+	wait.Wait()
+	close(results)
+
+	var accepted *result
+	rejected := 0
+	for outcome := range results {
+		if outcome.err == nil {
+			copy := outcome
+			accepted = &copy
+		} else if errors.Is(outcome.err, ErrQuotaExceeded) {
+			rejected++
+		} else {
+			t.Fatalf("unexpected concurrent quota outcome: %v", outcome.err)
+		}
+	}
+	if accepted == nil || rejected != 1 {
+		t.Fatalf("concurrent quota outcomes accepted=%v quota_rejections=%d, want one each", accepted != nil, rejected)
+	}
+	var reservedBytes int64
+	var activeSessions int
+	if err = pool.QueryRow(ctx, `SELECT COALESCE(sum(expected_size),0),count(*)
+		FROM upload_sessions WHERE user_id=$1 AND status IN ('open','finalizing') AND expires_at>now()`, owner.userID).
+		Scan(&reservedBytes, &activeSessions); err != nil {
+		t.Fatal(err)
+	}
+	if reservedBytes > service.limits.MaxStagedBytesPerUser || activeSessions != 1 {
+		t.Fatalf("concurrent reservations exceeded quota or duplicated: reserved=%d active=%d limit=%d",
+			reservedBytes, activeSessions, service.limits.MaxStagedBytesPerUser)
+	}
+
+	if err = service.CancelSession(ctx, owner.userID, accepted.deviceID, accepted.session.ID); err != nil {
+		t.Fatalf("cancel upload to release quota reservation: %v", err)
+	}
+	if _, err = service.CreateSession(ctx, owner.userID, secondDevice.ID, "quota-released-after-cancel-0001", request); err != nil {
+		t.Fatalf("released quota was not reusable after cancellation: %v", err)
 	}
 }
