@@ -33,6 +33,9 @@ class MobileTelemetryContractTests(unittest.TestCase):
     def test_client_cannot_choose_account_or_device(self) -> None:
         self.assertTrue(validate_fixture("client-supplied-owner-batch.json"))
 
+    def test_recording_lifecycle_requires_operation_id(self) -> None:
+        self.assertTrue(validate_fixture("recording-without-operation-id-batch.json"))
+
     def test_arbitrary_high_cardinality_property_is_rejected(self) -> None:
         self.assertTrue(validate_fixture("free-form-property-batch.json"))
 
@@ -44,6 +47,8 @@ class MobileTelemetryContractTests(unittest.TestCase):
         self.assertEqual(policy["offline_queue"]["max_bytes"], 1048576)
         self.assertEqual(policy["retention"]["raw_events"], "P90D")
         self.assertEqual(policy["retention"]["per_user_daily_contributions"], "P400D")
+        self.assertIn("operation_id", policy["correlation"]["operation_id"])
+        self.assertIn("503", contract["paths"]["/v1/telemetry/events"]["post"]["responses"])
         self.assertEqual(policy["feature_flag"]["default"], False)
         self.assertIn("GHIF_TELEMETRY_OPERATOR_KEY", policy["reporting"]["operator_key"])
         self.assertIn("store_installs", policy["authoritative_sources"])
@@ -67,6 +72,7 @@ class MobileTelemetryContractTests(unittest.TestCase):
         self.assertIn("Telemetry-observed activation", document)
         self.assertIn("Not an install count", document)
         self.assertIn("not proof of upload", document.lower())
+        self.assertIn("operation_id", document)
 
 
 if __name__ == "__main__":
