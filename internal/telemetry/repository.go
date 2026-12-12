@@ -29,7 +29,7 @@ type Event struct {
 	OccurredAt  time.Time         `json:"occurred_at"`
 	AppVersion  string            `json:"app_version"`
 	Platform    string            `json:"platform"`
-	OperationID json.RawMessage  `json:"operation_id,omitempty"`
+	OperationID json.RawMessage   `json:"operation_id,omitempty"`
 	Properties  map[string]string `json:"properties"`
 }
 type BatchRequest struct {
