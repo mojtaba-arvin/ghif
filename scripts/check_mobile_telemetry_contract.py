@@ -106,18 +106,6 @@ def validate_kpi_fixture(name: str) -> list[str]:
     return [error.message for error in errors]
 
 
-def validate_kpi_fixture(name: str) -> list[str]:
-    schema = load_schema()
-    report_schema = {
-        "$schema": schema["$schema"],
-        "$ref": "#/$defs/KPIReport",
-        "$defs": schema["$defs"],
-    }
-    validator = Draft202012Validator(report_schema, format_checker=FormatChecker())
-    errors = sorted(validator.iter_errors(load_fixture(name)), key=lambda error: list(error.path))
-    return [error.message for error in errors]
-
-
 def main() -> int:
     load_contract()
     valid = ("valid-batch.json", "out-of-order-batch.json", "duplicate-batch.json")
@@ -126,7 +114,6 @@ def main() -> int:
         "client-supplied-owner-batch.json",
         "free-form-property-batch.json",
         "recording-without-operation-id-batch.json",
-        "invalid-kpi-user-dimension.json",
     )
     for name in valid:
         errors = validate_fixture(name)
@@ -141,9 +128,11 @@ def main() -> int:
         raise SystemExit("invalid-kpi-user-dimension.json unexpectedly valid")
     if not validate_kpi_fixture("invalid-kpi-ratio.json"):
         raise SystemExit("invalid-kpi-ratio.json unexpectedly valid")
+    if not validate_kpi_fixture("invalid-kpi-zero-denominator.json"):
+        raise SystemExit("invalid-kpi-zero-denominator.json unexpectedly valid")
     print(
         "mobile telemetry contract valid: 3 valid event fixtures, 4 rejected event fixtures, "
-        "1 valid KPI report, 2 rejected KPI reports, OpenAPI route/security/retention policy verified"
+        "1 valid KPI report, 3 rejected KPI reports, OpenAPI route/security/retention policy verified"
     )
     return 0
 
