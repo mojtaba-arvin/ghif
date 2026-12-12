@@ -234,15 +234,15 @@ func validateCompactAccessToken(raw string) error {
 		return ErrUnauthorized
 	}
 	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil {
+	if err != nil || base64.RawURLEncoding.EncodeToString(headerBytes) != parts[0] {
 		return ErrUnauthorized
 	}
 	claimsBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
+	if err != nil || base64.RawURLEncoding.EncodeToString(claimsBytes) != parts[1] {
 		return ErrUnauthorized
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil || len(signature) != ed25519.SignatureSize {
+	if err != nil || len(signature) != ed25519.SignatureSize || base64.RawURLEncoding.EncodeToString(signature) != parts[2] {
 		return ErrUnauthorized
 	}
 	header, err := decodeStrictJSONObject(headerBytes)
