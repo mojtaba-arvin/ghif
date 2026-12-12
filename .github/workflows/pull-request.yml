@@ -65,15 +65,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - name: Verify PostgreSQL service image provenance
-        env:
-          POSTGRES_IMAGE: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3
-        run: |
-          set -euo pipefail
-          postgres_repo_digests="$(docker image inspect "$POSTGRES_IMAGE" --format '{{range .RepoDigests}}{{println .}}{{end}}')"
-          postgres_image_digest="$(printf '%s\n' "$postgres_repo_digests" | sed -n '1p' | tr -d '\r')"
-          test "$postgres_image_digest" = "$POSTGRES_IMAGE"
-          echo "- PostgreSQL service image: $postgres_image_digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Validate human branch name
         env:
           BRANCH_NAME: ${{ github.head_ref }}
@@ -149,6 +140,15 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Verify PostgreSQL service image provenance
+        env:
+          POSTGRES_IMAGE: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3
+        run: |
+          set -euo pipefail
+          postgres_repo_digests="$(docker image inspect "$POSTGRES_IMAGE" --format '{{range .RepoDigests}}{{println .}}{{end}}')"
+          postgres_image_digest="$(printf '%s\n' "$postgres_repo_digests" | sed -n '1p' | tr -d '\r')"
+          test "$postgres_image_digest" = "$POSTGRES_IMAGE"
+          echo "- PostgreSQL service image: $postgres_image_digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
