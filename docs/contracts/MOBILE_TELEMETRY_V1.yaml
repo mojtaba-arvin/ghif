@@ -1,0 +1,110 @@
+openapi: 3.1.0
+info:
+  title: Ghif Mobile Telemetry API
+  version: 1.0.0-draft.1
+  description: |
+    Optional, privacy-minimized first-party mobile telemetry. The authenticated
+    account and registered device are derived from the access token; clients
+    cannot choose an owner. Telemetry is never required for recording, upload,
+    playback, account deletion, or other core APIs.
+servers:
+  - url: /
+    description: Relative to the operator-configured Ghif API origin.
+tags:
+  - name: Telemetry
+paths:
+  /v1/telemetry/events:
+    post:
+      tags: [Telemetry]
+      operationId: ingestMobileTelemetryEvents
+      security:
+        - bearerAuth: []
+      summary: Ingest a bounded batch of allowlisted mobile events
+      description: |
+        The account and device are taken from the authenticated session. The
+        request contains neither user_id nor device_id. The complete batch is
+        validated before persistence; malformed batches are rejected atomically.
+        Exact event replays are acknowledged as duplicates. Reuse of an event
+        ID with a different payload, or a device sequence with a different event,
+        returns an idempotency conflict.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './MOBILE_TELEMETRY_EVENT_V1.schema.json#/$defs/EventBatchRequest'
+      responses:
+        '200':
+          description: Batch accepted or exact duplicates acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: './MOBILE_TELEMETRY_EVENT_V1.schema.json#/$defs/EventBatchReceipt'
+        '400':
+          description: Invalid or forbidden event field
+        '401':
+          description: Missing or invalid access token
+        '409':
+          description: Event ID or device sequence reused with a different payload
+        '413':
+          description: Request body exceeds 64 KiB
+        '429':
+          description: Per-device or per-account event rate limit exceeded
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+x-ghif-telemetry-policy:
+  identity:
+    account: Derived from authenticated principal; never accepted from event payload.
+    device: Derived from authenticated principal; session must be bound to an active registered device.
+  request:
+    max_body_bytes: 65536
+    max_events_per_batch: 50
+    atomic_validation: true
+  offline_queue:
+    max_events: 500
+    max_bytes: 1048576
+    max_age: P7D
+    retry: Bounded exponential backoff; telemetry failure must not block core workflows.
+    account_switch: Flush under the original authenticated account or discard; never reattribute queued events to a different account.
+    logout: Flush before logout when possible, otherwise discard the local queue.
+  event_time:
+    minimum_age: P7D
+    maximum_future_skew: PT5M
+    ordering: Out-of-order delivery is accepted; sequence uniqueness is enforced per registered device.
+  idempotency:
+    key: (authenticated user, authenticated device, event_id)
+    exact_replay: Return duplicate disposition without inserting another event.
+    changed_payload: Return 409.
+    sequence_reuse: Same device sequence with a different event_id or payload returns 409.
+  rate_limits:
+    per_device: 60 events per rolling minute
+    per_account: 300 events per rolling minute
+    response: 429 with Retry-After
+  retention:
+    raw_events: P90D
+    per_user_daily_contributions: P400D
+    account_deletion: Immediately delete raw events and user-linked contribution rows; KPI totals are derived from those rows, not irreversible global counters.
+  forbidden_data:
+    - phone numbers, contacts, names or email addresses
+    - call audio, transcripts, message content or raw local filenames
+    - signed media URLs, access tokens, refresh tokens or other credentials
+    - IMEI, serial numbers, advertising IDs or unrestricted identifiers
+    - arbitrary free-form properties, raw IP addresses or user-agent strings
+  event_taxonomy:
+    app_opened: Client-reported app launch; property launch_source.
+    recording_started: Client-reported capture attempt; property capture_mode.
+    recording_saved: Client-reported local save; property duration_bucket. Not proof of a successful upload or captured conversation.
+    recording_failed: Client-reported capture failure; property failure_class.
+    push_permission_changed: Client-reported OS permission state; property permission_state. Not proof of token registration or provider delivery.
+  authoritative_sources:
+    store_installs: External app-store reports only; never inferred from first telemetry event.
+    upload_outcomes: Ghif server-side recording/upload lifecycle only; never inferred from client telemetry.
+    push_delivery: APNs/FCM provider receipts only; permission state is not delivery evidence.
