@@ -82,6 +82,8 @@ class MobileTelemetryContractTests(unittest.TestCase):
         self.assertIn("Not an install count", document)
         self.assertIn("not proof of upload", document.lower())
         self.assertIn("operation_id", document)
+        self.assertIn("denominator` MUST be greater than zero", document)
+        self.assertIn("numerator / denominator", document)
 
 
 if __name__ == "__main__":
