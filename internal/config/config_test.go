@@ -156,8 +156,10 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	if !cfg.AuthEnabled || !cfg.RemoteVaultAPIEnabled || len(cfg.OTPPepper) != 32 || len(cfg.RefreshTokenPepper) != 32 || len(cfg.AccessTokenPrivateKey) != 64 {
 		t.Fatalf("identity configuration was not loaded: %+v", cfg)
 	}
-	if cfg.AccessTokenActiveKeyID != "key-test" || len(cfg.AccessTokenPrivateKeys) != 1 || !bytes.Equal(cfg.AccessTokenPrivateKey, cfg.AccessTokenPrivateKeys["key-test"]) {
-		t.Fatalf("legacy access token key was not normalized into a local key set: active=%q keys=%d", cfg.AccessTokenActiveKeyID, len(cfg.AccessTokenPrivateKeys))
+	activePublicKey := cfg.AccessTokenPrivateKey.Public().(ed25519.PublicKey)
+	if cfg.AccessTokenKeyID != "key-test" || len(cfg.AccessTokenVerifyPublicKeys) != 1 ||
+		!bytes.Equal(cfg.AccessTokenVerifyPublicKeys["key-test"], activePublicKey) {
+		t.Fatalf("active signing key and public verification key were not loaded: active=%q keys=%d", cfg.AccessTokenKeyID, len(cfg.AccessTokenVerifyPublicKeys))
 	}
 	if cfg.RemoteVaultCursorActiveKeyID != "cursor-2026" || len(cfg.RemoteVaultCursorKeys["cursor-2026"]) != 32 {
 		t.Fatalf("Remote Vault cursor keyring was not loaded: active=%q keys=%v", cfg.RemoteVaultCursorActiveKeyID, len(cfg.RemoteVaultCursorKeys))
