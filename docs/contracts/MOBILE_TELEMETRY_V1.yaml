@@ -54,6 +54,8 @@ paths:
             Retry-After:
               schema:
                 type: integer
+        '503':
+          description: Telemetry temporarily unavailable; clients retain events in the bounded local queue and never block core workflows.
   /v1/telemetry/kpis:
     get:
       tags: [Telemetry]
