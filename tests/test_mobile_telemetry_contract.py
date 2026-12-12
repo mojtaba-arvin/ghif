@@ -68,6 +68,7 @@ class MobileTelemetryContractTests(unittest.TestCase):
             contract["paths"]["/v1/telemetry/kpis"]["get"]["security"],
             [{"operatorBearerAuth": []}],
         )
+        self.assertIn("503", contract["paths"]["/v1/telemetry/kpis"]["get"]["responses"])
 
     def test_kpi_report_schema_rejects_user_dimensions(self) -> None:
         from scripts.check_mobile_telemetry_contract import validate_kpi_fixture
