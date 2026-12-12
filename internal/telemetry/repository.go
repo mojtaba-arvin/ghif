@@ -122,7 +122,7 @@ func (r *Repository) Ingest(ctx context.Context,userID,deviceID string,events []
   if err=tx.QueryRow(ctx,"SELECT EXISTS(SELECT 1 FROM mobile_telemetry_events WHERE user_id=$1 AND device_id=$2 AND event_id=$3)",userID,deviceID,it.event.EventID).Scan(&exists); err!=nil { return BatchReceipt{},err }
   if exists { continue }
   _,err=tx.Exec(ctx,"INSERT INTO mobile_telemetry_events (event_id,user_id,device_id,sequence,event_type,occurred_at,received_at,app_version,platform,operation_id,properties,payload_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULLIF($10,'')::uuid,$11::jsonb,$12)",
-   it.event.EventID,userID,deviceID,it.event.Sequence,it.event.EventType,it.event.OccurredAt,now,it.event.AppVersion,it.event.Platform,it.event.OperationID,it.props,it.hash[:])
+   it.event.EventID,userID,deviceID,it.event.Sequence,it.event.EventType,it.event.OccurredAt,now,it.event.AppVersion,it.event.Platform,it.event.OperationID,string(it.props),it.hash[:])
   if err!=nil { return BatchReceipt{},fmt.Errorf("persist telemetry event: %w",err) }
   receipt.AcceptedCount++
  }
