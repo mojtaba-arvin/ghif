@@ -115,6 +115,10 @@ components:
       scheme: bearer
       description: Operator-provisioned GHIF_TELEMETRY_OPERATOR_KEY; never a mobile-user access token.
 x-ghif-telemetry-policy:
+  feature_flag:
+    name: GHIF_MOBILE_TELEMETRY_ENABLED
+    default: false
+    disabled_behavior: Telemetry routes are not mounted; core APIs remain available.
   identity:
     account: Derived from authenticated principal; never accepted from event payload.
     device: Derived from authenticated principal; session must be bound to an active registered device.
@@ -171,6 +175,7 @@ x-ghif-telemetry-policy:
   reporting:
     endpoint: GET /v1/telemetry/kpis
     authentication: Operator-provisioned GHIF_TELEMETRY_OPERATOR_KEY; independent of mobile-user JWTs.
+    operator_key: 32-byte high-entropy base64url secret; compare in constant time and never log or return it.
     maximum_window: P400D
     group_by: [date, platform, app_version]
     privacy: No account-level or device-level dimensions or exports.
