@@ -31,7 +31,22 @@ type AccountDeletionStatus struct {
 }
 
 func (s *Service) RequestAccountDeletion(ctx context.Context, userID, receipt string) (AccountDeletionStatus, error) {
-	return s.requestAccountDeletion(ctx, userID, receipt, "")
+	decoded, err := base64.RawURLEncoding.DecodeString(receipt)
+	if err != nil || len(decoded) != 32 {
+		return AccountDeletionStatus{}, ErrInvalidInput
+	}
+	legacyHash := sha256.Sum256(decoded)
+	if len(s.remoteVaultReceiptKey) >= 32 && validRemoteVaultReceiptKeyID(s.remoteVaultReceiptKeyID) {
+		keyedHash := remoteVaultReceiptDigest(s.remoteVaultReceiptKey, decoded)
+		if err = s.repository.RequestAccountDeletionWithReceipt(ctx, userID, keyedHash, legacyHash[:], nil, s.remoteVaultReceiptKeyID); err != nil {
+			return AccountDeletionStatus{}, err
+		}
+		return s.repository.AccountDeletionStatusByReceiptHashes(ctx, keyedHash, legacyHash[:])
+	}
+	if err = s.repository.RequestAccountDeletionWithIdempotency(ctx, userID, legacyHash[:], nil); err != nil {
+		return AccountDeletionStatus{}, err
+	}
+	return s.repository.AccountDeletionStatus(ctx, legacyHash[:])
 }
 
 // RequestRemoteVaultAccountDeletion binds the receipt to the contract idempotency key.
