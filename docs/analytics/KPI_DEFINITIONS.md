@@ -7,7 +7,7 @@ Status: draft contract for issue #175. These definitions are intentionally conse
 - A mobile event is scoped to the authenticated Ghif account and the active registered device bound to the bearer token. Clients never send `user_id` or `device_id`.
 - `event_id` is the idempotency key. A byte-equivalent replay is counted once; reuse with a changed payload is a conflict.
 - Recording lifecycle events share a random `operation_id` generated per capture attempt. It is a correlation key only (not a recording/media ID), is never grouped or returned as a KPI dimension, and expires with raw event retention.
-- `sequence` is monotonic per installation. Network delivery may be out of order; the server does not reject a valid delayed event merely because a higher sequence arrived first.
+- `sequence` is monotonic per registered device/installation and capped at the JavaScript safe-integer maximum. Network delivery may be out of order; the server does not reject a valid delayed event merely because a higher sequence arrived first.
 - Only the five allowlisted event types and their typed properties in `MOBILE_TELEMETRY_EVENT_V1.schema.json` are dimensions. No free-form property bag, raw identifiers or content is accepted.
 - Client event timestamps are observations, not trusted server time. Received time is authoritative for ingestion and retention; occurred time is used only for cohort/activity analysis within the accepted skew window.
 
