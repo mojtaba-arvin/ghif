@@ -204,7 +204,6 @@ func TestHTTPDeviceLifecycleIsAuthenticatedAndOwnerScoped(t *testing.T) {
 	}
 }
 
-
 func TestHTTPOTPUnknownFieldsAndResendCooldownContract(t *testing.T) {
 	service, _, _ := newIntegrationIdentity(t)
 	handler := NewHTTPHandler(service)
