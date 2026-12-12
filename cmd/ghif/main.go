@@ -108,9 +108,18 @@ func main() {
 		if deletionTombstoneWriter != nil {
 			identityRepository.SetAccountDeletionTombstoneWriter(deletionTombstoneWriter)
 		}
-		identityService, serviceErr := identity.NewService(
-			identityRepository, delivery, tokenManager, cfg.OTPPepper, cfg.RefreshTokenPepper,
-		)
+		var identityService *identity.Service
+		var serviceErr error
+		if cfg.RemoteVaultAPIEnabled {
+			identityService, serviceErr = identity.NewServiceWithRemoteVaultReceiptKey(
+				identityRepository, delivery, tokenManager, cfg.OTPPepper, cfg.RefreshTokenPepper,
+				cfg.RemoteVaultReceiptActiveKeyID, cfg.RemoteVaultReceiptHMACKey,
+			)
+		} else {
+			identityService, serviceErr = identity.NewService(
+				identityRepository, delivery, tokenManager, cfg.OTPPepper, cfg.RefreshTokenPepper,
+			)
+		}
 		if serviceErr != nil {
 			logger.Error("identity service initialization failed", "error", serviceErr)
 			os.Exit(2)
