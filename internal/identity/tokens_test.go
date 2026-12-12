@@ -231,7 +231,6 @@ func signRawAccessToken(t *testing.T, private ed25519.PrivateKey, header, claims
 	return message + "." + base64.RawURLEncoding.EncodeToString(signature)
 }
 
-
 func TestTokenManagerRejectsWrongIssuerAndInvalidTimeClaims(t *testing.T) {
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
