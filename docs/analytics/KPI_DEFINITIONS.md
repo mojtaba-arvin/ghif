@@ -50,7 +50,7 @@ The draft reporting endpoint is `GET /v1/telemetry/kpis`. It is available only w
 - Required `from` and `to` timestamps define a maximum 400-day window.
 - Optional `group_by` accepts only `date`, `platform` and `app_version`.
 - Responses carry metric, source, unit, value, observation window and `as_of`; ratio metrics also carry numerator and denominator.
-- For `unit: ratio`, `denominator` MUST be greater than zero and `value` MUST equal `numerator / denominator`; omit a ratio with no eligible denominator rather than reporting zero.
+- For `unit: ratio`, `denominator` MUST be greater than zero, `numerator` MUST NOT exceed `denominator`, and `value` MUST equal `numerator / denominator` within `1e-6`; omit a ratio with no eligible denominator rather than reporting zero.
 - No account-level/device-level dimensions or user-level event export are exposed.
 - A metric whose authoritative external/provider source is not configured is omitted, not substituted with zero.
 
