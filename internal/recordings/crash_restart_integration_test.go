@@ -374,8 +374,8 @@ func TestComposeDatabaseAcknowledgementFailureNeverReturnsSuccess(t *testing.T) 
 		Scan(&status, &orphanKey); err != nil {
 		t.Fatal(err)
 	}
-	if status != "pending" {
-		t.Fatalf("part status after failed acknowledgement=%q, want pending", status)
+	if status != "receiving" {
+		t.Fatalf("part status after failed acknowledgement=%q, want receiving (not durably acknowledged)", status)
 	}
 	if _, err = store.Head(ctx, orphanKey); err != nil {
 		t.Fatalf("staged object should exist for reconciliation after metadata failure: %v", err)
