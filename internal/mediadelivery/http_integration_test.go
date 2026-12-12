@@ -424,13 +424,13 @@ func TestParseRangeEnforcesSingleBoundedRange(t *testing.T) {
 	if _, ok, oversized := parseRange("bytes=100-101", 100); ok || oversized {
 		t.Fatal("unsatisfiable range must be rejected")
 	}
-	oversizedRequest := httptest.NewRequest(http.MethodGet, "/v1/recordings/"+validTestUUID+"/content", nil)
+	oversizedRequest := httptest.NewRequest(http.MethodGet, "/v1/recordings/"+00000000-0000-4000-8000-000000000001+"/content", nil)
 	oversizedRequest.Header.Set("Range", "bytes=0-8388608")
 	_, ranged, oversized, valid := requestedRange(oversizedRequest, "\"etag\"", 16<<20)
 	if !valid || ranged || !oversized {
 		t.Fatalf("oversized range must be distinguished from malformed range: ranged=%v oversized=%v valid=%v", ranged, oversized, valid)
 	}
-	invalidRequest := httptest.NewRequest(http.MethodGet, "/v1/recordings/"+validTestUUID+"/content", nil)
+	invalidRequest := httptest.NewRequest(http.MethodGet, "/v1/recordings/"+00000000-0000-4000-8000-000000000001+"/content", nil)
 	invalidRequest.Header.Set("Range", "bytes=0-1,2-3")
 	_, ranged, oversized, valid = requestedRange(invalidRequest, "\"etag\"", 100)
 	if valid || ranged || oversized {
