@@ -51,6 +51,8 @@ def load_contract() -> dict[str, Any]:
     policy = contract.get("x-ghif-telemetry-policy", {})
     if policy.get("request", {}).get("max_events_per_batch") != 50:
         raise ValueError("batch bound must remain explicit")
+    if policy.get("event_time", {}).get("sequence_max") != 9007199254740991:
+        raise ValueError("event sequence must remain within the safe-integer bound")
     if policy.get("retention", {}).get("raw_events") != "P90D":
         raise ValueError("raw event retention must remain explicit")
     if "503" not in operation.get("responses", {}):
