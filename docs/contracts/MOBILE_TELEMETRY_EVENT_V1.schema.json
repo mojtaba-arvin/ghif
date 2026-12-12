@@ -427,7 +427,8 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/KPIResult"
-          }
+          },
+          "maxItems": 2000
         }
       }
     },
@@ -546,6 +547,26 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "unit": {
+                "const": "count"
+              }
+            },
+            "required": [
+              "unit"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0
               }
             }
           }
