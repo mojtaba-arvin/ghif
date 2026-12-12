@@ -44,7 +44,7 @@ func newIntegrationIdentity(t *testing.T) (*Service, *FakeDelivery, context.Cont
 		t.Fatal(err)
 	}
 	fake := NewFakeDelivery()
-	service, err := NewService(NewRepository(pool), fake, tokens, []byte("otp-pepper-for-integration-tests-32-bytes"), []byte("refresh-pepper-for-integration-tests-32"))
+	service, err := NewServiceWithRemoteVaultReceiptKey(NewRepository(pool), fake, tokens, []byte("otp-pepper-for-integration-tests-32-bytes"), []byte("refresh-pepper-for-integration-tests-32"), "receipt-test", bytes.Repeat([]byte{0x63}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
