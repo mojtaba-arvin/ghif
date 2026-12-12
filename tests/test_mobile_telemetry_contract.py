@@ -7,6 +7,7 @@ from scripts.check_mobile_telemetry_contract import (
     load_contract,
     load_fixture,
     validate_fixture,
+    validate_kpi_fixture,
 )
 
 
@@ -38,6 +39,12 @@ class MobileTelemetryContractTests(unittest.TestCase):
 
     def test_arbitrary_high_cardinality_property_is_rejected(self) -> None:
         self.assertTrue(validate_fixture("free-form-property-batch.json"))
+
+    def test_valid_kpi_report_matches_aggregate_schema(self) -> None:
+        self.assertEqual(validate_kpi_fixture("valid-kpi-report.json"), [])
+
+    def test_kpi_report_rejects_account_level_dimensions(self) -> None:
+        self.assertTrue(validate_kpi_fixture("invalid-kpi-user-dimension.json"))
 
     def test_contract_requires_auth_and_explicit_bounds(self) -> None:
         contract = load_contract()
