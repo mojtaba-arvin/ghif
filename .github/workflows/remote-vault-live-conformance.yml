@@ -224,6 +224,8 @@ jobs:
             sleep 2
           done
           curl --fail --silent --show-error http://127.0.0.1:8080/readyz >/dev/null
+          curl --fail --silent --show-error http://127.0.0.1:8080/.well-known/jwks.json -o /tmp/ghif-conformance/jwks.json
+          jq -e '.keys | length == 2 and all(.[]; .kty == "OKP" and .crv == "Ed25519" and .alg == "EdDSA" and has("x") and (has("d") | not))' /tmp/ghif-conformance/jwks.json
           go run ./scripts/remote-vault-conformance-fixture/main.go
 
       - name: Run Swift live conformance
