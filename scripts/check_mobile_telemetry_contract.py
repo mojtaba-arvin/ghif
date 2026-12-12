@@ -59,8 +59,13 @@ def load_fixture(name: str) -> dict[str, Any]:
 
 
 def validate_fixture(name: str) -> list[str]:
-    schema = load_schema()["$defs"]["EventBatchRequest"]
-    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    schema = load_schema()
+    request_schema = {
+        "$schema": schema["$schema"],
+        "$ref": "#/$defs/EventBatchRequest",
+        "$defs": schema["$defs"],
+    }
+    validator = Draft202012Validator(request_schema, format_checker=FormatChecker())
     errors = sorted(validator.iter_errors(load_fixture(name)), key=lambda error: list(error.path))
     return [error.message for error in errors]
 
