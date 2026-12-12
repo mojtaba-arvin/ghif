@@ -79,8 +79,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - name: Install pinned white-label schema validator
-        run: python3 -m pip install --disable-pip-version-check --no-input -r requirements-white-label.txt
       - name: Run policy validator unit tests
         run: python3 -m unittest discover -s tests -v
       - name: Validate PR title and every commit
