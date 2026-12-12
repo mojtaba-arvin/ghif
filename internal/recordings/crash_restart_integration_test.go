@@ -276,7 +276,6 @@ func openCrashTestService(t *testing.T, bucket string) (*Service, *pgxpool.Pool,
 	return service, pool, ctx
 }
 
-
 func TestComposeIdempotencyCrashRestartRecovery(t *testing.T) {
 	suffix, err := newUUID()
 	if err != nil {
@@ -329,7 +328,6 @@ func TestComposeIdempotencyCrashRestartRecovery(t *testing.T) {
 		t.Fatalf("idempotency conflict created extra resources: sessions=%d recordings=%d", sessionCount, recordingCount)
 	}
 }
-
 
 func TestComposeDatabaseAcknowledgementFailureNeverReturnsSuccess(t *testing.T) {
 	suffix, err := newUUID()
