@@ -101,7 +101,7 @@ def _inside_archive(names: set[str], directory: str) -> list[str]:
     return matches
 
 
-def _validate_android_assets(names: set[str], resource_directory: str) -> None:
+def _validate_android_assets(archive_path: Path, names: set[str], resource_directory: str) -> None:
     root = _safe_archive_path(resource_directory).as_posix().rstrip("/")
     files = [name[len(root) + 1:] for name in names if name.startswith(root + "/")]
     adaptive = [
