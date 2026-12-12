@@ -43,14 +43,14 @@ func TestValidateBatchRejectsNullOperationIDOnNonRecordingEvent(t *testing.T) {
 	now := time.Now().UTC()
 	empty := json.RawMessage([]byte("null"))
 	batch := BatchRequest{SchemaVersion: 1, Events: []Event{{
-		EventID: "11111111-1111-4111-8111-111111111111",
-		Sequence: 1,
-		EventType: "app_opened",
-		OccurredAt: now,
-		AppVersion: "1.2.3",
-		Platform: "android",
+		EventID:     "11111111-1111-4111-8111-111111111111",
+		Sequence:    1,
+		EventType:   "app_opened",
+		OccurredAt:  now,
+		AppVersion:  "1.2.3",
+		Platform:    "android",
 		OperationID: empty,
-		Properties: map[string]string{"launch_source": "launcher"},
+		Properties:  map[string]string{"launch_source": "launcher"},
 	}}}
 	if err := ValidateBatch(batch, now); err == nil {
 		t.Fatal("expected explicit null operation_id to be rejected")
