@@ -55,6 +55,9 @@ func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempoten
 	}
 	defer tx.Rollback(ctx)
 
+	if err = lockUserForStagedQuota(ctx, tx, userID); err != nil {
+		return Session{}, err
+	}
 	var lockedDeviceID string
 	if err = tx.QueryRow(ctx, "SELECT id::text FROM devices WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL FOR UPDATE", deviceID, userID).Scan(&lockedDeviceID); errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, ErrNotFound
@@ -79,6 +82,9 @@ func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempoten
 	}
 	if !errors.Is(loadErr, pgx.ErrNoRows) {
 		return Session{}, fmt.Errorf("check upload idempotency: %w", loadErr)
+	}
+	if err = ensureStagedUploadQuota(ctx, tx, userID, request.ExpectedSize, s.limits.MaxStagedBytesPerUser, now); err != nil {
+		return Session{}, err
 	}
 	var openCount int
 	if err = tx.QueryRow(ctx, "SELECT count(*) FROM upload_sessions WHERE user_id=$1 AND device_id=$2 AND status IN ('open','finalizing') AND expires_at>$3", userID, deviceID, now).Scan(&openCount); err != nil {
@@ -182,6 +188,9 @@ func (s *Service) CreateSessionForRecording(
 	}
 	defer tx.Rollback(ctx)
 
+	if err = lockUserForStagedQuota(ctx, tx, userID); err != nil {
+		return Session{}, false, err
+	}
 	var lockedDeviceID string
 	err = tx.QueryRow(ctx, "SELECT id::text FROM devices WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL FOR UPDATE", deviceID, userID).Scan(&lockedDeviceID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -271,6 +280,9 @@ func (s *Service) CreateSessionForRecording(
 		return Session{}, false, fmt.Errorf("check existing recording upload: %w", err)
 	}
 
+	if err = ensureStagedUploadQuota(ctx, tx, userID, request.ExpectedSizeBytes, s.limits.MaxStagedBytesPerUser, now); err != nil {
+		return Session{}, false, err
+	}
 	var openCount int
 	if err = tx.QueryRow(ctx, "SELECT count(*) FROM upload_sessions WHERE user_id=$1 AND device_id=$2 AND status IN ('open','finalizing') AND expires_at>$3", userID, deviceID, now).Scan(&openCount); err != nil {
 		return Session{}, false, fmt.Errorf("count open upload sessions: %w", err)
@@ -1403,4 +1415,33 @@ func (s *Service) ListEvents(ctx context.Context, recordingID, userID, deviceID 
 		events = append(events, event)
 	}
 	return events, rows.Err()
+}
+
+func lockUserForStagedQuota(ctx context.Context, tx pgx.Tx, userID string) error {
+	var lockedUserID string
+	err := tx.QueryRow(ctx, "SELECT id::text FROM users WHERE id=$1 FOR UPDATE", userID).Scan(&lockedUserID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock user for staged upload quota: %w", err)
+	}
+	return nil
+}
+
+func ensureStagedUploadQuota(ctx context.Context, tx pgx.Tx, userID string, requestedBytes, quotaBytes int64, now time.Time) error {
+	if requestedBytes <= 0 || quotaBytes <= 0 || requestedBytes > quotaBytes {
+		return ErrQuotaExceeded
+	}
+	var reservedBytes int64
+	err := tx.QueryRow(ctx, `SELECT COALESCE(sum(expected_size),0)
+		FROM upload_sessions
+		WHERE user_id=$1 AND status IN ('open','finalizing') AND expires_at>$2`, userID, now).Scan(&reservedBytes)
+	if err != nil {
+		return fmt.Errorf("read staged upload quota reservation: %w", err)
+	}
+	if reservedBytes > quotaBytes-requestedBytes {
+		return ErrQuotaExceeded
+	}
+	return nil
 }
