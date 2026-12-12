@@ -153,6 +153,7 @@ def validate(root: Path) -> dict[str, int | str]:
             response = operation.get("responses", {}).get(status)
             if response is None:
                 raise ContractError(f"fixture {name} references undocumented response {status}")
+            response = _dereference(response, spec)
             if status == "204":
                 if fixture.get("body") is not None or "content" in response:
                     raise ContractError(f"fixture {name}: 204 responses must have no body")
