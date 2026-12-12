@@ -65,6 +65,15 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Verify PostgreSQL service image provenance
+        env:
+          POSTGRES_IMAGE: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3
+        run: |
+          set -euo pipefail
+          postgres_repo_digests="$(docker image inspect "$POSTGRES_IMAGE" --format '{{range .RepoDigests}}{{println .}}{{end}}')"
+          postgres_image_digest="$(printf '%s\\n' "$postgres_repo_digests" | sed -n '1p' | tr -d '\\r')"
+          test "$postgres_image_digest" = "$POSTGRES_IMAGE"
+          echo "- PostgreSQL service image: $postgres_image_digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Validate human branch name
         env:
           BRANCH_NAME: ${{ github.head_ref }}
@@ -120,7 +129,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17.2-bookworm@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3
+        image: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3
         env:
           POSTGRES_DB: ghif
           POSTGRES_USER: ghif
@@ -194,6 +203,16 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Pull and verify pinned PostgreSQL image
+        env:
+          POSTGRES_IMAGE: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3
+        run: |
+          set -euo pipefail
+          docker pull "$POSTGRES_IMAGE"
+          postgres_repo_digests="$(docker image inspect "$POSTGRES_IMAGE" --format '{{range .RepoDigests}}{{println .}}{{end}}')"
+          postgres_image_digest="$(printf '%s\\n' "$postgres_repo_digests" | sed -n '1p' | tr -d '\\r')"
+          test "$postgres_image_digest" = "$POSTGRES_IMAGE"
+          echo "- PostgreSQL service image: $postgres_image_digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Run upload-to-result Compose scenario
         run: docker compose -f compose.yaml -f compose.e2e.yaml run --build --rm e2e-test
       - name: Tear down disposable Compose stack
