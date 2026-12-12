@@ -1416,7 +1416,6 @@ func (s *Service) ListEvents(ctx context.Context, recordingID, userID, deviceID 
 	return events, rows.Err()
 }
 
-
 func lockUserForStagedQuota(ctx context.Context, tx pgx.Tx, userID string) error {
 	var lockedUserID string
 	err := tx.QueryRow(ctx, "SELECT id::text FROM users WHERE id=$1 FOR UPDATE", userID).Scan(&lockedUserID)
