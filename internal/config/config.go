@@ -52,13 +52,13 @@ type Config struct {
 	RestoreBackupID               string
 	RestoreReconciliationRequired bool
 
-	RecordingMaxBytes             int64
+	RecordingMaxBytes              int64
 	RecordingMaxStagedBytesPerUser int64
-	RecordingPartBytes            int64
-	RecordingMaxParts    int
-	RecordingSessionTTL  time.Duration
-	RecordingRetention   time.Duration
-	RecordingMaxDuration time.Duration
+	RecordingPartBytes             int64
+	RecordingMaxParts              int
+	RecordingSessionTTL            time.Duration
+	RecordingRetention             time.Duration
+	RecordingMaxDuration           time.Duration
 
 	ProcessingEnabled        bool
 	ProcessingConcurrency    int
