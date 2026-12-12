@@ -376,7 +376,6 @@ func TestAuthRejectsInvalidAccessTokenVerificationKeySetConfiguration(t *testing
 	}
 }
 
-
 func TestParseRemoteVaultReceiptKeys(t *testing.T) {
 	validOld := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x31}, 32))
 	validNew := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32))
