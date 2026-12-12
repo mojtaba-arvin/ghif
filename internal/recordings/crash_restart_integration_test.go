@@ -66,8 +66,7 @@ func TestComposeUploadPartProcessCrashRecovery(t *testing.T) {
 			}
 
 			restartedService, restartedPool, restartedCtx := openCrashTestService(t, bucket)
-			defer restartedPool.Close()
-			if testCase.crashPoint == "after_part_object_put" {
+				if testCase.crashPoint == "after_part_object_put" {
 				if _, err = restartedPool.Exec(restartedCtx,
 					"UPDATE upload_parts SET lease_until=now()-interval '1 second' WHERE session_id=$1 AND part_number=1", sessionID); err != nil {
 					t.Fatal(err)
@@ -121,8 +120,6 @@ func TestCrashChildProcess(t *testing.T) {
 	}
 	bucket := os.Getenv("GHIF_CRASH_TEST_BUCKET")
 	service, pool, ctx := openCrashTestService(t, bucket)
-	defer pool.Close()
-
 	crashPoint := os.Getenv("GHIF_CRASH_POINT")
 	service.crashHook = func(point string) {
 		if point == crashPoint {
