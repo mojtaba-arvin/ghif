@@ -138,6 +138,8 @@ x-ghif-telemetry-policy:
     account_switch: Flush under the original authenticated account or discard; never reattribute queued events to a different account.
     logout: Flush before logout when possible, otherwise discard the local queue.
   event_time:
+    sequence_max: 9007199254740991
+    sequence_scope: Per registered device/installation.
     minimum_age: P7D
     maximum_future_skew: PT5M
     ordering: Out-of-order delivery is accepted; sequence uniqueness is enforced per registered device.
