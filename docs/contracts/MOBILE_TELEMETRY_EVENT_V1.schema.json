@@ -101,7 +101,7 @@
         "sequence": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 9223372036854776000
+          "maximum": 9007199254740991
         },
         "event_type": {
           "const": "app_opened"
@@ -162,7 +162,7 @@
         "sequence": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 9223372036854776000
+          "maximum": 9007199254740991
         },
         "event_type": {
           "const": "recording_started"
@@ -227,7 +227,7 @@
         "sequence": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 9223372036854776000
+          "maximum": 9007199254740991
         },
         "event_type": {
           "const": "recording_saved"
@@ -295,7 +295,7 @@
         "sequence": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 9223372036854776000
+          "maximum": 9007199254740991
         },
         "event_type": {
           "const": "recording_failed"
@@ -361,7 +361,7 @@
         "sequence": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 9223372036854776000
+          "maximum": 9007199254740991
         },
         "event_type": {
           "const": "push_permission_changed"
