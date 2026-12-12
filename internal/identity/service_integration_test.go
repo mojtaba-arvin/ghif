@@ -962,7 +962,6 @@ func TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts(t *testing.T) {
 	}
 }
 
-
 func TestRemoteVaultDeletionReceiptTamperingFailsClosed(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
 	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0143", "192.0.2.143", nil)
