@@ -172,6 +172,44 @@ func TestRemoteVaultAccountDeletionStoresOnlyKeyedReceiptDigest(t *testing.T) {
 	}
 }
 
+func TestRemoteVaultPreservesLegacySHA256DeletionReceipts(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0172", "192.0.2.172", nil)
+	principal, err := service.Authenticate(ctx, tokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded := bytes.Repeat([]byte{0x5d}, 32)
+	receipt := base64.RawURLEncoding.EncodeToString(decoded)
+	legacyHash := sha256.Sum256(decoded)
+	if err = service.repository.RequestAccountDeletionWithIdempotency(ctx, principal.UserID, legacyHash[:], nil); err != nil {
+		t.Fatal(err)
+	}
+
+	lookedUp, err := service.GetAccountDeletionStatus(ctx, receipt)
+	if err != nil || lookedUp.DeletionID == "" {
+		t.Fatalf("legacy receipt lookup: status=%+v err=%v", lookedUp, err)
+	}
+	const idempotencyKey = "remote-vault-legacy-receipt-0001"
+	replayed, err := service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, receipt, idempotencyKey)
+	if err != nil || replayed.DeletionID != lookedUp.DeletionID {
+		t.Fatalf("legacy receipt idempotent binding: before=%+v after=%+v err=%v", lookedUp, replayed, err)
+	}
+	var storedHash []byte
+	var hashVersion string
+	var keyID *string
+	if err = service.repository.pool.QueryRow(ctx, `SELECT receipt_hash,receipt_hash_version,receipt_hash_key_id
+		FROM account_deletion_requests WHERE user_id=$1`, principal.UserID).Scan(&storedHash, &hashVersion, &keyID); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(storedHash, legacyHash[:]) || hashVersion != "sha256-v0" || keyID != nil {
+		t.Fatalf("legacy row was rewritten or mis-versioned: version=%q key_id=%v", hashVersion, keyID)
+	}
+	if _, err = service.ReplayRemoteVaultAccountDeletion(ctx, receipt, idempotencyKey); err != nil {
+		t.Fatalf("legacy receipt replay after idempotency binding: %v", err)
+	}
+}
+
 func TestAccountDeletionAppendsOpaqueExternalTombstone(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
 	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0187", "192.0.2.87", nil)
