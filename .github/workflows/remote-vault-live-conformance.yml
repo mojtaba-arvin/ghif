@@ -54,7 +54,7 @@ jobs:
       GHIF_OTP_PROVIDER: kavenegar
       GHIF_KAVENEGAR_API_KEY: disposable-ci-fixture
       GHIF_KAVENEGAR_TEMPLATE: disposable-ci-fixture
-      GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID: conformance-new
+      GHIF_AUTH_ACCESS_TOKEN_KEY_ID: conformance-new
       GHIF_AUTH_ISSUER: ghif-conformance
       GHIF_AUTH_AUDIENCE: ghif-api
       GHIF_REMOTE_VAULT_API_ENABLED: "true"
@@ -98,13 +98,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/ghif-conformance
-          old_token_key="$(openssl rand -base64 32 | tr -d '\n')"
-          new_token_key="$(openssl rand -base64 32 | tr -d '\n')"
-          echo "::add-mask::$old_token_key"
-          echo "::add-mask::$new_token_key"
-          token_key_set="conformance-old:$old_token_key;conformance-new:$new_token_key"
-          echo "::add-mask::$token_key_set"
-          echo "GHIF_AUTH_ACCESS_TOKEN_KEYS=$token_key_set" >> "$GITHUB_ENV"
+          openssl genpkey -algorithm ED25519 -out /tmp/ghif-conformance/old-token.pem
+          openssl genpkey -algorithm ED25519 -out /tmp/ghif-conformance/new-token.pem
+          old_token_private="$(openssl pkey -in /tmp/ghif-conformance/old-token.pem -outform DER | tail -c 32 | base64 -w0)"
+          new_token_private="$(openssl pkey -in /tmp/ghif-conformance/new-token.pem -outform DER | tail -c 32 | base64 -w0)"
+          old_token_public="$(openssl pkey -in /tmp/ghif-conformance/old-token.pem -pubout -outform DER | tail -c 32 | base64 -w0)"
+          new_token_public="$(openssl pkey -in /tmp/ghif-conformance/new-token.pem -pubout -outform DER | tail -c 32 | base64 -w0)"
+          token_verify_keys="conformance-old:$old_token_public;conformance-new:$new_token_public"
+          echo "::add-mask::$old_token_private"
+          echo "::add-mask::$new_token_private"
+          echo "::add-mask::$token_verify_keys"
+          printf '%s' "$old_token_private" > /tmp/ghif-conformance/previous-token-private-key
+          chmod 600 /tmp/ghif-conformance/previous-token-private-key
+          echo "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY=$new_token_private" >> "$GITHUB_ENV"
+          echo "GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS=$token_verify_keys" >> "$GITHUB_ENV"
           for name in GHIF_AUTH_OTP_PEPPER GHIF_AUTH_REFRESH_PEPPER GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY; do
             value="$(openssl rand -base64 32 | tr -d '\n')"
             echo "::add-mask::$value"
@@ -173,6 +180,9 @@ jobs:
           exit 1
 
       - name: Create four disposable authenticated subjects
+        env:
+          GHIF_CONFORMANCE_PREVIOUS_ACCESS_TOKEN_PRIVATE_KEY_FILE: /tmp/ghif-conformance/previous-token-private-key
+          GHIF_CONFORMANCE_PREVIOUS_ACCESS_TOKEN_KEY_ID: conformance-old
         run: go run ./scripts/remote-vault-conformance-fixture/main.go
 
       - name: Compile Kotlin adapter
