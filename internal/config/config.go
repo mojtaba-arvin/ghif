@@ -34,10 +34,9 @@ type Config struct {
 	OTPProvider                   string
 	OTPPepper                     []byte
 	RefreshTokenPepper            []byte
-	AccessTokenPrivateKey         []byte
+	AccessTokenPrivateKey         ed25519.PrivateKey
 	AccessTokenKeyID              string
-	AccessTokenPrivateKeys        map[string]ed25519.PrivateKey
-	AccessTokenActiveKeyID        string
+	AccessTokenVerifyPublicKeys   map[string]ed25519.PublicKey
 	AuthIssuer                    string
 	AuthAudience                  string
 	KavenegarAPIKey               string
@@ -288,40 +287,40 @@ func Load(getenv func(string) string) (Config, error) {
 		if err != nil {
 			return Config{}, fmt.Errorf("GHIF_AUTH_REFRESH_PEPPER: %w", err)
 		}
-		keySetRaw := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEYS"))
-		activeKeyID := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID"))
-		legacyKeyRaw := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"))
-		legacyKeyID := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
-		switch {
-		case keySetRaw != "" || activeKeyID != "":
-			if keySetRaw == "" || activeKeyID == "" || legacyKeyRaw != "" || legacyKeyID != "" {
-				return Config{}, fmt.Errorf("configure GHIF_AUTH_ACCESS_TOKEN_KEYS and GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID together; do not mix legacy single-key settings")
-			}
-			cfg.AccessTokenPrivateKeys, err = parseAccessTokenKeySet(keySetRaw)
-			if err != nil {
-				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_KEYS: %w", err)
-			}
-			if _, ok := cfg.AccessTokenPrivateKeys[activeKeyID]; !ok {
-				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID must name one key in GHIF_AUTH_ACCESS_TOKEN_KEYS")
-			}
-			cfg.AccessTokenActiveKeyID = activeKeyID
-		default:
-			if legacyKeyRaw == "" || !validAccessTokenKeyID(legacyKeyID) {
-				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_KEYS/GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID or a valid legacy GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY/GHIF_AUTH_ACCESS_TOKEN_KEY_ID pair are required")
-			}
-			privateKeyBytes, keyErr := decodeSecret(legacyKeyRaw, 32)
-			if keyErr != nil {
-				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", keyErr)
-			}
-			privateKey, keyErr := normalizeAccessTokenPrivateKey(privateKeyBytes)
-			if keyErr != nil {
-				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", keyErr)
-			}
-			cfg.AccessTokenPrivateKeys = map[string]ed25519.PrivateKey{legacyKeyID: privateKey}
-			cfg.AccessTokenActiveKeyID = legacyKeyID
+		legacyPrivateSet := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEYS"))
+		legacyActiveKeyID := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID"))
+		privateKeyRaw := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"))
+		activeKeyID := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
+		verifyKeySetRaw := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS"))
+		if legacyPrivateSet != "" || legacyActiveKeyID != "" {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_KEYS is no longer accepted because retired private keys must not be retained; configure one active private key and GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS")
 		}
-		cfg.AccessTokenPrivateKey = append([]byte(nil), cfg.AccessTokenPrivateKeys[cfg.AccessTokenActiveKeyID]...)
-		cfg.AccessTokenKeyID = cfg.AccessTokenActiveKeyID
+		if privateKeyRaw == "" || !validAccessTokenKeyID(activeKeyID) {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY and GHIF_AUTH_ACCESS_TOKEN_KEY_ID are required")
+		}
+		privateKeyBytes, keyErr := decodeSecret(privateKeyRaw, 32)
+		if keyErr != nil {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", keyErr)
+		}
+		privateKey, keyErr := normalizeAccessTokenPrivateKey(privateKeyBytes)
+		if keyErr != nil {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", keyErr)
+		}
+		activePublicKey := privateKey.Public().(ed25519.PublicKey)
+		if verifyKeySetRaw == "" {
+			cfg.AccessTokenVerifyPublicKeys = map[string]ed25519.PublicKey{activeKeyID: append(ed25519.PublicKey(nil), activePublicKey...)}
+		} else {
+			cfg.AccessTokenVerifyPublicKeys, err = parseAccessTokenPublicKeySet(verifyKeySetRaw)
+			if err != nil {
+				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS: %w", err)
+			}
+			configuredActiveKey, ok := cfg.AccessTokenVerifyPublicKeys[activeKeyID]
+			if !ok || !bytes.Equal(configuredActiveKey, activePublicKey) {
+				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS must include the active key ID with its matching public key")
+			}
+		}
+		cfg.AccessTokenPrivateKey = append(ed25519.PrivateKey(nil), privateKey...)
+		cfg.AccessTokenKeyID = activeKeyID
 		cfg.AuthIssuer = strings.TrimSpace(getenv("GHIF_AUTH_ISSUER"))
 		cfg.AuthAudience = strings.TrimSpace(getenv("GHIF_AUTH_AUDIENCE"))
 		if cfg.AuthIssuer == "" || cfg.AuthAudience == "" {
@@ -494,12 +493,12 @@ func parseInt(value string, fallback int) (int, error) {
 	return parsed, nil
 }
 
-func parseAccessTokenKeySet(value string) (map[string]ed25519.PrivateKey, error) {
+func parseAccessTokenPublicKeySet(value string) (map[string]ed25519.PublicKey, error) {
 	entries := strings.Split(value, ";")
 	if len(entries) == 0 || len(entries) > 4 {
-		return nil, fmt.Errorf("at most four access token signing keys may be configured during rotation")
+		return nil, fmt.Errorf("at most four public verification keys may be configured during overlap")
 	}
-	keys := make(map[string]ed25519.PrivateKey, len(entries))
+	keys := make(map[string]ed25519.PublicKey, len(entries))
 	for _, entry := range entries {
 		keyID, encoded, ok := strings.Cut(strings.TrimSpace(entry), ":")
 		if !ok || !validAccessTokenKeyID(keyID) {
@@ -510,13 +509,12 @@ func parseAccessTokenKeySet(value string) (map[string]ed25519.PrivateKey, error)
 		}
 		keyBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
 		if err != nil {
-			return nil, fmt.Errorf("access token key %q must be standard base64", keyID)
+			return nil, fmt.Errorf("access token public key %q must be standard base64", keyID)
 		}
-		privateKey, err := normalizeAccessTokenPrivateKey(keyBytes)
-		if err != nil {
-			return nil, fmt.Errorf("access token key %q: %w", keyID, err)
+		if len(keyBytes) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("access token public key %q must decode to 32 bytes", keyID)
 		}
-		keys[keyID] = privateKey
+		keys[keyID] = append(ed25519.PublicKey(nil), keyBytes...)
 	}
 	return keys, nil
 }
