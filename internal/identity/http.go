@@ -49,6 +49,7 @@ type remoteVaultDevice struct {
 
 func NewHTTPHandler(service *Service) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /.well-known/jwks.json", service.handleJWKS)
 	mux.HandleFunc("POST /v1/auth/otp/challenges", service.handleRequestOTP)
 	mux.HandleFunc("POST /v1/auth/otp/verify", service.handleVerifyOTP)
 	mux.HandleFunc("POST /v1/auth/refresh", service.handleRefresh)
@@ -65,15 +66,20 @@ func NewHTTPHandler(service *Service) http.Handler {
 // NewRemoteVaultProjectionHandler exposes the implemented optional Remote Vault projections only.
 func NewRemoteVaultProjectionHandler(service *Service) http.Handler {
 	mux := http.NewServeMux()
-	auth := service.requireRemoteVaultAuth
-	mux.Handle("GET /v1/session", auth(http.HandlerFunc(service.handleGetSession)))
-	mux.Handle("DELETE /v1/session", auth(http.HandlerFunc(service.handleRemoteVaultLogout)))
-	mux.Handle("GET /v1/devices", auth(http.HandlerFunc(service.handleRemoteVaultListDevices)))
-	mux.Handle("POST /v1/devices", auth(http.HandlerFunc(service.handleRemoteVaultRegisterDevice)))
-	mux.Handle("DELETE /v1/devices/{deviceID}", auth(http.HandlerFunc(service.handleRemoteVaultRevokeDevice)))
+	read := func(handler http.Handler) http.Handler {
+		return service.requireRemoteVaultScope(ScopeVaultRead, handler)
+	}
+	write := func(handler http.Handler) http.Handler {
+		return service.requireRemoteVaultScope(ScopeVaultWrite, handler)
+	}
+	mux.Handle("GET /v1/session", read(http.HandlerFunc(service.handleGetSession)))
+	mux.Handle("DELETE /v1/session", write(http.HandlerFunc(service.handleRemoteVaultLogout)))
+	mux.Handle("GET /v1/devices", read(http.HandlerFunc(service.handleRemoteVaultListDevices)))
+	mux.Handle("POST /v1/devices", write(http.HandlerFunc(service.handleRemoteVaultRegisterDevice)))
+	mux.Handle("DELETE /v1/devices/{deviceID}", write(http.HandlerFunc(service.handleRemoteVaultRevokeDevice)))
 	mux.HandleFunc("POST /v1/account/deletions", service.handleRemoteVaultRequestAccountDeletion)
 	mux.HandleFunc("GET /v1/account/deletions/status", service.handleRemoteVaultGetAccountDeletionStatus)
-	mux.Handle("/", auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeRemoteVaultError(w, http.StatusNotFound, "NOT_FOUND", false)
 	})))
 	return mux
@@ -134,12 +140,12 @@ func (s *Service) RequireAuth(next http.Handler) http.Handler {
 
 func (s *Service) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		header := strings.TrimSpace(r.Header.Get("Authorization"))
-		if !strings.HasPrefix(header, "Bearer ") {
+		rawToken, ok := parseBearerToken(r.Header)
+		if !ok {
 			writeAuthError(w, ErrUnauthorized)
 			return
 		}
-		principal, err := s.Authenticate(r.Context(), strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
+		principal, err := s.Authenticate(r.Context(), rawToken)
 		if err != nil {
 			writeAuthError(w, ErrUnauthorized)
 			return
@@ -258,14 +264,29 @@ func (s *Service) RequireRemoteVaultAuth(next http.Handler) http.Handler {
 	return s.requireRemoteVaultAuth(next)
 }
 
+// RequireRemoteVaultScope authenticates the bearer token and checks its verified operation scope.
+func (s *Service) RequireRemoteVaultScope(scope string, next http.Handler) http.Handler {
+	return s.requireRemoteVaultScope(scope, next)
+}
+
+func (s *Service) requireRemoteVaultScope(scope string, next http.Handler) http.Handler {
+	return s.requireRemoteVaultAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !principalFromRequest(r).HasScope(scope) {
+			writeRemoteVaultError(w, http.StatusForbidden, "FORBIDDEN", false)
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
+
 func (s *Service) requireRemoteVaultAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		header := strings.TrimSpace(r.Header.Get("Authorization"))
-		if !strings.HasPrefix(header, "Bearer ") {
+		rawToken, ok := parseBearerToken(r.Header)
+		if !ok {
 			writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
 			return
 		}
-		principal, err := s.Authenticate(r.Context(), strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
+		principal, err := s.Authenticate(r.Context(), rawToken)
 		if err != nil {
 			writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
 			return
@@ -273,6 +294,30 @@ func (s *Service) requireRemoteVaultAuth(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), principalKey{}, principal)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+func parseBearerToken(header http.Header) (string, bool) {
+	values := header.Values("Authorization")
+	if len(values) != 1 {
+		return "", false
+	}
+	value := values[0]
+	if value == "" || strings.TrimSpace(value) != value || strings.ContainsAny(value, "\t\r\n") {
+		return "", false
+	}
+	parts := strings.Split(value, " ")
+	if len(parts) != 2 || parts[0] != "Bearer" || parts[1] == "" {
+		return "", false
+	}
+	return parts[1], true
+}
+
+func (s *Service) handleJWKS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/jwk-set+json")
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(s.tokens.JWKS())
 }
 
 // WriteRemoteVaultError writes the standard Remote Vault error envelope.
