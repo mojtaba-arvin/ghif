@@ -197,7 +197,12 @@ func consumeRemoteVaultReceiptRateLimit(ctx context.Context, tx pgx.Tx, bucketTy
 	err := tx.QueryRow(ctx, `INSERT INTO remote_vault_receipt_rate_limits(bucket_type,bucket_key,window_started_at,request_count,updated_at)
 		VALUES($1,$2,$3,1,$3)
 		ON CONFLICT(bucket_type,bucket_key) DO UPDATE SET
-			request_count=CASE WHEN remote_vault_receipt_rate_limits.window_started_at <= $4 THEN 1 ELSE remote_vault_receipt_rate_limits.request_count+1 END,
+			request_count=CASE
+			WHEN remote_vault_receipt_rate_limits.window_started_at <= $4 THEN 1
+			WHEN remote_vault_receipt_rate_limits.bucket_type='status_ip' THEN LEAST(remote_vault_receipt_rate_limits.request_count,60)+1
+			WHEN remote_vault_receipt_rate_limits.bucket_type='status_receipt' THEN LEAST(remote_vault_receipt_rate_limits.request_count,30)+1
+			ELSE LEAST(remote_vault_receipt_rate_limits.request_count,10)+1
+		END,
 			window_started_at=CASE WHEN remote_vault_receipt_rate_limits.window_started_at <= $4 THEN $3 ELSE remote_vault_receipt_rate_limits.window_started_at END,
 			updated_at=$3
 		RETURNING request_count`, bucketType, key, now, windowCutoff).Scan(&count)
