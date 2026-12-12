@@ -10,6 +10,7 @@ import (
 	"hash"
 	"io"
 	"log/slog"
+	"net"
 	"strings"
 	"time"
 
@@ -19,7 +20,8 @@ import (
 type hashReader struct {
 	source io.Reader
 	hash   hash.Hash
-	size   int64
+	size     int64
+	readErr  error
 }
 
 func newHashReader(source io.Reader) *hashReader {
@@ -31,6 +33,9 @@ func (r *hashReader) Read(buffer []byte) (int, error) {
 	if n > 0 {
 		_, _ = r.hash.Write(buffer[:n])
 		r.size += int64(n)
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.readErr = err
 	}
 	return n, err
 }
@@ -64,6 +69,9 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 		prefix := make([]byte, 16)
 		if _, err = io.ReadFull(body, prefix); err != nil || !matchesSupportedMediaHeader(prefix) {
 			_ = s.FailPart(ctx, work, "invalid_audio_header")
+			if isRequestReadTimeout(err) {
+				return PartReceipt{}, ErrRequestTimeout
+			}
 			return PartReceipt{}, ErrInvalidInput
 		}
 		source = io.MultiReader(bytes.NewReader(prefix), body)
@@ -74,6 +82,9 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 	})
 	if err != nil {
 		_ = s.FailPart(ctx, work, "object_put_failed")
+		if isRequestReadTimeout(reader.readErr) {
+			return PartReceipt{}, ErrRequestTimeout
+		}
 		return PartReceipt{}, ErrStorageUnavailable
 	}
 	s.crashAt("after_part_object_put")
@@ -92,6 +103,11 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 	}
 	s.crashAt("after_part_complete")
 	return PartReceipt{PartNumber: partNumber, Size: work.ExpectedSize, SHA256: work.ExpectedHash, Status: "stored"}, nil
+}
+
+func isRequestReadTimeout(err error) bool {
+	var networkError net.Error
+	return errors.As(err, &networkError) && networkError.Timeout()
 }
 
 func matchesSupportedMediaHeader(header []byte) bool {
