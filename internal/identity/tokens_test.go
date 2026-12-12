@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"strings"
+	"time"
 	"testing"
 )
 
@@ -60,4 +64,167 @@ func TestTokenManagerRejectsInconsistentPrivateKey(t *testing.T) {
 	if _, err = NewTokenManager(private, "key-1", "ghif-test", "ghif-api"); err == nil {
 		t.Fatal("inconsistent ed25519 private key must be rejected")
 	}
+}
+
+
+func TestAccessTokenCarriesTypeAndOperationScopes(t *testing.T) {
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewTokenManager(private, "key-1", "ghif-test", "ghif-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, _, err := manager.Issue("user-1", "session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(signed, ".")
+	if len(parts) != 3 {
+		t.Fatalf("issued token is not compact JWT: %q", signed)
+	}
+	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var header map[string]any
+	if err = json.Unmarshal(headerBytes, &header); err != nil {
+		t.Fatal(err)
+	}
+	if header["typ"] != "at+jwt" || header["kid"] != "key-1" || header["alg"] != "EdDSA" {
+		t.Fatalf("unexpected access token header: %+v", header)
+	}
+	claims, err := manager.Parse(signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims.Scope != "vault:read vault:write" {
+		t.Fatalf("unexpected default scopes: %q", claims.Scope)
+	}
+	readOnly, _, err := manager.IssueWithScopes("user-1", "session-1", []string{ScopeVaultRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readClaims, err := manager.Parse(readOnly)
+	if err != nil || readClaims.Scope != ScopeVaultRead {
+		t.Fatalf("read-only token scope was not preserved: claims=%+v err=%v", readClaims, err)
+	}
+	if _, _, err = manager.IssueWithScopes("user-1", "session-1", []string{"vault:admin"}); err == nil {
+		t.Fatal("unsupported scope must not be issued")
+	}
+}
+
+func TestTokenManagerKeyRotationOverlapAndJWKS(t *testing.T) {
+	_, oldPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, newPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keySet := map[string]ed25519.PrivateKey{"key-old": oldPrivate, "key-new": newPrivate}
+	oldSigner, err := NewTokenManagerWithKeySet(keySet, "key-old", "ghif-test", "ghif-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newSigner, err := NewTokenManagerWithKeySet(keySet, "key-new", "ghif-test", "ghif-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldToken, _, err := oldSigner.Issue("user-1", "session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newToken, _, err := newSigner.Issue("user-1", "session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = newSigner.Parse(oldToken); err != nil {
+		t.Fatalf("overlap key set rejected old token: %v", err)
+	}
+	if _, err = newSigner.Parse(newToken); err != nil {
+		t.Fatalf("active key set rejected new token: %v", err)
+	}
+	jwks := newSigner.JWKS()
+	if len(jwks.Keys) != 2 || jwks.Keys[0].Kid != "key-new" && jwks.Keys[1].Kid != "key-new" {
+		t.Fatalf("JWKS did not publish both overlap keys: %+v", jwks)
+	}
+	encoded, err := json.Marshal(jwks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(encoded, []byte("\"d\"")) {
+		t.Fatal("JWKS must not expose private key material")
+	}
+	retired, err := NewTokenManagerWithKeySet(map[string]ed25519.PrivateKey{"key-new": newPrivate}, "key-new", "ghif-test", "ghif-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = retired.Parse(oldToken); err == nil {
+		t.Fatal("retired key must no longer validate old tokens")
+	}
+}
+
+func TestTokenManagerRejectsIDTokensUnknownKeysAndDuplicateJSON(t *testing.T) {
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewTokenManager(private, "key-1", "ghif-test", "ghif-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	claims := fmt.Sprintf(`{"iss":"ghif-test","sub":"user-1","aud":["ghif-api"],"exp":%d,"iat":%d,"nbf":%d,"jti":"jti-1","sid":"session-1","scope":"vault:read vault:write"}`,
+		now.Add(10*time.Minute).Unix(), now.Unix(), now.Unix())
+	tests := []struct {
+		name   string
+		header string
+		claims string
+	}{
+		{name: "id token type", header: `{"alg":"EdDSA","kid":"key-1","typ":"JWT"}`, claims: claims},
+		{name: "unknown key id", header: `{"alg":"EdDSA","kid":"unknown","typ":"at+jwt"}`, claims: claims},
+		{name: "duplicate header member", header: `{"alg":"EdDSA","kid":"key-1","kid":"key-1","typ":"at+jwt"}`, claims: claims},
+		{name: "duplicate claim member", header: `{"alg":"EdDSA","kid":"key-1","typ":"at+jwt"}`, claims: strings.Replace(claims, `"sub":"user-1"`, `"sub":"user-1","sub":"user-1"`, 1)},
+		{name: "unsupported remote key header", header: `{"alg":"EdDSA","kid":"key-1","typ":"at+jwt","jku":"https://attacker.invalid/jwks"}`, claims: claims},
+		{name: "missing scope", header: `{"alg":"EdDSA","kid":"key-1","typ":"at+jwt"}`, claims: strings.Replace(claims, `,"scope":"vault:read vault:write"`, "", 1)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			raw := signRawAccessToken(t, private, test.header, test.claims)
+			if _, err := manager.Parse(raw); err == nil {
+				t.Fatal("invalid access token must be rejected")
+			}
+		})
+	}
+}
+
+func TestTokenManagerRejectsTokensBeyondMaximumAge(t *testing.T) {
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewTokenManager(private, "key-1", "ghif-test", "ghif-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	issuedAt := now.Add(-20 * time.Minute)
+	claims := fmt.Sprintf(`{"iss":"ghif-test","sub":"user-1","aud":["ghif-api"],"exp":%d,"iat":%d,"nbf":%d,"jti":"jti-old","sid":"session-1","scope":"vault:read vault:write"}`,
+		now.Add(5*time.Minute).Unix(), issuedAt.Unix(), issuedAt.Unix())
+	raw := signRawAccessToken(t, private, `{"alg":"EdDSA","kid":"key-1","typ":"at+jwt"}`, claims)
+	if _, err = manager.Parse(raw); err == nil {
+		t.Fatal("access token older than the configured maximum age must be rejected")
+	}
+}
+
+func signRawAccessToken(t *testing.T, private ed25519.PrivateKey, header, claims string) string {
+	t.Helper()
+	headerSegment := base64.RawURLEncoding.EncodeToString([]byte(header))
+	claimsSegment := base64.RawURLEncoding.EncodeToString([]byte(claims))
+	message := headerSegment + "." + claimsSegment
+	signature := ed25519.Sign(private, []byte(message))
+	return message + "." + base64.RawURLEncoding.EncodeToString(signature)
 }
