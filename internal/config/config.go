@@ -24,21 +24,21 @@ type Config struct {
 	S3Region        string
 	S3UseSSL        bool
 
-	AuthEnabled                  bool
-	RemoteVaultAPIEnabled        bool
-	RemoteVaultCursorActiveKeyID   string
-	RemoteVaultCursorKeys          map[string][]byte
+	AuthEnabled                   bool
+	RemoteVaultAPIEnabled         bool
+	RemoteVaultCursorActiveKeyID  string
+	RemoteVaultCursorKeys         map[string][]byte
 	RemoteVaultReceiptActiveKeyID string
 	RemoteVaultReceiptHMACKey     []byte
-	OTPProvider                  string
-	OTPPepper                    []byte
-	RefreshTokenPepper           []byte
-	AccessTokenPrivateKey        []byte
-	AccessTokenKeyID             string
-	AuthIssuer                   string
-	AuthAudience                 string
-	KavenegarAPIKey              string
-	KavenegarTemplate            string
+	OTPProvider                   string
+	OTPPepper                     []byte
+	RefreshTokenPepper            []byte
+	AccessTokenPrivateKey         []byte
+	AccessTokenKeyID              string
+	AuthIssuer                    string
+	AuthAudience                  string
+	KavenegarAPIKey               string
+	KavenegarTemplate             string
 
 	TombstoneRegisterPath         string
 	TombstoneSigningPrivateKey    []byte
