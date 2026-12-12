@@ -94,6 +94,7 @@ func main() {
 
 	var applicationRoutes http.Handler
 	var recordingService *recordings.Service
+	var telemetryRepository *telemetry.Repository
 	if cfg.AuthEnabled {
 		tokenManager, tokenErr := identity.NewTokenManagerWithKeySet(cfg.AccessTokenPrivateKey, cfg.AccessTokenKeyID, cfg.AccessTokenVerifyPublicKeys, cfg.AuthIssuer, cfg.AuthAudience)
 		if tokenErr != nil {
@@ -145,11 +146,12 @@ func main() {
 		v1Routes.Handle("/v1/account", identityRoutes)
 		v1Routes.Handle("/v1/account/", identityRoutes)
 		if cfg.MobileTelemetryEnabled {
-			telemetryRepository, telemetryErr := telemetry.NewRepository(dbPool)
+			initializedTelemetryRepository, telemetryErr := telemetry.NewRepository(dbPool)
 			if telemetryErr != nil {
 				logger.Error("mobile telemetry repository initialization failed", "error", telemetryErr)
 				os.Exit(2)
 			}
+			telemetryRepository = initializedTelemetryRepository
 			v1Routes.Handle("/v1/telemetry/", telemetry.NewHTTPHandler(telemetryRepository, identityService))
 			logger.Info("optional mobile telemetry ingestion enabled")
 		}
@@ -207,6 +209,13 @@ func main() {
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var workerDone chan struct{}
+	if telemetryRepository != nil {
+		go func() {
+			if retentionErr := telemetryRepository.RunRetention(signalCtx, time.Hour); retentionErr != nil && !errors.Is(retentionErr, context.Canceled) {
+				logger.Error("mobile telemetry retention worker stopped", "error", retentionErr)
+			}
+		}()
+	}
 	if recordingService != nil {
 		workerDone = make(chan struct{})
 		go func() {
