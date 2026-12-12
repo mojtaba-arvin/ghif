@@ -38,10 +38,35 @@ the exact key material and ID backed up and unchanged. Startup requires an
 explicit key and ID and fails closed if either is missing. Do not rotate until
 a reviewed key-ring and row-key-ID lookup design is implemented.
 
+## Receipt polling and invalid-attempt controls
+
+- Receipt status polling is limited to 60 requests per client IP per minute and
+  30 requests per canonical receipt per minute.
+- Malformed, non-canonical and unknown receipt attempts share the same external
+  `401 UNAUTHENTICATED` response and are limited to 10 attempts per client IP
+  per minute.
+- Unauthenticated replay requests share the status-polling limits. Authenticated
+  deletion requests are not blocked by the replay limiter.
+- Rate-limited requests return `429 RATE_LIMITED` with `Retry-After: 60`.
+- Rate-limit identifiers are HMAC-derived with the OTP pepper and a
+  domain-separated purpose. The database stores only the bucket type, a
+  32-byte keyed digest, a one-minute count and timestamps; raw IP addresses,
+  receipts, tokens and account identifiers are not stored or logged.
+- Buckets older than 24 hours are pruned during rate-limit updates. Operators
+  can inspect recent activity without exposing identifiers:
+
+  ```sql
+  SELECT bucket_type, request_count, window_started_at, updated_at
+  FROM remote_vault_receipt_rate_limits
+  WHERE updated_at > now() - interval '24 hours'
+  ORDER BY updated_at DESC;
+  ```
+
 ## Remaining security work
 
-This slice does not implement receipt-status polling rate limits, invalid-receipt
-abuse monitoring, or the full upstream CRY-001..016 live vector suite. It does
-not prove provider erasure or backup expiry. Keep contract gate #20 and Ghif
-issue #193 open until those controls and exact-head evidence are independently
-verified.
+The bounded polling and invalid-attempt controls are implemented, but the full
+upstream CRY-001..016 live vector suite is still outstanding. The current
+single-key receipt design does not support overlapping keys or rotation.
+Provider erasure and backup expiry also require independent evidence. Keep
+contract gate #20 and Ghif issue #193 open until the complete vectors, reviewed
+key lifecycle and external retention evidence are independently verified.
