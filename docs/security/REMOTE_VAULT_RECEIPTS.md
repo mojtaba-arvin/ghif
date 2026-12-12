@@ -64,9 +64,12 @@ a reviewed key-ring and row-key-ID lookup design is implemented.
 
 ## Remaining security work
 
-The bounded polling and invalid-attempt controls are implemented, but the full
-upstream CRY-001..016 live vector suite is still outstanding. The current
-single-key receipt design does not support overlapping keys or rotation.
-Provider erasure and backup expiry also require independent evidence. Keep
-contract gate #20 and Ghif issue #193 open until the complete vectors, reviewed
-key lifecycle and external retention evidence are independently verified.
+The current slice implements per-IP and per-canonical-receipt polling
+limits plus per-IP invalid-attempt limits. It does not yet implement the
+contract-required per-network and global limits, adaptive throttling, security
+telemetry or alerting. The full upstream CRY-001..016 live vector suite is also
+outstanding. The single-key receipt design does not support overlapping keys
+or rotation. Provider erasure and backup expiry require independent evidence.
+Keep contract gate #20 and Ghif issue #193 open until all of these controls,
+the complete vectors, reviewed key lifecycle and external retention evidence
+are independently verified.
