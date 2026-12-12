@@ -75,7 +75,6 @@ func TestServeGracefullyWaitsForActiveRequest(t *testing.T) {
 	}
 }
 
-
 func TestHTTPServerBoundsTotalRequestBodyReadTime(t *testing.T) {
 	bodyRead := make(chan error, 1)
 	handler := http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
