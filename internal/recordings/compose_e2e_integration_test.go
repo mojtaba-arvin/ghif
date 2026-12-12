@@ -270,6 +270,296 @@ func TestComposeRemoteVaultPartTransferUsesMinIO(t *testing.T) {
 	}
 }
 
+func createComposeRemoteVaultUploadSession(t *testing.T, handler http.Handler, owner testPrincipal, key string) string {
+	t.Helper()
+	metadata := remoteVaultRecordingRequest(t, handler, http.MethodPost, "/v1/recordings", owner, `{}`, key+"-metadata")
+	if metadata.Code != http.StatusCreated {
+		t.Fatalf("metadata create status=%d body=%s", metadata.Code, metadata.Body.String())
+	}
+	var recording remoteVaultRecordingResponse
+	if err := json.Unmarshal(metadata.Body.Bytes(), &recording); err != nil {
+		t.Fatal(err)
+	}
+	duration := int64(1)
+	sessionBody, err := json.Marshal(remoteVaultUploadCreateRequest{
+		ExpectedSizeBytes: 60,
+		ExpectedSHA256:    strings.Repeat("a", 64),
+		ContentTypeHint:   "audio/wav",
+		DurationMS:        &duration,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := remoteVaultRecordingRequest(t, handler, http.MethodPost,
+		"/v1/recordings/"+recording.RecordingID+"/uploads", owner, string(sessionBody), key+"-session")
+	if created.Code != http.StatusCreated {
+		t.Fatalf("upload session create status=%d body=%s", created.Code, created.Body.String())
+	}
+	var session remoteVaultUploadSessionResponse
+	if err = json.Unmarshal(created.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	return session.UploadID
+}
+
+func TestComposeDurabilityDUR001LostPartResponseAndRetry(t *testing.T) {
+	recordingService, _, store, pool, owner, _, ctx, authService := newRecordingIntegrationWithAuth(t)
+	metadataService := newTestMetadataService(t, pool, time.Hour)
+	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
+	uploadID := createComposeRemoteVaultUploadSession(t, handler, owner, "dur001-compose-0001")
+
+	part := []byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt ")
+	contentRange := "bytes 0-15/60"
+	digest := remoteVaultContentDigest(part)
+	// The client intentionally discards this response after the server commits
+	// the MinIO object and PostgreSQL receipt, modelling a lost network response.
+	lostResponse := remoteVaultPartRequest(t, handler, owner, uploadID, 1, part, contentRange, digest, nil)
+	if lostResponse.Code != http.StatusOK {
+		t.Fatalf("initial part write status=%d body=%s", lostResponse.Code, lostResponse.Body.String())
+	}
+
+	get := remoteVaultRecordingRequest(t, handler, http.MethodGet, "/v1/uploads/"+uploadID, owner, "", "")
+	if get.Code != http.StatusOK {
+		t.Fatalf("GET after lost part response status=%d body=%s", get.Code, get.Body.String())
+	}
+	var projection remoteVaultUploadSessionResponse
+	if err := json.Unmarshal(get.Body.Bytes(), &projection); err != nil {
+		t.Fatal(err)
+	}
+	if len(projection.ReceivedParts) != 1 {
+		t.Fatalf("durable received_parts=%+v, want exactly one part", projection.ReceivedParts)
+	}
+	receipt := projection.ReceivedParts[0]
+	if receipt.PartNumber != 1 || receipt.SizeBytes != int64(len(part)) ||
+		receipt.SHA256 != remoteVaultPartSHA256(part) || receipt.ReceivedAt.IsZero() {
+		t.Fatalf("GET did not expose the durable part receipt: %+v", receipt)
+	}
+
+	var objectKey, status, storedHash string
+	var actualSize int64
+	if err := pool.QueryRow(ctx, `SELECT object_key,status,actual_size,sha256_hex FROM upload_parts WHERE session_id=$1 AND part_number=1`,
+		uploadID).Scan(&objectKey, &status, &actualSize, &storedHash); err != nil {
+		t.Fatal(err)
+	}
+	if status != "stored" || actualSize != int64(len(part)) || storedHash != remoteVaultPartSHA256(part) {
+		t.Fatalf("durable receipt row status=%s size=%d hash=%s", status, actualSize, storedHash)
+	}
+	object, err := store.Get(ctx, objectKey)
+	if err != nil {
+		t.Fatalf("read durable staging object: %v", err)
+	}
+	storedBytes, readErr := io.ReadAll(object)
+	closeErr := object.Close()
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if !bytes.Equal(storedBytes, part) {
+		t.Fatalf("durable object bytes differ: got=%q want=%q", storedBytes, part)
+	}
+
+	retry := remoteVaultPartRequest(t, handler, owner, uploadID, 1, part, contentRange, digest, nil)
+	if retry.Code != http.StatusOK {
+		t.Fatalf("identical retry status=%d body=%s", retry.Code, retry.Body.String())
+	}
+	var replayed remoteVaultPartReceiptResponse
+	if err = json.Unmarshal(retry.Body.Bytes(), &replayed); err != nil {
+		t.Fatal(err)
+	}
+	if replayed != receipt {
+		t.Fatalf("identical retry changed durable receipt: first=%+v replay=%+v", receipt, replayed)
+	}
+}
+
+func TestComposeDurabilityDUR002ConcurrentIdenticalPartPuts(t *testing.T) {
+	recordingService, _, store, pool, owner, _, ctx, authService := newRecordingIntegrationWithAuth(t)
+	metadataService := newTestMetadataService(t, pool, time.Hour)
+	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
+	uploadID := createComposeRemoteVaultUploadSession(t, handler, owner, "dur002-compose-0001")
+
+	part := []byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt ")
+	contentRange := "bytes 0-15/60"
+	digest := remoteVaultContentDigest(part)
+	start := make(chan struct{})
+	responses := make([]*httptest.ResponseRecorder, 2)
+	var wait sync.WaitGroup
+	for i := range responses {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			<-start
+			responses[index] = remoteVaultPartRequest(t, handler, owner, uploadID, 1, part, contentRange, digest, nil)
+		}(i)
+	}
+	close(start)
+	wait.Wait()
+
+	var receipts [2]remoteVaultPartReceiptResponse
+	for i, response := range responses {
+		if response == nil || response.Code != http.StatusOK {
+			if response == nil {
+				t.Fatalf("concurrent identical part request %d returned no response", i)
+			}
+			t.Fatalf("concurrent identical part request %d status=%d body=%s", i, response.Code, response.Body.String())
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &receipts[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if receipts[0] != receipts[1] {
+		t.Fatalf("concurrent identical callers received different receipts: first=%+v second=%+v", receipts[0], receipts[1])
+	}
+
+	_, parts, err := recordingService.GetSession(ctx, owner.userID, owner.deviceID, uploadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) != 1 || parts[0].Status != "stored" || parts[0].SHA256 != remoteVaultPartSHA256(part) {
+		t.Fatalf("durable part inventory after concurrent identical PUTs: %+v", parts)
+	}
+	var partCount int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM upload_parts WHERE session_id=$1 AND part_number=1", uploadID).Scan(&partCount); err != nil {
+		t.Fatal(err)
+	}
+	if partCount != 1 {
+		t.Fatalf("concurrent identical PUTs created %d part rows, want one", partCount)
+	}
+	var partID, objectKey, status, storedHash string
+	var actualSize int64
+	if err = pool.QueryRow(ctx, `SELECT id,object_key,status,actual_size,sha256_hex FROM upload_parts WHERE session_id=$1 AND part_number=1`,
+		uploadID).Scan(&partID, &objectKey, &status, &actualSize, &storedHash); err != nil {
+		t.Fatal(err)
+	}
+	if status != "stored" || actualSize != int64(len(part)) || storedHash != remoteVaultPartSHA256(part) {
+		t.Fatalf("stored part row status=%s size=%d hash=%s", status, actualSize, storedHash)
+	}
+	var cleanupCount int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE part_id=$1", partID).Scan(&cleanupCount); err != nil {
+		t.Fatal(err)
+	}
+	if cleanupCount != 0 {
+		t.Fatalf("concurrent identical PUTs created %d cleanup jobs", cleanupCount)
+	}
+	object, err := store.Get(ctx, objectKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storedBytes, readErr := io.ReadAll(object)
+	closeErr := object.Close()
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if !bytes.Equal(storedBytes, part) {
+		t.Fatalf("stored object bytes differ after concurrent identical PUTs")
+	}
+}
+
+func TestComposeDurabilityDUR003ConcurrentDifferentPartPayloadsHaveSingleWinner(t *testing.T) {
+	recordingService, _, store, pool, owner, _, ctx, authService := newRecordingIntegrationWithAuth(t)
+	metadataService := newTestMetadataService(t, pool, time.Hour)
+	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
+	uploadID := createComposeRemoteVaultUploadSession(t, handler, owner, "dur003-compose-0001")
+
+	payloads := [][]byte{
+		[]byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt "),
+		[]byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt "),
+	}
+	payloads[1][15] = 'x'
+	contentRange := "bytes 0-15/60"
+	digests := []string{remoteVaultContentDigest(payloads[0]), remoteVaultContentDigest(payloads[1])}
+	start := make(chan struct{})
+	responses := make([]*httptest.ResponseRecorder, 2)
+	var wait sync.WaitGroup
+	for i := range responses {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			<-start
+			responses[index] = remoteVaultPartRequest(t, handler, owner, uploadID, 1, payloads[index],
+				contentRange, digests[index], nil)
+		}(i)
+	}
+	close(start)
+	wait.Wait()
+
+	winner := -1
+	conflicts := 0
+	for i, response := range responses {
+		if response == nil {
+			t.Fatalf("concurrent conflicting part request %d returned no response", i)
+		}
+		switch response.Code {
+		case http.StatusOK:
+			if winner != -1 {
+				t.Fatalf("both conflicting payloads were accepted: first=%d second=%d", winner, i)
+			}
+			winner = i
+		case http.StatusConflict:
+			if !strings.Contains(response.Body.String(), "PART_CONFLICT") {
+				t.Fatalf("losing payload returned wrong conflict code: %s", response.Body.String())
+			}
+			conflicts++
+		default:
+			t.Fatalf("conflicting payload request %d status=%d body=%s", i, response.Code, response.Body.String())
+		}
+	}
+	if winner == -1 || conflicts != 1 {
+		t.Fatalf("concurrent conflicting outcomes winner=%d conflicts=%d, want one winner and one PART_CONFLICT", winner, conflicts)
+	}
+
+	_, parts, err := recordingService.GetSession(ctx, owner.userID, owner.deviceID, uploadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedHash := remoteVaultPartSHA256(payloads[winner])
+	if len(parts) != 1 || parts[0].Status != "stored" || parts[0].SHA256 != expectedHash {
+		t.Fatalf("stored part does not match the winning payload: %+v want_sha=%s", parts, expectedHash)
+	}
+	var partCount int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM upload_parts WHERE session_id=$1 AND part_number=1", uploadID).Scan(&partCount); err != nil {
+		t.Fatal(err)
+	}
+	if partCount != 1 {
+		t.Fatalf("conflicting PUTs created %d part rows, want one", partCount)
+	}
+	var partID, objectKey, status, storedHash string
+	var actualSize int64
+	if err = pool.QueryRow(ctx, `SELECT id,object_key,status,actual_size,sha256_hex FROM upload_parts WHERE session_id=$1 AND part_number=1`,
+		uploadID).Scan(&partID, &objectKey, &status, &actualSize, &storedHash); err != nil {
+		t.Fatal(err)
+	}
+	if status != "stored" || actualSize != int64(len(payloads[winner])) || storedHash != expectedHash {
+		t.Fatalf("winner row status=%s size=%d hash=%s", status, actualSize, storedHash)
+	}
+	var cleanupCount int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE part_id=$1", partID).Scan(&cleanupCount); err != nil {
+		t.Fatal(err)
+	}
+	if cleanupCount != 0 {
+		t.Fatalf("losing payload created %d cleanup jobs or overwrote the winner", cleanupCount)
+	}
+	object, err := store.Get(ctx, objectKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storedBytes, readErr := io.ReadAll(object)
+	closeErr := object.Close()
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if !bytes.Equal(storedBytes, payloads[winner]) {
+		t.Fatalf("object bytes do not match winning payload")
+	}
+}
+
 // failFinalObjectHeadOnce simulates a process failure after the final object is
 // durably written to MinIO but before the PostgreSQL completion transaction.
 type failFinalObjectHeadOnce struct {
