@@ -732,7 +732,6 @@ func TestRemoteVaultAccountDeletionProjectionFailsClosedForBackupUnknown(t *test
 	}
 }
 
-
 func TestRemoteVaultReceiptRateLimitsUseHMACBuckets(t *testing.T) {
 	service, _, ctx := newIntegrationIdentity(t)
 
