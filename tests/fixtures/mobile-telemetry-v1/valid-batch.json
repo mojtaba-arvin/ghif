@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "event_id": "7d64e8b0-2b44-4c8f-a5e1-4f4a0f2c1001",
+      "sequence": 1,
+      "event_type": "app_opened",
+      "occurred_at": "2026-12-12T12:00:00Z",
+      "app_version": "1.2.3",
+      "platform": "android",
+      "properties": {
+        "launch_source": "launcher"
+      }
+    },
+    {
+      "event_id": "7d64e8b0-2b44-4c8f-a5e1-4f4a0f2c1002",
+      "sequence": 2,
+      "event_type": "recording_started",
+      "occurred_at": "2026-12-12T12:01:00Z",
+      "app_version": "1.2.3",
+      "platform": "android",
+      "properties": {
+        "capture_mode": "manual"
+      },
+      "operation_id": "11111111-1111-4111-8111-111111111111"
+    }
+  ]
+}

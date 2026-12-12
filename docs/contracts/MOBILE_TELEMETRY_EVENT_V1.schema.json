@@ -1,0 +1,581 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "EventBatchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "events"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/AppOpenedEvent"
+              },
+              {
+                "$ref": "#/$defs/RecordingStartedEvent"
+              },
+              {
+                "$ref": "#/$defs/RecordingSavedEvent"
+              },
+              {
+                "$ref": "#/$defs/RecordingFailedEvent"
+              },
+              {
+                "$ref": "#/$defs/PushPermissionChangedEvent"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "EventBatchReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accepted_count",
+        "duplicate_count",
+        "events"
+      ],
+      "properties": {
+        "accepted_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duplicate_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "event_id",
+              "disposition"
+            ],
+            "properties": {
+              "event_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "disposition": {
+                "type": "string",
+                "enum": [
+                  "accepted",
+                  "duplicate"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "AppOpenedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "app_version",
+        "platform",
+        "properties"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "event_type": {
+          "const": "app_opened"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "launch_source"
+          ],
+          "properties": {
+            "launch_source": {
+              "type": "string",
+              "enum": [
+                "launcher",
+                "notification",
+                "deep_link",
+                "other"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "RecordingStartedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "app_version",
+        "platform",
+        "properties",
+        "operation_id"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "event_type": {
+          "const": "recording_started"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "capture_mode"
+          ],
+          "properties": {
+            "capture_mode": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "scheduled",
+                "other"
+              ]
+            }
+          }
+        },
+        "operation_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Random per-attempt correlation ID; not a media/recording ID and never an analytics dimension."
+        }
+      }
+    },
+    "RecordingSavedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "app_version",
+        "platform",
+        "properties",
+        "operation_id"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "event_type": {
+          "const": "recording_saved"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "duration_bucket"
+          ],
+          "properties": {
+            "duration_bucket": {
+              "type": "string",
+              "enum": [
+                "lt_1m",
+                "1_5m",
+                "5_15m",
+                "15_30m",
+                "30_60m",
+                "gt_60m"
+              ]
+            }
+          }
+        },
+        "operation_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Random per-attempt correlation ID; not a media/recording ID and never an analytics dimension."
+        }
+      }
+    },
+    "RecordingFailedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "app_version",
+        "platform",
+        "properties",
+        "operation_id"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "event_type": {
+          "const": "recording_failed"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "failure_class"
+          ],
+          "properties": {
+            "failure_class": {
+              "type": "string",
+              "enum": [
+                "permission_denied",
+                "storage_unavailable",
+                "capture_unavailable",
+                "user_cancelled",
+                "unknown"
+              ]
+            }
+          }
+        },
+        "operation_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Random per-attempt correlation ID; not a media/recording ID and never an analytics dimension."
+        }
+      }
+    },
+    "PushPermissionChangedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "app_version",
+        "platform",
+        "properties"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "event_type": {
+          "const": "push_permission_changed"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "permission_state"
+          ],
+          "properties": {
+            "permission_state": {
+              "type": "string",
+              "enum": [
+                "granted",
+                "denied",
+                "provisional",
+                "not_determined"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "KPIReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "generated_at",
+        "results"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "to": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "generated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KPIResult"
+          },
+          "maxItems": 2000
+        }
+      }
+    },
+    "KPIResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "source",
+        "unit",
+        "value",
+        "window_start",
+        "window_end",
+        "as_of",
+        "dimensions"
+      ],
+      "properties": {
+        "metric": {
+          "type": "string",
+          "enum": [
+            "telemetry_observed_activation",
+            "active_devices_30d",
+            "recording_attempts",
+            "local_recordings_saved",
+            "recording_failure_rate",
+            "server_upload_success_rate",
+            "push_permission_granted_devices",
+            "push_delivery_success",
+            "retention_d1",
+            "retention_d7",
+            "retention_d30",
+            "store_reported_installs"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "client_reported",
+            "ghif_server_observed",
+            "external_store_reported",
+            "provider_receipt"
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "enum": [
+            "count",
+            "ratio"
+          ]
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0
+        },
+        "numerator": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "denominator": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "window_start": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "window_end": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "dimensions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date"
+            },
+            "platform": {
+              "type": "string",
+              "enum": [
+                "android",
+                "ios"
+              ]
+            },
+            "app_version": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "unit": {
+                "const": "ratio"
+              }
+            },
+            "required": [
+              "unit"
+            ]
+          },
+          "then": {
+            "required": [
+              "numerator",
+              "denominator"
+            ],
+            "properties": {
+              "value": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "denominator": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "unit": {
+                "const": "count"
+              }
+            },
+            "required": [
+              "unit"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
