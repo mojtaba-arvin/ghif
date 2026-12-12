@@ -88,6 +88,25 @@ func projectRemoteVaultAccountDeletion(status AccountDeletionStatus) remoteVault
 }
 
 func (s *Service) handleRemoteVaultRequestAccountDeletion(w http.ResponseWriter, r *http.Request) {
+	principal, authenticated := PrincipalFromContext(r.Context())
+	if !authenticated && len(r.Header.Values("Authorization")) > 0 {
+		rawToken, ok := parseBearerToken(r.Header)
+		if !ok {
+			writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+			return
+		}
+		var authErr error
+		principal, authErr = s.Authenticate(r.Context(), rawToken)
+		if authErr != nil {
+			writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+			return
+		}
+		authenticated = true
+	}
+	if authenticated && !principal.HasScope(ScopeVaultWrite) {
+		writeRemoteVaultError(w, http.StatusForbidden, "FORBIDDEN", false)
+		return
+	}
 	var request remoteVaultAccountDeletionRequest
 	if err := decodeAuthJSON(w, r, &request); err != nil || !request.Confirm {
 		writeRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
@@ -96,15 +115,6 @@ func (s *Service) handleRemoteVaultRequestAccountDeletion(w http.ResponseWriter,
 	idempotencyKey := r.Header.Get("Idempotency-Key")
 	receipt := r.Header.Get("X-Deletion-Receipt")
 
-	principal, authenticated := PrincipalFromContext(r.Context())
-	if !authenticated {
-		header := strings.TrimSpace(r.Header.Get("Authorization"))
-		if strings.HasPrefix(header, "Bearer ") {
-			var authErr error
-			principal, authErr = s.Authenticate(r.Context(), strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
-			authenticated = authErr == nil
-		}
-	}
 	if !authenticated {
 		if err := s.CheckRemoteVaultReceiptStatusRateLimit(r.Context(), r.RemoteAddr, receipt); err != nil {
 			writeRemoteVaultAccountDeletionError(w, err)
