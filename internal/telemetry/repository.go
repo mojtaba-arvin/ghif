@@ -134,3 +134,34 @@ func equalHash(a,b []byte)bool{
  if len(a)!=len(b){return false}; var diff byte
  for i:=range a { diff|=a[i]^b[i] }; return diff==0
 }
+
+// DeleteExpired removes raw events after the contract's 90-day retention window.
+func (r *Repository) DeleteExpired(ctx context.Context, now time.Time) (int64, error) {
+	tag, err := r.pool.Exec(ctx, "DELETE FROM mobile_telemetry_events WHERE received_at < $1", now.Add(-90*24*time.Hour))
+	if err != nil {
+		return 0, fmt.Errorf("delete expired mobile telemetry: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+// RunRetention periodically enforces raw-event expiry without coupling it to API availability.
+func (r *Repository) RunRetention(ctx context.Context, interval time.Duration) error {
+	if interval <= 0 {
+		return errors.New("telemetry retention interval must be positive")
+	}
+	if _, err := r.DeleteExpired(ctx, time.Now().UTC()); err != nil {
+		return err
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case now := <-ticker.C:
+			if _, err := r.DeleteExpired(ctx, now.UTC()); err != nil {
+				return err
+			}
+		}
+	}
+}
