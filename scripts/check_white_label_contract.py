@@ -10,6 +10,7 @@ import re
 import struct
 import sys
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 from jsonschema import Draft202012Validator
@@ -36,17 +37,43 @@ def _safe_archive_path(value: str) -> PurePosixPath:
     return path
 
 
-def _read_png_header(data: bytes) -> tuple[int, int, int]:
-    if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n":
+def _read_png_header(data: bytes) -> tuple[int, int, int, bool]:
+    signature = b"\x89PNG\r\n\x1a\n"
+    if len(data) < 33 or data[:8] != signature:
         raise ContractError("invalid or truncated PNG")
-    if data[12:16] != b"IHDR":
-        raise ContractError("PNG is missing its IHDR header")
-    width, height, bit_depth, color_type = struct.unpack(">IIBB", data[16:26])
-    if width <= 0 or height <= 0:
-        raise ContractError("PNG dimensions must be positive")
-    return width, height, color_type
-
-
+    offset = 8
+    width = height = color_type = None
+    saw_idat = saw_iend = saw_transparency = False
+    while offset + 12 <= len(data):
+        length = struct.unpack(">I", data[offset:offset + 4])[0]
+        chunk_type = data[offset + 4:offset + 8]
+        end = offset + 12 + length
+        if end > len(data):
+            raise ContractError("truncated PNG chunk")
+        chunk_data = data[offset + 8:offset + 8 + length]
+        expected_crc = struct.unpack(">I", data[offset + 8 + length:end])[0]
+        if zlib.crc32(chunk_type + chunk_data) & 0xFFFFFFFF != expected_crc:
+            raise ContractError("PNG chunk checksum mismatch")
+        if chunk_type == b"IHDR":
+            if width is not None or length != 13:
+                raise ContractError("PNG must contain exactly one valid IHDR chunk")
+            width, height, bit_depth, color_type, compression, filtering, interlace = struct.unpack(">IIBBBBB", chunk_data)
+            if width <= 0 or height <= 0 or compression != 0 or filtering != 0 or interlace not in (0, 1):
+                raise ContractError("invalid PNG IHDR values")
+        elif chunk_type == b"IDAT":
+            saw_idat = True
+        elif chunk_type == b"tRNS":
+            saw_transparency = True
+        elif chunk_type == b"IEND":
+            if length != 0:
+                raise ContractError("invalid PNG IEND chunk")
+            saw_iend = True
+            offset = end
+            break
+        offset = end
+    if width is None or not saw_idat or not saw_iend or offset != len(data):
+        raise ContractError("PNG is missing required chunks or has trailing bytes")
+    return width, height, color_type, saw_transparency
 def _validate_zip(path: Path, expected_digest: str) -> set[str]:
     if not path.is_file() or path.is_symlink():
         raise ContractError(f"asset archive is missing or is a symlink: {path}")
@@ -142,8 +169,8 @@ def _validate_ios_assets(archive_path: Path, names: set[str], asset_catalog_path
             if entry not in names:
                 raise ContractError(f"iOS AppIcon references a missing file: {filename}")
             data = archive.read(entry)
-            width, height, color_type = _read_png_header(data)
-            if width == 1024 and height == 1024 and color_type in (0, 2):
+            width, height, color_type, has_transparency = _read_png_header(data)
+            if width == 1024 and height == 1024 and color_type in (0, 2) and not has_transparency:
                 valid_opaque_icon = True
         if not valid_opaque_icon:
             raise ContractError("iOS AppIcon must include an opaque 1024x1024 PNG (grayscale or RGB, no alpha channel)")
