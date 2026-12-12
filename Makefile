@@ -10,7 +10,7 @@ vet:
 	go vet ./...
 
 fmt-check:
-	@test -z "$$(gofmt -l .)" || (gofmt -l .; exit 1)
+	@files="$(gofmt -l .)"; if [ -n "$files" ]; then printf '%s\n' "$files"; gofmt -d $files; exit 1; fi
 
 migrate-up:
 	go run ./cmd/ghif-migrate up
