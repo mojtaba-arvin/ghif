@@ -297,6 +297,11 @@ func writeRemoteVaultError(w http.ResponseWriter, status int, code string, retry
 		message = "The authenticated principal is not permitted to perform this operation."
 	case "IDEMPOTENCY_CONFLICT":
 		message = "The idempotency key was already used with different request data."
+	case "RATE_LIMITED":
+		message = "Too many requests; retry after the indicated interval."
+	}
+	if status == http.StatusTooManyRequests && code == "RATE_LIMITED" {
+		w.Header().Set("Retry-After", "60")
 	}
 	w.Header().Set("X-Request-Id", requestID)
 	writeAuthJSON(w, status, struct {
