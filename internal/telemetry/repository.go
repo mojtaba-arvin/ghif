@@ -17,7 +17,7 @@ var (
  ErrConflict = errors.New("telemetry idempotency conflict")
  ErrRateLimited = errors.New("telemetry rate limit exceeded")
  ErrForbidden = errors.New("telemetry device is not active for this account")
- uuidPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+ uuidPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
  versionPattern = regexp.MustCompile("^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$")
 )
 
@@ -61,8 +61,9 @@ func ValidateBatch(batch BatchRequest, now time.Time) error {
    e.OccurredAt.IsZero() || e.OccurredAt.Before(now.Add(-7*24*time.Hour)) || e.OccurredAt.After(now.Add(5*time.Minute)) {
    return errors.New("invalid telemetry event metadata")
   }
-  if ids[e.EventID] || sequences[e.Sequence] { return errors.New("duplicate event ID or sequence in batch") }
-  ids[e.EventID]=true; sequences[e.Sequence]=true
+  eventKey := strings.ToLower(e.EventID)
+		if ids[eventKey] || sequences[e.Sequence] { return errors.New("duplicate event ID or sequence in batch") }
+  ids[eventKey]=true; sequences[e.Sequence]=true
   if err:=validateProperties(e); err!=nil { return err }
   recording:=e.EventType=="recording_started" || e.EventType=="recording_saved" || e.EventType=="recording_failed"
   if recording && !uuidPattern.MatchString(e.OperationID) { return errors.New("recording event requires operation_id") }
