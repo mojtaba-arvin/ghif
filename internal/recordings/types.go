@@ -30,13 +30,13 @@ var (
 )
 
 type Limits struct {
-	MaxBytes             int64
+	MaxBytes              int64
 	MaxStagedBytesPerUser int64
-	PartBytes            int64
-	MaxParts    int
-	SessionTTL  time.Duration
-	Retention   time.Duration
-	MaxDuration time.Duration
+	PartBytes             int64
+	MaxParts              int
+	SessionTTL            time.Duration
+	Retention             time.Duration
+	MaxDuration           time.Duration
 }
 
 type CreateRequest struct {
