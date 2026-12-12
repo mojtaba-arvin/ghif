@@ -62,6 +62,12 @@ Identical cursor retries under the same subject and filter are intentionally ide
 Cursor hardening validation is tracked in Ghif PR #150. The PR's exact-head tests cover authenticated ciphertext tampering, subject and page-size binding, 15-minute expiry, old-key overlap during rotation, and idempotent same-scope retry. The keyring must be configured by the operator; no default or committed key is provided.
 
 
+## Upload request resource bounds
+
+Upload-part bodies are streamed from the HTTP request into MinIO with an incremental SHA-256 reader; the handler does not buffer a complete part in memory. The body is capped at the exact expected part size with `http.MaxBytesReader`, and the HTTP server enforces a five-minute total request-read deadline (in addition to the five-second header deadline). A body-read timeout returns `408 REQUEST_TIMEOUT`; the part is marked failed and a durable cleanup job is scheduled so a partial staging object cannot be acknowledged or leak indefinitely. Clients may retry the same part with the same bytes while the upload session remains open.
+
+The five-minute bound applies to the complete request body, not a minimum throughput guarantee. Deployments should size part limits and client retry behavior for their network conditions; no production bandwidth or memory benchmark is implied by the timeout configuration.
+
 ## Authenticated media download and restore
 
 The Remote Vault adapter exposes `GET /v1/recordings/{recording_id}/content` behind the existing bearer-authenticated route. It returns media bytes only when the authenticated subject and device own an uploaded, available recording. Missing/revoked bearer tokens are rejected by authentication before object-store access; another subject receives `404 NOT_FOUND`; a recording that is not available or has entered deletion receives `409 STATE_CONFLICT`.

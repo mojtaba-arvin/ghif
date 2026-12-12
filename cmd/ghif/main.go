@@ -126,7 +126,8 @@ func main() {
 		}
 		if storage != nil {
 			recordingService, serviceErr = recordings.NewService(dbPool, storage, recordings.Limits{
-				MaxBytes: cfg.RecordingMaxBytes, PartBytes: cfg.RecordingPartBytes, MaxParts: cfg.RecordingMaxParts,
+				MaxBytes: cfg.RecordingMaxBytes, MaxStagedBytesPerUser: cfg.RecordingMaxStagedBytesPerUser,
+				PartBytes: cfg.RecordingPartBytes, MaxParts: cfg.RecordingMaxParts,
 				SessionTTL: cfg.RecordingSessionTTL, Retention: cfg.RecordingRetention, MaxDuration: cfg.RecordingMaxDuration,
 			})
 			if serviceErr != nil {
