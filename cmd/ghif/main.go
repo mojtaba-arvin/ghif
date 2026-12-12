@@ -94,7 +94,7 @@ func main() {
 	var applicationRoutes http.Handler
 	var recordingService *recordings.Service
 	if cfg.AuthEnabled {
-		tokenManager, tokenErr := identity.NewTokenManagerWithKeySet(cfg.AccessTokenPrivateKeys, cfg.AccessTokenActiveKeyID, cfg.AuthIssuer, cfg.AuthAudience)
+		tokenManager, tokenErr := identity.NewTokenManagerWithKeySet(cfg.AccessTokenPrivateKey, cfg.AccessTokenKeyID, cfg.AccessTokenVerifyPublicKeys, cfg.AuthIssuer, cfg.AuthAudience)
 		if tokenErr != nil {
 			logger.Error("identity token configuration failed", "error", tokenErr)
 			os.Exit(2)
