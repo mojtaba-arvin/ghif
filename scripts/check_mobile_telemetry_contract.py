@@ -102,6 +102,18 @@ def validate_kpi_fixture(name: str) -> list[str]:
     return [error.message for error in errors]
 
 
+def validate_kpi_fixture(name: str) -> list[str]:
+    schema = load_schema()
+    report_schema = {
+        "$schema": schema["$schema"],
+        "$ref": "#/$defs/KPIReport",
+        "$defs": schema["$defs"],
+    }
+    validator = Draft202012Validator(report_schema, format_checker=FormatChecker())
+    errors = sorted(validator.iter_errors(load_fixture(name)), key=lambda error: list(error.path))
+    return [error.message for error in errors]
+
+
 def main() -> int:
     load_contract()
     valid = ("valid-batch.json", "out-of-order-batch.json", "duplicate-batch.json")
@@ -110,6 +122,7 @@ def main() -> int:
         "client-supplied-owner-batch.json",
         "free-form-property-batch.json",
         "recording-without-operation-id-batch.json",
+        "invalid-kpi-user-dimension.json",
     )
     for name in valid:
         errors = validate_fixture(name)
