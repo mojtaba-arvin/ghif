@@ -155,6 +155,9 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	if !cfg.AuthEnabled || !cfg.RemoteVaultAPIEnabled || len(cfg.OTPPepper) != 32 || len(cfg.RefreshTokenPepper) != 32 || len(cfg.AccessTokenPrivateKey) != 64 {
 		t.Fatalf("identity configuration was not loaded: %+v", cfg)
 	}
+	if cfg.AccessTokenActiveKeyID != "key-test" || len(cfg.AccessTokenPrivateKeys) != 1 || !bytes.Equal(cfg.AccessTokenPrivateKey, cfg.AccessTokenPrivateKeys["key-test"]) {
+		t.Fatalf("legacy access token key was not normalized into a local key set: active=%q keys=%d", cfg.AccessTokenActiveKeyID, len(cfg.AccessTokenPrivateKeys))
+	}
 	if cfg.RemoteVaultCursorActiveKeyID != "cursor-2026" || len(cfg.RemoteVaultCursorKeys["cursor-2026"]) != 32 {
 		t.Fatalf("Remote Vault cursor keyring was not loaded: active=%q keys=%v", cfg.RemoteVaultCursorActiveKeyID, len(cfg.RemoteVaultCursorKeys))
 	}
@@ -275,5 +278,78 @@ func validProcessingEnvironment() map[string]string {
 		"GHIF_VOXPIPE_OIDC_AUDIENCE":      "voxpipe-api",
 		"GHIF_VOXPIPE_OIDC_TENANT_ID":     "8d20a4e1-4d6b-4c4a-9c2a-8b2f3e6d5a10",
 		"GHIF_VOXPIPE_OIDC_SCOPE":         "ingestion:read ingestion:write transcript:result:read",
+	}
+}
+
+
+func TestAuthLoadsOverlappingAccessTokenKeySet(t *testing.T) {
+	values := map[string]string{
+		"GHIF_AUTH_ENABLED":                      "true",
+		"GHIF_DATABASE_URL":                      "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER":                   base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_REFRESH_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_KEYS":            "key-old:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x11}, 32)) + ";key-new:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x22}, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID":   "key-new",
+		"GHIF_AUTH_ISSUER":                       "https://identity.example.test",
+		"GHIF_AUTH_AUDIENCE":                     "remote-vault-api",
+		"GHIF_OTP_PROVIDER":                      "kavenegar",
+		"GHIF_KAVENEGAR_API_KEY":                 "test-owner-key",
+		"GHIF_KAVENEGAR_TEMPLATE":                "test-owner-template",
+	}
+	cfg, err := Load(func(key string) string { return values[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.AccessTokenPrivateKeys) != 2 || cfg.AccessTokenActiveKeyID != "key-new" {
+		t.Fatalf("overlapping access token key set not loaded: active=%q keys=%d", cfg.AccessTokenActiveKeyID, len(cfg.AccessTokenPrivateKeys))
+	}
+	if cfg.AccessTokenKeyID != "key-new" || !bytes.Equal(cfg.AccessTokenPrivateKey, cfg.AccessTokenPrivateKeys["key-new"]) {
+		t.Fatal("legacy compatibility fields do not reflect the active key")
+	}
+}
+
+func TestAuthRejectsInvalidAccessTokenKeySetConfiguration(t *testing.T) {
+	base := map[string]string{
+		"GHIF_AUTH_ENABLED":                    "true",
+		"GHIF_DATABASE_URL":                    "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER":                 base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_REFRESH_PEPPER":             base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ISSUER":                     "ghif-test",
+		"GHIF_AUTH_AUDIENCE":                   "ghif-api-test",
+		"GHIF_OTP_PROVIDER":                    "kavenegar",
+		"GHIF_KAVENEGAR_API_KEY":               "test-owner-key",
+		"GHIF_KAVENEGAR_TEMPLATE":              "test-owner-template",
+		"GHIF_AUTH_ACCESS_TOKEN_KEYS":          "key-a:" + base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID": "missing",
+	}
+	tests := []struct {
+		name   string
+		mutate func(map[string]string)
+	}{
+		{name: "active key missing", mutate: func(values map[string]string) {}},
+		{name: "duplicate key ID", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_KEYS"] += ";key-a:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x33}, 32))
+			values["GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID"] = "key-a"
+		}},
+		{name: "mixed legacy and key set", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"] = base64.StdEncoding.EncodeToString(make([]byte, 32))
+			values["GHIF_AUTH_ACCESS_TOKEN_KEY_ID"] = "legacy"
+		}},
+		{name: "invalid key material", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_KEYS"] = "key-a:" + base64.StdEncoding.EncodeToString([]byte("short"))
+			values["GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID"] = "key-a"
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			values := make(map[string]string, len(base))
+			for key, value := range base {
+				values[key] = value
+			}
+			test.mutate(values)
+			if _, err := Load(func(key string) string { return values[key] }); err == nil {
+				t.Fatal("invalid access token key-set configuration must fail closed")
+			}
+		})
 	}
 }
