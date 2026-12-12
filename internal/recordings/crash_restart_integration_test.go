@@ -329,3 +329,88 @@ func TestComposeIdempotencyCrashRestartRecovery(t *testing.T) {
 		t.Fatalf("idempotency conflict created extra resources: sessions=%d recordings=%d", sessionCount, recordingCount)
 	}
 }
+
+
+func TestComposeDatabaseAcknowledgementFailureNeverReturnsSuccess(t *testing.T) {
+	suffix, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(suffix, "-", "")[:8]
+	service, _, store, pool, owner, _, ctx, _ := newRecordingIntegrationWithAuthForBucket(t, bucket, true)
+	audio := syntheticWAV()
+	audioDigest := sha256.Sum256(audio)
+	session, err := service.CreateSession(ctx, owner.userID, owner.deviceID, "dur011-database-ack-failure-0001", CreateRequest{
+		ContentType: "audio/wav", ExpectedSize: int64(len(audio)),
+		ExpectedSHA256: hex.EncodeToString(audioDigest[:]), DurationMS: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := audio[:16]
+	partDigest := sha256.Sum256(part)
+	partHash := hex.EncodeToString(partDigest[:])
+
+	_, err = pool.Exec(ctx, `CREATE OR REPLACE FUNCTION ghif_test_fail_part_ack() RETURNS trigger
+		LANGUAGE plpgsql AS $$ BEGIN
+		IF NEW.status='stored' THEN RAISE EXCEPTION 'injected durable metadata acknowledgement failure'; END IF;
+		RETURN NEW; END $$`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, "CREATE TRIGGER ghif_test_fail_part_ack BEFORE UPDATE ON upload_parts FOR EACH ROW EXECUTE FUNCTION ghif_test_fail_part_ack()")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DROP TRIGGER IF EXISTS ghif_test_fail_part_ack ON upload_parts")
+		_, _ = pool.Exec(context.Background(), "DROP FUNCTION IF EXISTS ghif_test_fail_part_ack()")
+	})
+
+	if _, err = service.UploadPart(ctx, owner.userID, owner.deviceID, session.ID, 1,
+		bytes.NewReader(part), int64(len(part)), partHash); err == nil {
+		t.Fatal("part upload returned success although the durable receipt update failed")
+	}
+	var status, orphanKey string
+	if err = pool.QueryRow(ctx, "SELECT status,object_key FROM upload_parts WHERE session_id=$1 AND part_number=1", session.ID).
+		Scan(&status, &orphanKey); err != nil {
+		t.Fatal(err)
+	}
+	if status != "pending" {
+		t.Fatalf("part status after failed acknowledgement=%q, want pending", status)
+	}
+	if _, err = store.Head(ctx, orphanKey); err != nil {
+		t.Fatalf("staged object should exist for reconciliation after metadata failure: %v", err)
+	}
+
+	if _, err = pool.Exec(ctx, "DROP TRIGGER ghif_test_fail_part_ack ON upload_parts"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "DROP FUNCTION ghif_test_fail_part_ack()"); err != nil {
+		t.Fatal(err)
+	}
+	restartedService, restartedPool, restartedCtx := openCrashTestService(t, bucket)
+	if _, err = restartedPool.Exec(restartedCtx,
+		"UPDATE upload_parts SET lease_until=now()-interval '1 second' WHERE session_id=$1 AND part_number=1", session.ID); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := restartedService.UploadPart(restartedCtx, owner.userID, owner.deviceID, session.ID, 1,
+		bytes.NewReader(part), int64(len(part)), partHash)
+	if err != nil || receipt.Status != "stored" || receipt.SHA256 != partHash {
+		t.Fatalf("retry after metadata acknowledgement recovery: receipt=%+v err=%v", receipt, err)
+	}
+	if err = restartedService.ProcessCleanup(restartedCtx); err != nil {
+		t.Fatalf("reconcile orphan object after acknowledgement failure: %v", err)
+	}
+	if _, err = store.Head(restartedCtx, orphanKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
+		t.Fatalf("orphaned unacknowledged object remains after reconciliation: %v", err)
+	}
+	_, parts, err := restartedService.GetSession(restartedCtx, owner.userID, owner.deviceID, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, ok := remoteVaultPartReceipt(parts, 1)
+	if !ok || restored.SHA256 != partHash || restored.SizeBytes != int64(len(part)) {
+		t.Fatalf("durable part receipt missing after recovery: receipt=%+v found=%v", restored, ok)
+	}
+}
