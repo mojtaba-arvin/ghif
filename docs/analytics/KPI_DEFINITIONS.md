@@ -43,6 +43,16 @@ The cohort key is the account's first accepted `app_opened` timestamp, using the
 - Account deletion immediately removes raw event rows and contribution rows for that account. Subsequent aggregate queries must reflect that deletion.
 - Store-reported installs remain in a separately sourced external report and must not be joined to user-level Ghif events.
 
+## Aggregate reporting API
+
+The draft reporting endpoint is `GET /v1/telemetry/kpis`. It uses a separate operator-provisioned `GHIF_TELEMETRY_OPERATOR_KEY`, never a mobile-user access token. The key is self-hosted operator configuration and must be compared in constant time; it is not returned by any API.
+
+- Required `from` and `to` timestamps define a maximum 400-day window.
+- Optional `group_by` accepts only `date`, `platform` and `app_version`.
+- Responses carry metric, source, unit, value, observation window and `as_of`; ratio metrics also carry numerator and denominator.
+- No account-level/device-level dimensions or user-level event export are exposed.
+- A metric whose authoritative external/provider source is not configured is omitted, not substituted with zero.
+
 ## Reporting constraints
 
 - The initial aggregate API may group only by date, platform, app version and the KPI names above.
