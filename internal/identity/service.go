@@ -24,7 +24,9 @@ type Service struct {
 	delivery      OTPDelivery
 	tokens        *TokenManager
 	otpPepper     []byte
-	refreshPepper []byte
+	refreshPepper          []byte
+	remoteVaultReceiptKeyID string
+	remoteVaultReceiptKey   []byte
 }
 
 type IssuedTokens struct {
@@ -46,6 +48,36 @@ func NewService(repository *Repository, delivery OTPDelivery, tokens *TokenManag
 		return nil, errors.New("invalid identity service dependencies")
 	}
 	return &Service{repository: repository, delivery: delivery, tokens: tokens, otpPepper: append([]byte(nil), otpPepper...), refreshPepper: append([]byte(nil), refreshPepper...)}, nil
+}
+
+// NewServiceWithRemoteVaultReceiptKey configures the independent HMAC key used
+// only for Remote Vault deletion receipts. The key is not shared with token,
+// cursor, OTP, refresh, or tombstone cryptographic material.
+func NewServiceWithRemoteVaultReceiptKey(repository *Repository, delivery OTPDelivery, tokens *TokenManager, otpPepper, refreshPepper []byte, keyID string, key []byte) (*Service, error) {
+	if len(key) < 32 || !validRemoteVaultReceiptKeyID(keyID) {
+		return nil, errors.New("invalid Remote Vault receipt HMAC key configuration")
+	}
+	service, err := NewService(repository, delivery, tokens, otpPepper, refreshPepper)
+	if err != nil {
+		return nil, err
+	}
+	service.remoteVaultReceiptKeyID = keyID
+	service.remoteVaultReceiptKey = append([]byte(nil), key...)
+	return service, nil
+}
+
+func validRemoteVaultReceiptKeyID(value string) bool {
+	if len(value) < 1 || len(value) > 32 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Service) RequestOTP(ctx context.Context, phone, region, remoteIP string) (string, time.Time, error) {
