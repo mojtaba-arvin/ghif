@@ -10,6 +10,17 @@ import (
 	"time"
 )
 
+const maxRequestReadTimeout = 5 * time.Minute
+
+func newHTTPServer(handler http.Handler, readTimeout time.Duration) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       readTimeout,
+		IdleTimeout:       60 * time.Second,
+	}
+}
+
 func Serve(
 	ctx context.Context,
 	listener net.Listener,
@@ -18,11 +29,7 @@ func Serve(
 	beforeShutdown func(),
 	logger *slog.Logger,
 ) error {
-	server := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
+	server := newHTTPServer(handler, maxRequestReadTimeout)
 	serveErrors := make(chan error, 1)
 	go func() {
 		serveErrors <- server.Serve(listener)
