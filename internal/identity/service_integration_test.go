@@ -961,3 +961,27 @@ func TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts(t *testing.T) {
 		t.Fatalf("retiring old key invalidated new receipt: %v", err)
 	}
 }
+
+
+func TestRemoteVaultDeletionReceiptTamperingFailsClosed(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0143", "192.0.2.143", nil)
+	principal, err := service.Authenticate(ctx, tokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptBytes := bytes.Repeat([]byte{0x51}, 32)
+	receipt := base64.RawURLEncoding.EncodeToString(receiptBytes)
+	if _, err = service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, receipt, "receipt-tamper-retry-0001"); err != nil {
+		t.Fatal(err)
+	}
+	tamperedBytes := append([]byte(nil), receiptBytes...)
+	tamperedBytes[0] ^= 0x80
+	tampered := base64.RawURLEncoding.EncodeToString(tamperedBytes)
+	if _, err = service.GetAccountDeletionStatus(ctx, tampered); !errors.Is(err, ErrDeletionReceiptInvalid) {
+		t.Fatalf("tampered deletion receipt error=%v, want ErrDeletionReceiptInvalid", err)
+	}
+	if _, err = service.GetAccountDeletionStatus(ctx, receipt); err != nil {
+		t.Fatalf("tampering attempt invalidated original receipt: %v", err)
+	}
+}
