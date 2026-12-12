@@ -202,14 +202,14 @@ func runCrashChild(t *testing.T, bucket, userID, deviceID, sessionID, partHash, 
 func runCrashChildOperation(t *testing.T, operation, bucket, userID, deviceID, sessionID, partHash, crashPoint string) {
 	t.Helper()
 	values := map[string]string{
-		"GHIF_CRASH_CHILD":             "1",
-		"GHIF_CRASH_TEST_OPERATION":    operation,
-		"GHIF_CRASH_TEST_BUCKET":       bucket,
-		"GHIF_CRASH_TEST_USER_ID":      userID,
-		"GHIF_CRASH_TEST_DEVICE_ID":    deviceID,
-		"GHIF_CRASH_TEST_SESSION_ID":   sessionID,
-		"GHIF_CRASH_TEST_PART_HASH":    partHash,
-		"GHIF_CRASH_POINT":             crashPoint,
+		"GHIF_CRASH_CHILD":           "1",
+		"GHIF_CRASH_TEST_OPERATION":  operation,
+		"GHIF_CRASH_TEST_BUCKET":     bucket,
+		"GHIF_CRASH_TEST_USER_ID":    userID,
+		"GHIF_CRASH_TEST_DEVICE_ID":  deviceID,
+		"GHIF_CRASH_TEST_SESSION_ID": sessionID,
+		"GHIF_CRASH_TEST_PART_HASH":  partHash,
+		"GHIF_CRASH_POINT":           crashPoint,
 	}
 	command := exec.Command(os.Args[0], "-test.run=^TestCrashChildProcess$")
 	command.Env = replaceTestEnvironment(os.Environ(), values)
