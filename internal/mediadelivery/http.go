@@ -261,7 +261,7 @@ func parseRange(value string, size int64) (byteRange, bool, bool) {
 	if end < start || end-start+1 > maxDownloadRangeBytes {
 		return byteRange{}, false, false
 	}
-	return byteRange{start: start, end: end}, true
+	return byteRange{start: start, end: end}, true, false
 }
 
 func validUUID(value string) bool {
