@@ -52,6 +52,7 @@ a reviewed key-ring and row-key-ID lookup design is implemented.
   domain-separated purpose. The database stores only the bucket type, a
   32-byte keyed digest, a one-minute count and timestamps; raw IP addresses,
   receipts, tokens and account identifiers are not stored or logged.
+- Counters saturate at the configured threshold plus one, so continued limited traffic cannot overflow the integer counter.
 - Buckets older than 24 hours are pruned during rate-limit updates. Operators
   can inspect recent activity without exposing identifiers:
 
