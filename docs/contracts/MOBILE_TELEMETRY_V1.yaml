@@ -54,6 +54,8 @@ paths:
             Retry-After:
               schema:
                 type: integer
+        '503':
+          description: Telemetry temporarily unavailable; clients retain events in the bounded local queue and never block core workflows.
 components:
   securitySchemes:
     bearerAuth:
@@ -72,7 +74,9 @@ x-ghif-telemetry-policy:
     max_events: 500
     max_bytes: 1048576
     max_age: P7D
-    retry: Bounded exponential backoff; telemetry failure must not block core workflows.
+    max_retry_delay: PT15M
+    overflow: Drop oldest telemetry events and record a local drop count; never block recording.
+    retry: Bounded exponential backoff with jitter; telemetry failure must not block core workflows.
     account_switch: Flush under the original authenticated account or discard; never reattribute queued events to a different account.
     logout: Flush before logout when possible, otherwise discard the local queue.
   event_time:
@@ -84,6 +88,10 @@ x-ghif-telemetry-policy:
     exact_replay: Return duplicate disposition without inserting another event.
     changed_payload: Return 409.
     sequence_reuse: Same device sequence with a different event_id or payload returns 409.
+  correlation:
+    operation_id: Random UUID generated per recording attempt; required on recording_started, recording_saved and recording_failed.
+    use: Pair recording lifecycle events only; never join to media IDs or group/return it as a KPI dimension.
+    retention: Same as raw event rows; no external media mapping is retained.
   rate_limits:
     per_device: 60 events per rolling minute
     per_account: 300 events per rolling minute
@@ -100,9 +108,9 @@ x-ghif-telemetry-policy:
     - arbitrary free-form properties, raw IP addresses or user-agent strings
   event_taxonomy:
     app_opened: Client-reported app launch; property launch_source.
-    recording_started: Client-reported capture attempt; property capture_mode.
-    recording_saved: Client-reported local save; property duration_bucket. Not proof of a successful upload or captured conversation.
-    recording_failed: Client-reported capture failure; property failure_class.
+    recording_started: Client-reported capture attempt; property capture_mode and per-attempt operation_id.
+    recording_saved: Client-reported local save; property duration_bucket and matching operation_id. Not proof of a successful upload or captured conversation.
+    recording_failed: Client-reported capture failure; property failure_class and matching operation_id.
     push_permission_changed: Client-reported OS permission state; property permission_state. Not proof of token registration or provider delivery.
   authoritative_sources:
     store_installs: External app-store reports only; never inferred from first telemetry event.
