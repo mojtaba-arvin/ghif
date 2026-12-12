@@ -258,8 +258,11 @@ func parseRange(value string, size int64) (byteRange, bool, bool) {
 			}
 		}
 	}
-	if end < start || end-start+1 > maxDownloadRangeBytes {
+	if end < start {
 		return byteRange{}, false, false
+	}
+	if end-start+1 > maxDownloadRangeBytes {
+		return byteRange{}, false, true
 	}
 	return byteRange{start: start, end: end}, true, false
 }
