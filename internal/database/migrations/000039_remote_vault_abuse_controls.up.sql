@@ -27,6 +27,7 @@ CREATE TABLE remote_vault_security_events (
         'invalid_receipt',
         'per_ip_limit',
         'per_network_limit',
+        'per_receipt_limit',
         'global_limit',
         'adaptive_throttle',
         'distributed_guessing',
