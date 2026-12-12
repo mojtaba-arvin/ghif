@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"math"
 	"net/netip"
+	"net/http"
 	"time"
 )
 
@@ -59,12 +60,12 @@ func remoteNetwork(remoteAddr string) string {
 	return netip.PrefixFrom(address, prefixBits).Masked().String()
 }
 
-func newRemoteVaultRequestID(w interface{ Header() map[string][]string }) string {
+func newRemoteVaultRequestID(w http.ResponseWriter) string {
 	requestID, err := newID()
 	if err != nil {
 		requestID = "request-id-unavailable"
 	}
-	w.Header()["X-Request-Id"] = []string{requestID}
+	w.Header().Set("X-Request-Id", requestID)
 	return requestID
 }
 
