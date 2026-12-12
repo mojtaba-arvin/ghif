@@ -54,6 +54,54 @@ paths:
             Retry-After:
               schema:
                 type: integer
+  /v1/telemetry/kpis:
+    get:
+      tags: [Telemetry]
+      operationId: readMobileTelemetryKpis
+      security:
+        - operatorBearerAuth: []
+      summary: Read bounded, source-labelled aggregate product KPIs
+      description: |
+        Operator-only aggregate reporting. No account IDs, device IDs or
+        user-level event exports are returned. group_by is restricted to date,
+        platform and app_version. Metrics whose authoritative external/provider
+        source is not configured are omitted, not reported as zero.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: group_by
+          in: query
+          required: false
+          style: form
+          explode: false
+          schema:
+            type: array
+            uniqueItems: true
+            maxItems: 3
+            items:
+              type: string
+              enum: [date, platform, app_version]
+      responses:
+        '200':
+          description: Source-labelled aggregate KPI report
+          content:
+            application/json:
+              schema:
+                $ref: './MOBILE_TELEMETRY_EVENT_V1.schema.json#/$defs/KPIReport'
+        '400':
+          description: Invalid or overlong reporting window
+        '401':
+          description: Missing or invalid operator key
         '503':
           description: Telemetry temporarily unavailable; clients retain events in the bounded local queue and never block core workflows.
 components:
@@ -62,6 +110,10 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    operatorBearerAuth:
+      type: http
+      scheme: bearer
+      description: Operator-provisioned GHIF_TELEMETRY_OPERATOR_KEY; never a mobile-user access token.
 x-ghif-telemetry-policy:
   identity:
     account: Derived from authenticated principal; never accepted from event payload.
@@ -116,3 +168,10 @@ x-ghif-telemetry-policy:
     store_installs: External app-store reports only; never inferred from first telemetry event.
     upload_outcomes: Ghif server-side recording/upload lifecycle only; never inferred from client telemetry.
     push_delivery: APNs/FCM provider receipts only; permission state is not delivery evidence.
+  reporting:
+    endpoint: GET /v1/telemetry/kpis
+    authentication: Operator-provisioned GHIF_TELEMETRY_OPERATOR_KEY; independent of mobile-user JWTs.
+    maximum_window: P400D
+    group_by: [date, platform, app_version]
+    privacy: No account-level or device-level dimensions or exports.
+    unavailable_source: Omit the metric and identify the missing source; never substitute zero.
