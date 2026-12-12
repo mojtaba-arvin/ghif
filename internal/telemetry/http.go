@@ -55,5 +55,5 @@ func writeError(w http.ResponseWriter,status int,code string){
  w.Header().Set("Cache-Control","no-store")
  if status==http.StatusServiceUnavailable { w.Header().Set("Retry-After","60") }
  w.WriteHeader(status)
- _=json.NewEncoder(w).Encode(struct{Error string \`json:"error"\`}{Error:code})
+ _=json.NewEncoder(w).Encode(struct{Error string `json:"error"`}{Error:code})
 }
