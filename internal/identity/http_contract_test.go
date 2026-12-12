@@ -203,7 +203,6 @@ func TestHTTPDeviceLifecycleIsAuthenticatedAndOwnerScoped(t *testing.T) {
 		t.Fatalf("device revoke status=%d body=%s", revokeResponse.Code, revokeResponse.Body.String())
 	}
 }
-
 func TestHTTPOTPUnknownFieldsAndResendCooldownContract(t *testing.T) {
 	service, _, _ := newIntegrationIdentity(t)
 	handler := NewHTTPHandler(service)
