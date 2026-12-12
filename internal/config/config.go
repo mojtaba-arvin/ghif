@@ -24,19 +24,21 @@ type Config struct {
 	S3Region        string
 	S3UseSSL        bool
 
-	AuthEnabled                  bool
-	RemoteVaultAPIEnabled        bool
-	RemoteVaultCursorActiveKeyID string
-	RemoteVaultCursorKeys        map[string][]byte
-	OTPProvider                  string
-	OTPPepper                    []byte
-	RefreshTokenPepper           []byte
-	AccessTokenPrivateKey        []byte
-	AccessTokenKeyID             string
-	AuthIssuer                   string
-	AuthAudience                 string
-	KavenegarAPIKey              string
-	KavenegarTemplate            string
+	AuthEnabled                   bool
+	RemoteVaultAPIEnabled         bool
+	RemoteVaultCursorActiveKeyID  string
+	RemoteVaultCursorKeys         map[string][]byte
+	RemoteVaultReceiptActiveKeyID string
+	RemoteVaultReceiptHMACKey     []byte
+	OTPProvider                   string
+	OTPPepper                     []byte
+	RefreshTokenPepper            []byte
+	AccessTokenPrivateKey         []byte
+	AccessTokenKeyID              string
+	AuthIssuer                    string
+	AuthAudience                  string
+	KavenegarAPIKey               string
+	KavenegarTemplate             string
 
 	TombstoneRegisterPath         string
 	TombstoneSigningPrivateKey    []byte
@@ -322,6 +324,14 @@ func Load(getenv func(string) string) (Config, error) {
 		if _, ok := cfg.RemoteVaultCursorKeys[cfg.RemoteVaultCursorActiveKeyID]; !ok || cfg.RemoteVaultCursorActiveKeyID == "" {
 			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_CURSOR_ACTIVE_KEY_ID must name one key in GHIF_REMOTE_VAULT_CURSOR_KEYS")
 		}
+		cfg.RemoteVaultReceiptActiveKeyID = strings.TrimSpace(getenv("GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID"))
+		if !validRemoteVaultReceiptKeyID(cfg.RemoteVaultReceiptActiveKeyID) {
+			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID must be a valid key ID")
+		}
+		cfg.RemoteVaultReceiptHMACKey, err = decodeSecret(getenv("GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY"), 32)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY: %w", err)
+		}
 	}
 
 	cfg.TombstoneRegisterPath = strings.TrimSpace(getenv("GHIF_TOMBSTONE_REGISTER_PATH"))
@@ -484,6 +494,20 @@ func parseRemoteVaultCursorKeys(value string) (map[string][]byte, error) {
 		keys[keyID] = key
 	}
 	return keys, nil
+}
+
+func validRemoteVaultReceiptKeyID(value string) bool {
+	if len(value) < 1 || len(value) > 32 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 func validRemoteVaultCursorKeyID(value string) bool {

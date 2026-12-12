@@ -59,6 +59,7 @@ jobs:
       GHIF_AUTH_AUDIENCE: ghif-api
       GHIF_REMOTE_VAULT_API_ENABLED: "true"
       GHIF_REMOTE_VAULT_CURSOR_ACTIVE_KEY_ID: conformance
+      GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID: conformance
       GHIF_TOMBSTONE_REGISTER_PATH: /tmp/ghif-conformance/tombstones.jsonl
       GHIF_TOMBSTONE_RECEIPT_PATH: /tmp/ghif-conformance/receipts.jsonl
       GHIF_RESTORE_RECONCILIATION_REQUIRED: "false"
@@ -105,6 +106,9 @@ jobs:
           cursor_key="$(openssl rand -base64 32 | tr -d '\n')"
           echo "::add-mask::$cursor_key"
           echo "GHIF_REMOTE_VAULT_CURSOR_KEYS=conformance:$cursor_key" >> "$GITHUB_ENV"
+          receipt_key="$(openssl rand -base64 32 | tr -d '\n')"
+          echo "::add-mask::$receipt_key"
+          echo "GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY=$receipt_key" >> "$GITHUB_ENV"
           minio_password="$(openssl rand -base64 32 | tr -d '\n')"
           echo "::add-mask::$minio_password"
           echo "GHIF_S3_SECRET_KEY=$minio_password" >> "$GITHUB_ENV"
