@@ -1,0 +1,256 @@
+package recordings
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mojtaba-arvin/ghif/internal/database"
+	"github.com/mojtaba-arvin/ghif/internal/objectstore"
+)
+
+const crashChildExitCode = 86
+
+func TestComposeUploadPartProcessCrashRecovery(t *testing.T) {
+	cases := []struct {
+		name       string
+		crashPoint string
+	}{
+		{name: "DUR-004-object-written-before-receipt", crashPoint: "after_part_object_put"},
+		{name: "DUR-005-receipt-committed-before-response", crashPoint: "after_part_complete"},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			suffix, err := newUUID()
+			if err != nil {
+				t.Fatal(err)
+			}
+			bucket := os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(suffix, "-", "")[:8]
+			recordingService, _, store, pool, owner, _, ctx, authService :=
+				newRecordingIntegrationWithAuthForBucket(t, bucket, true)
+			metadataService := newTestMetadataService(t, pool, time.Hour)
+			handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
+
+			audio := syntheticWAV()
+			part := audio[:16]
+			partDigest := sha256.Sum256(part)
+			partHash := hex.EncodeToString(partDigest[:])
+			sessionID := createCrashTestUploadSession(t, handler, owner, audio)
+
+			runCrashChild(t, bucket, owner.userID, owner.deviceID, sessionID, partHash, testCase.crashPoint)
+
+			var originalObjectKey, status string
+			if err = pool.QueryRow(ctx, "SELECT object_key,status FROM upload_parts WHERE session_id=$1 AND part_number=1", sessionID).
+				Scan(&originalObjectKey, &status); err != nil {
+				t.Fatal(err)
+			}
+			if status != "pending" && testCase.crashPoint == "after_part_object_put" {
+				t.Fatalf("part state after object-write crash=%q, want pending", status)
+			}
+			if status != "stored" && testCase.crashPoint == "after_part_complete" {
+				t.Fatalf("part state after receipt-commit crash=%q, want stored", status)
+			}
+			if _, err = store.Head(ctx, originalObjectKey); err != nil {
+				t.Fatalf("part object did not survive child process exit: %v", err)
+			}
+
+			restartedService, restartedPool, restartedCtx := openCrashTestService(t, bucket)
+			defer restartedPool.Close()
+			if testCase.crashPoint == "after_part_object_put" {
+				if _, err = restartedPool.Exec(restartedCtx,
+					"UPDATE upload_parts SET lease_until=now()-interval '1 second' WHERE session_id=$1 AND part_number=1", sessionID); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			receipt, err := restartedService.UploadPart(restartedCtx, owner.userID, owner.deviceID, sessionID, 1,
+				bytes.NewReader(part), int64(len(part)), partHash)
+			if err != nil {
+				t.Fatalf("retry after process restart: %v", err)
+			}
+			if receipt.Status != "stored" || receipt.SHA256 != partHash || receipt.Size != int64(len(part)) {
+				t.Fatalf("replayed part receipt=%+v", receipt)
+			}
+
+			var currentObjectKey, currentStatus string
+			if err = restartedPool.QueryRow(restartedCtx,
+				"SELECT object_key,status FROM upload_parts WHERE session_id=$1 AND part_number=1", sessionID).
+				Scan(&currentObjectKey, &currentStatus); err != nil {
+				t.Fatal(err)
+			}
+			if currentStatus != "stored" {
+				t.Fatalf("part state after retry=%q, want stored", currentStatus)
+			}
+			if testCase.crashPoint == "after_part_complete" {
+				if currentObjectKey != originalObjectKey {
+					t.Fatalf("stored part object key changed across replay: %q != %q", currentObjectKey, originalObjectKey)
+				}
+				return
+			}
+
+			if currentObjectKey == originalObjectKey {
+				t.Fatal("retry reused the object key from the unacknowledged attempt")
+			}
+			if err = restartedService.ProcessCleanup(restartedCtx); err != nil {
+				t.Fatalf("clean orphaned object from interrupted attempt: %v", err)
+			}
+			if _, err = store.Head(restartedCtx, originalObjectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
+				t.Fatalf("orphaned pre-restart object still exists: %v", err)
+			}
+			if info, headErr := store.Head(restartedCtx, currentObjectKey); headErr != nil || info.Size != int64(len(part)) || !storageInfoHasHash(info, partHash) {
+				t.Fatalf("retried durable part object info=%+v err=%v", info, headErr)
+			}
+		})
+	}
+}
+
+func TestCrashChildProcess(t *testing.T) {
+	if os.Getenv("GHIF_CRASH_CHILD") != "1" {
+		t.Skip("subprocess entry point")
+	}
+	bucket := os.Getenv("GHIF_CRASH_TEST_BUCKET")
+	service, pool, ctx := openCrashTestService(t, bucket)
+	defer pool.Close()
+
+	crashPoint := os.Getenv("GHIF_CRASH_POINT")
+	service.crashHook = func(point string) {
+		if point == crashPoint {
+			os.Exit(crashChildExitCode)
+		}
+	}
+
+	part := syntheticWAV()[:16]
+	partDigest := sha256.Sum256(part)
+	partHash := hex.EncodeToString(partDigest[:])
+	if partHash != os.Getenv("GHIF_CRASH_TEST_PART_HASH") {
+		t.Fatal("subprocess part digest does not match parent fixture")
+	}
+	_, err := service.UploadPart(ctx, os.Getenv("GHIF_CRASH_TEST_USER_ID"), os.Getenv("GHIF_CRASH_TEST_DEVICE_ID"),
+		os.Getenv("GHIF_CRASH_TEST_SESSION_ID"), 1, bytes.NewReader(part), int64(len(part)), partHash)
+	if err != nil {
+		t.Fatalf("child upload before crash point: %v", err)
+	}
+	t.Fatal("configured process crash point was not reached")
+}
+
+func createCrashTestUploadSession(t *testing.T, handler http.Handler, owner testPrincipal, audio []byte) string {
+	t.Helper()
+	metadataKey, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata := remoteVaultRecordingRequest(t, handler, http.MethodPost, "/v1/recordings", owner, "{}",
+		"crash-metadata-"+strings.ReplaceAll(metadataKey, "-", ""))
+	if metadata.Code != http.StatusCreated {
+		t.Fatalf("metadata create status=%d body=%s", metadata.Code, metadata.Body.String())
+	}
+	var recording remoteVaultRecordingResponse
+	if err = json.Unmarshal(metadata.Body.Bytes(), &recording); err != nil {
+		t.Fatal(err)
+	}
+	audioDigest := sha256.Sum256(audio)
+	duration := int64(1)
+	sessionBody, err := json.Marshal(remoteVaultUploadCreateRequest{
+		ExpectedSizeBytes: int64(len(audio)),
+		ExpectedSHA256:    hex.EncodeToString(audioDigest[:]),
+		ContentTypeHint:   "audio/wav",
+		DurationMS:        &duration,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionKey, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := remoteVaultRecordingRequest(t, handler, http.MethodPost,
+		"/v1/recordings/"+recording.RecordingID+"/uploads", owner, string(sessionBody),
+		"crash-session-"+strings.ReplaceAll(sessionKey, "-", ""))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("upload session create status=%d body=%s", created.Code, created.Body.String())
+	}
+	var session remoteVaultUploadSessionResponse
+	if err = json.Unmarshal(created.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	return session.UploadID
+}
+
+func runCrashChild(t *testing.T, bucket, userID, deviceID, sessionID, partHash, crashPoint string) {
+	t.Helper()
+	values := map[string]string{
+		"GHIF_CRASH_CHILD":           "1",
+		"GHIF_CRASH_TEST_BUCKET":     bucket,
+		"GHIF_CRASH_TEST_USER_ID":    userID,
+		"GHIF_CRASH_TEST_DEVICE_ID":  deviceID,
+		"GHIF_CRASH_TEST_SESSION_ID": sessionID,
+		"GHIF_CRASH_TEST_PART_HASH":  partHash,
+		"GHIF_CRASH_POINT":           crashPoint,
+	}
+	command := exec.Command(os.Args[0], "-test.run=^TestCrashChildProcess$")
+	command.Env = replaceTestEnvironment(os.Environ(), values)
+	output, err := command.CombinedOutput()
+	var exitError *exec.ExitError
+	if !errors.As(err, &exitError) || exitError.ExitCode() != crashChildExitCode {
+		t.Fatalf("child process did not terminate at %q: err=%v output=%s", crashPoint, err, output)
+	}
+}
+
+func replaceTestEnvironment(environment []string, values map[string]string) []string {
+	result := make([]string, 0, len(environment)+len(values))
+	for _, entry := range environment {
+		key, _, _ := strings.Cut(entry, "=")
+		if _, replace := values[key]; !replace {
+			result = append(result, entry)
+		}
+	}
+	for key, value := range values {
+		result = append(result, key+"="+value)
+	}
+	return result
+}
+
+func openCrashTestService(t *testing.T, bucket string) (*Service, *pgxpool.Pool, context.Context) {
+	t.Helper()
+	databaseURL := os.Getenv("GHIF_TEST_DATABASE_URL")
+	endpoint := os.Getenv("GHIF_TEST_S3_ENDPOINT")
+	if databaseURL == "" || endpoint == "" || bucket == "" {
+		t.Skip("recording crash integration services are not configured")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	t.Cleanup(cancel)
+	pool, err := database.Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	store, err := objectstore.NewMinIOExistingBucket(ctx, objectstore.MinIOConfig{
+		Endpoint:  endpoint,
+		AccessKey: os.Getenv("GHIF_TEST_S3_ACCESS_KEY"),
+		SecretKey: os.Getenv("GHIF_TEST_S3_SECRET_KEY"),
+		Bucket:    bucket,
+		Region:    "us-east-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewService(pool, store, Limits{
+		MaxBytes: 128, PartBytes: 16, MaxParts: 8, SessionTTL: time.Hour,
+		Retention: 24 * time.Hour, MaxDuration: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service, pool, ctx
+}
