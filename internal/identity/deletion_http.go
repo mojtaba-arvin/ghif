@@ -3,7 +3,6 @@ package identity
 import (
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 )
 
