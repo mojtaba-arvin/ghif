@@ -79,7 +79,7 @@ func ValidateBatch(batch BatchRequest, now time.Time) error {
 		if recording && (e.OperationID == nil || !uuidPattern.MatchString(*e.OperationID)) {
 			return errors.New("recording event requires operation_id")
 		}
-		if !recording && e.OperationID != "" {
+		if !recording && e.OperationID != nil {
 			return errors.New("operation_id is not allowed for this event")
 		}
 	}
