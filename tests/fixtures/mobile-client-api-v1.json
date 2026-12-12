@@ -1,0 +1,219 @@
+{
+  "contract_version": "1.0.0-draft.1",
+  "fixtures": [
+    {
+      "name": "otp-challenge-request",
+      "path": "/v1/auth/otp/challenges",
+      "method": "post",
+      "direction": "request",
+      "body": {
+        "phone": "+12025550123"
+      }
+    },
+    {
+      "name": "otp-challenge-response",
+      "path": "/v1/auth/otp/challenges",
+      "method": "post",
+      "direction": "response",
+      "status": "202",
+      "body": {
+        "challenge_id": "00000000-0000-4000-8000-000000000001",
+        "expires_at": "2026-12-12T12:05:00Z"
+      }
+    },
+    {
+      "name": "otp-challenge-rate-limited",
+      "path": "/v1/auth/otp/challenges",
+      "method": "post",
+      "direction": "response",
+      "status": "429",
+      "body": {
+        "error": "rate_limited"
+      }
+    },
+    {
+      "name": "otp-verify-request",
+      "path": "/v1/auth/otp/verify",
+      "method": "post",
+      "direction": "request",
+      "body": {
+        "challenge_id": "00000000-0000-4000-8000-000000000001",
+        "code": "123456",
+        "client_device_id": "fixture-installation-001",
+        "display_name": "Fixture phone",
+        "platform": "ios"
+      }
+    },
+    {
+      "name": "otp-verify-response",
+      "path": "/v1/auth/otp/verify",
+      "method": "post",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "access_token": "test-only.access.token",
+        "refresh_token": "test-only-refresh-token-never-use-in-production",
+        "token_type": "Bearer",
+        "expires_at": "2026-12-12T12:15:00Z"
+      }
+    },
+    {
+      "name": "refresh-request",
+      "path": "/v1/auth/refresh",
+      "method": "post",
+      "direction": "request",
+      "body": {
+        "refresh_token": "test-only-refresh-token-never-use-in-production"
+      }
+    },
+    {
+      "name": "refresh-response",
+      "path": "/v1/auth/refresh",
+      "method": "post",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "access_token": "test-only.rotated.access.token",
+        "refresh_token": "test-only-rotated-refresh-token-never-use-in-production",
+        "token_type": "Bearer",
+        "expires_at": "2026-12-12T12:15:00Z"
+      }
+    },
+    {
+      "name": "session-response",
+      "path": "/v1/auth/session",
+      "method": "get",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "session_id": "00000000-0000-4000-8000-000000000002",
+        "device_id": "00000000-0000-4000-8000-000000000003",
+        "expires_at": "2026-12-12T12:15:00Z",
+        "active": true
+      }
+    },
+    {
+      "name": "logout-response",
+      "path": "/v1/auth/logout",
+      "method": "post",
+      "direction": "response",
+      "status": "204",
+      "body": null
+    },
+    {
+      "name": "device-register-request",
+      "path": "/v1/devices",
+      "method": "post",
+      "direction": "request",
+      "body": {
+        "client_device_id": "fixture-installation-001",
+        "display_name": "Fixture phone",
+        "platform": "ios"
+      }
+    },
+    {
+      "name": "device-register-response",
+      "path": "/v1/devices",
+      "method": "post",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "client_device_id": "fixture-installation-001",
+        "display_name": "Fixture phone",
+        "platform": "ios",
+        "created_at": "2026-12-12T12:00:00Z",
+        "last_seen_at": "2026-12-12T12:00:00Z",
+        "revoked_at": null
+      }
+    },
+    {
+      "name": "device-list-response",
+      "path": "/v1/devices",
+      "method": "get",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "client_device_id": "fixture-installation-001",
+            "display_name": "Fixture phone",
+            "platform": "ios",
+            "created_at": "2026-12-12T12:00:00Z",
+            "last_seen_at": "2026-12-12T12:00:00Z",
+            "revoked_at": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "device-revoke-response",
+      "path": "/v1/devices/{deviceID}",
+      "method": "delete",
+      "direction": "response",
+      "status": "204",
+      "body": null
+    },
+    {
+      "name": "device-revoke-not-found",
+      "path": "/v1/devices/{deviceID}",
+      "method": "delete",
+      "direction": "response",
+      "status": "404",
+      "body": {
+        "error": "not_found"
+      }
+    },
+    {
+      "name": "account-delete-request",
+      "path": "/v1/account",
+      "method": "delete",
+      "direction": "request",
+      "body": {
+        "confirm": true
+      }
+    },
+    {
+      "name": "account-delete-response",
+      "path": "/v1/account",
+      "method": "delete",
+      "direction": "response",
+      "status": "202",
+      "body": {
+        "state": "local_cleanup_pending",
+        "requested_at": "2026-12-12T12:00:00Z",
+        "local_recordings_remaining": 0,
+        "pending_storage_cleanup": 0,
+        "provider_erasure_pending": 0,
+        "retention_exceptions": 0
+      }
+    },
+    {
+      "name": "account-deletion-status-response",
+      "path": "/v1/account/deletion",
+      "method": "get",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "state": "completed",
+        "requested_at": "2026-12-12T12:00:00Z",
+        "local_recordings_remaining": 0,
+        "pending_storage_cleanup": 0,
+        "provider_erasure_pending": 0,
+        "retention_exceptions": 0,
+        "completed_at": "2026-12-12T12:01:00Z"
+      }
+    },
+    {
+      "name": "account-deletion-status-rate-limited",
+      "path": "/v1/account/deletion",
+      "method": "get",
+      "direction": "response",
+      "status": "429",
+      "body": {
+        "error": "rate_limited"
+      }
+    }
+  ]
+}

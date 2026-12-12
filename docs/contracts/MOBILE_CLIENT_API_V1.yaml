@@ -7,7 +7,9 @@ info:
     lifecycle. Ghif owns identity, sessions, devices and account deletion. This
     contract does not expose database models or depend on Remote Vault.
     OTP delivery in CI uses a fake provider; real SMS delivery is operator-managed.
-servers: []
+servers:
+  - url: /
+    description: Relative to the operator-configured self-hosted Ghif API origin.
 tags:
   - name: Authentication
   - name: Devices
@@ -281,6 +283,8 @@ paths:
                 $ref: '#/components/schemas/AccountDeletionStatus'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 components:
   securitySchemes:
     bearerAuth:
