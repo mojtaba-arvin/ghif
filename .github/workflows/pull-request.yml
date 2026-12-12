@@ -85,6 +85,8 @@ jobs:
         run: python3 scripts/check_white_label_contract.py
       - name: Validate mobile OpenAPI contract and client fixtures
         run: python3 scripts/check_mobile_client_contract.py
+      - name: Validate mobile telemetry contract and fixtures
+        run: python3 scripts/check_mobile_telemetry_contract.py
       - name: Run policy validator unit tests
         run: python3 -m unittest discover -s tests -v
       - name: Validate PR title and every commit
