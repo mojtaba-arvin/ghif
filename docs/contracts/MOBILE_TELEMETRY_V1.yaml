@@ -149,7 +149,7 @@ x-ghif-telemetry-policy:
     changed_payload: Return 409.
     sequence_reuse: Same device sequence with a different event_id or payload returns 409.
   correlation:
-    operation_id: Random UUID generated per recording attempt; required on recording_started, recording_saved and recording_failed.
+    operation_id: The operation_id is a random UUID generated per recording attempt; required on recording_started, recording_saved and recording_failed.
     use: Pair recording lifecycle events only; never join to media IDs or group/return it as a KPI dimension.
     retention: Same as raw event rows; no external media mapping is retained.
   rate_limits:
