@@ -57,6 +57,10 @@ def load_contract() -> dict[str, Any]:
         raise ValueError("recording lifecycle correlation must be explicit")
     if policy.get("reporting", {}).get("maximum_window") != "P400D":
         raise ValueError("aggregate reporting window must remain bounded")
+    if policy.get("feature_flag", {}).get("default") is not False:
+        raise ValueError("mobile telemetry must remain opt-in by default")
+    if "GHIF_TELEMETRY_OPERATOR_KEY" not in policy.get("reporting", {}).get("operator_key", ""):
+        raise ValueError("aggregate reporting must use the dedicated operator key")
     if policy.get("reporting", {}).get("group_by") != ["date", "platform", "app_version"]:
         raise ValueError("aggregate reporting dimensions must remain allowlisted")
     return contract
