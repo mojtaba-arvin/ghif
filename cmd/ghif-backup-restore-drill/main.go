@@ -296,7 +296,7 @@ func run(ctx context.Context) error {
 		dockerNetwork = "host"
 	}
 	dump := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", dockerNetwork,
-		"-v", backupMount+":/backup", "postgres:17.2", "pg_dump",
+		"-v", backupMount+":/backup", "postgres:17.2-bookworm@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3", "pg_dump",
 		"--format=custom", "--no-owner", "--file", "/backup/postgres.dump", "--dbname", databaseURL)
 	if output, runErr := dump.CombinedOutput(); runErr != nil {
 		return fmt.Errorf("pg_dump container failed: %w: %s", runErr, strings.TrimSpace(string(output)))
