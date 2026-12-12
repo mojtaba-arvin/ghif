@@ -270,13 +270,18 @@ func (s *Service) RequireRemoteVaultScope(scope string, next http.Handler) http.
 }
 
 func (s *Service) requireRemoteVaultScope(scope string, next http.Handler) http.Handler {
-	return s.requireRemoteVaultAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !principalFromRequest(r).HasScope(scope) {
+	return s.requireRemoteVaultAuth(requireRemoteVaultPrincipalScope(scope, next))
+}
+
+func requireRemoteVaultPrincipalScope(scope string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := PrincipalFromContext(r.Context())
+		if !ok || !principal.HasScope(scope) {
 			writeRemoteVaultError(w, http.StatusForbidden, "FORBIDDEN", false)
 			return
 		}
 		next.ServeHTTP(w, r)
-	}))
+	})
 }
 
 func (s *Service) requireRemoteVaultAuth(next http.Handler) http.Handler {
