@@ -290,18 +290,18 @@ func TestAuthLoadsActiveSigningKeyAndPublicVerificationSet(t *testing.T) {
 	oldPublic := oldPrivate.Public().(ed25519.PublicKey)
 	newPublic := newPrivate.Public().(ed25519.PublicKey)
 	values := map[string]string{
-		"GHIF_AUTH_ENABLED":                    "true",
-		"GHIF_DATABASE_URL":                    "postgres://test:test@localhost:5432/ghif?sslmode=disable",
-		"GHIF_AUTH_OTP_PEPPER":                 base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_REFRESH_PEPPER":             base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY":   base64.StdEncoding.EncodeToString(newPrivate.Seed()),
-		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":        "key-new",
+		"GHIF_AUTH_ENABLED":                  "true",
+		"GHIF_DATABASE_URL":                  "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_REFRESH_PEPPER":           base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": base64.StdEncoding.EncodeToString(newPrivate.Seed()),
+		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":      "key-new",
 		"GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS": "key-old:" + base64.StdEncoding.EncodeToString(oldPublic) + ";key-new:" + base64.StdEncoding.EncodeToString(newPublic),
-		"GHIF_AUTH_ISSUER":                     "https://identity.example.test",
-		"GHIF_AUTH_AUDIENCE":                   "remote-vault-api",
-		"GHIF_OTP_PROVIDER":                    "kavenegar",
-		"GHIF_KAVENEGAR_API_KEY":                "test-owner-key",
-		"GHIF_KAVENEGAR_TEMPLATE":               "test-owner-template",
+		"GHIF_AUTH_ISSUER":                   "https://identity.example.test",
+		"GHIF_AUTH_AUDIENCE":                 "remote-vault-api",
+		"GHIF_OTP_PROVIDER":                  "kavenegar",
+		"GHIF_KAVENEGAR_API_KEY":             "test-owner-key",
+		"GHIF_KAVENEGAR_TEMPLATE":            "test-owner-template",
 	}
 	cfg, err := Load(func(key string) string { return values[key] })
 	if err != nil {
