@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import unittest
 
 from scripts.check_mobile_telemetry_contract import (
@@ -46,6 +45,7 @@ class MobileTelemetryContractTests(unittest.TestCase):
     def test_kpi_report_rejects_account_level_dimensions(self) -> None:
         self.assertTrue(validate_kpi_fixture("invalid-kpi-user-dimension.json"))
         self.assertTrue(validate_kpi_fixture("invalid-kpi-ratio.json"))
+        self.assertTrue(validate_kpi_fixture("invalid-kpi-zero-denominator.json"))
 
     def test_contract_requires_auth_and_explicit_bounds(self) -> None:
         contract = load_contract()
@@ -69,12 +69,6 @@ class MobileTelemetryContractTests(unittest.TestCase):
             [{"operatorBearerAuth": []}],
         )
         self.assertIn("503", contract["paths"]["/v1/telemetry/kpis"]["get"]["responses"])
-
-    def test_kpi_report_schema_rejects_user_dimensions(self) -> None:
-        from scripts.check_mobile_telemetry_contract import validate_kpi_fixture
-
-        self.assertEqual(validate_kpi_fixture("valid-kpi-report.json"), [])
-        self.assertTrue(validate_kpi_fixture("invalid-kpi-user-dimension.json"))
 
     def test_kpi_definitions_distinguish_install_from_activation(self) -> None:
         from pathlib import Path
