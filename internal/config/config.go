@@ -13,16 +13,16 @@ import (
 )
 
 type Config struct {
-	HTTPAddr        string
-	ShutdownTimeout time.Duration
-	LogLevel        slog.Level
-	DatabaseURL     string
-	S3Endpoint      string
-	S3AccessKey     string
-	S3SecretKey     string
-	S3Bucket        string
-	S3Region        string
-	S3UseSSL        bool
+	HTTPAddr                      string
+	ShutdownTimeout               time.Duration
+	LogLevel                      slog.Level
+	DatabaseURL                   string
+	S3Endpoint                    string
+	S3AccessKey                   string
+	S3SecretKey                   string
+	S3Bucket                      string
+	S3Region                      string
+	S3UseSSL                      bool
 
 	AuthEnabled                   bool
 	RemoteVaultAPIEnabled         bool
@@ -50,31 +50,31 @@ type Config struct {
 	RestoreBackupID               string
 	RestoreReconciliationRequired bool
 
-	RecordingMaxBytes    int64
-	RecordingPartBytes   int64
-	RecordingMaxParts    int
-	RecordingSessionTTL  time.Duration
-	RecordingRetention   time.Duration
-	RecordingMaxDuration time.Duration
+	RecordingMaxBytes             int64
+	RecordingPartBytes            int64
+	RecordingMaxParts             int
+	RecordingSessionTTL           time.Duration
+	RecordingRetention            time.Duration
+	RecordingMaxDuration          time.Duration
 
-	ProcessingEnabled        bool
-	ProcessingConcurrency    int
-	ProcessingPollInterval   time.Duration
-	ProcessingLeaseDuration  time.Duration
-	ProcessingRetryBaseDelay time.Duration
-	ProcessingRetryMaxDelay  time.Duration
-	WorkerHTTPAddr           string
-	VoxPipeBaseURL           string
-	VoxPipeTokenURL          string
-	VoxPipeClientID          string
-	VoxPipeClientSecret      string
-	VoxPipeIssuer            string
-	VoxPipeAudience          string
-	VoxPipeTenantID          string
-	VoxPipeScope             string
-	VoxPipeTokenTimeout      time.Duration
-	VoxPipeRequestTimeout    time.Duration
-	VoxPipeMaxResponseBytes  int64
+	ProcessingEnabled             bool
+	ProcessingConcurrency         int
+	ProcessingPollInterval        time.Duration
+	ProcessingLeaseDuration       time.Duration
+	ProcessingRetryBaseDelay      time.Duration
+	ProcessingRetryMaxDelay       time.Duration
+	WorkerHTTPAddr                string
+	VoxPipeBaseURL                string
+	VoxPipeTokenURL               string
+	VoxPipeClientID               string
+	VoxPipeClientSecret           string
+	VoxPipeIssuer                 string
+	VoxPipeAudience               string
+	VoxPipeTenantID               string
+	VoxPipeScope                  string
+	VoxPipeTokenTimeout           time.Duration
+	VoxPipeRequestTimeout         time.Duration
+	VoxPipeMaxResponseBytes       int64
 }
 
 func Load(getenv func(string) string) (Config, error) {
