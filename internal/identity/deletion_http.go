@@ -27,7 +27,17 @@ func (s *Service) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleGetAccountDeletionStatus(w http.ResponseWriter, r *http.Request) {
-	status, err := s.GetAccountDeletionStatus(r.Context(), r.Header.Get("X-Deletion-Receipt"))
+	receipt := r.Header.Get("X-Deletion-Receipt")
+	if err := s.CheckRemoteVaultReceiptStatusRateLimit(r.Context(), r.RemoteAddr, receipt); err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	status, err := s.GetAccountDeletionStatus(r.Context(), receipt)
+	if errors.Is(err, ErrDeletionReceiptInvalid) {
+		if rateErr := s.RecordRemoteVaultInvalidReceiptAttempt(r.Context(), r.RemoteAddr); rateErr != nil {
+			err = rateErr
+		}
+	}
 	if err != nil {
 		writeAuthError(w, err)
 		return
@@ -96,7 +106,16 @@ func (s *Service) handleRemoteVaultRequestAccountDeletion(w http.ResponseWriter,
 		}
 	}
 	if !authenticated {
+		if err := s.CheckRemoteVaultReceiptStatusRateLimit(r.Context(), r.RemoteAddr, receipt); err != nil {
+			writeRemoteVaultAccountDeletionError(w, err)
+			return
+		}
 		status, err := s.ReplayRemoteVaultAccountDeletion(r.Context(), receipt, idempotencyKey)
+		if errors.Is(err, ErrDeletionReceiptInvalid) {
+			if rateErr := s.RecordRemoteVaultInvalidReceiptAttempt(r.Context(), r.RemoteAddr); rateErr != nil {
+				err = rateErr
+			}
+		}
 		if err != nil {
 			// An unauthenticated retry cannot start a new deletion. Treat an
 			// unknown receipt as a conflict rather than exposing whether it
@@ -112,6 +131,11 @@ func (s *Service) handleRemoteVaultRequestAccountDeletion(w http.ResponseWriter,
 	}
 
 	status, err := s.RequestRemoteVaultAccountDeletion(r.Context(), principal.UserID, receipt, idempotencyKey)
+	if errors.Is(err, ErrDeletionReceiptInvalid) {
+		if rateErr := s.RecordRemoteVaultInvalidReceiptAttempt(r.Context(), r.RemoteAddr); rateErr != nil {
+			err = rateErr
+		}
+	}
 	if err != nil {
 		writeRemoteVaultAccountDeletionError(w, err)
 		return
@@ -125,6 +149,8 @@ func writeRemoteVaultAccountDeletionError(w http.ResponseWriter, err error) {
 		writeRemoteVaultError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
 	case errors.Is(err, ErrDeletionConflict):
 		writeRemoteVaultError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", false)
+	case errors.Is(err, ErrRateLimited):
+		writeRemoteVaultError(w, http.StatusTooManyRequests, "RATE_LIMITED", true)
 	case errors.Is(err, ErrDeletionReceiptInvalid), errors.Is(err, ErrUnauthorized):
 		writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
 	case errors.Is(err, ErrNotFound):
@@ -135,11 +161,28 @@ func writeRemoteVaultAccountDeletionError(w http.ResponseWriter, err error) {
 }
 
 func (s *Service) handleRemoteVaultGetAccountDeletionStatus(w http.ResponseWriter, r *http.Request) {
-	status, err := s.GetAccountDeletionStatus(r.Context(), r.Header.Get("X-Deletion-Receipt"))
-	if err != nil {
-		if errors.Is(err, ErrDeletionReceiptInvalid) {
-			writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+	receipt := r.Header.Get("X-Deletion-Receipt")
+	if err := s.CheckRemoteVaultReceiptStatusRateLimit(r.Context(), r.RemoteAddr, receipt); err != nil {
+		if errors.Is(err, ErrRateLimited) {
+			writeRemoteVaultError(w, http.StatusTooManyRequests, "RATE_LIMITED", true)
 		} else {
+			writeRemoteVaultError(w, http.StatusInternalServerError, "INTERNAL_ERROR", true)
+		}
+		return
+	}
+	status, err := s.GetAccountDeletionStatus(r.Context(), receipt)
+	if errors.Is(err, ErrDeletionReceiptInvalid) {
+		if rateErr := s.RecordRemoteVaultInvalidReceiptAttempt(r.Context(), r.RemoteAddr); rateErr != nil {
+			err = rateErr
+		}
+	}
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrDeletionReceiptInvalid):
+			writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
+		case errors.Is(err, ErrRateLimited):
+			writeRemoteVaultError(w, http.StatusTooManyRequests, "RATE_LIMITED", true)
+		default:
 			writeRemoteVaultError(w, http.StatusInternalServerError, "INTERNAL_ERROR", true)
 		}
 		return

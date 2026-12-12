@@ -132,6 +132,87 @@ func consumeRateLimit(ctx context.Context, tx pgx.Tx, key []byte, now time.Time)
 	return count, err
 }
 
+func (r *Repository) ConsumeRemoteVaultReceiptStatusRateLimit(ctx context.Context, ipKey, receiptKey []byte, now time.Time) error {
+	if len(ipKey) != 32 || (len(receiptKey) != 0 && len(receiptKey) != 32) {
+		return ErrInvalidInput
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin remote vault receipt status rate limit: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	ipCount, err := consumeRemoteVaultReceiptRateLimit(ctx, tx, "status_ip", ipKey, now)
+	if err != nil {
+		return fmt.Errorf("consume remote vault receipt status ip limit: %w", err)
+	}
+	receiptCount := 0
+	if len(receiptKey) != 0 {
+		receiptCount, err = consumeRemoteVaultReceiptRateLimit(ctx, tx, "status_receipt", receiptKey, now)
+		if err != nil {
+			return fmt.Errorf("consume remote vault receipt status receipt limit: %w", err)
+		}
+	}
+	if ipCount > 60 || receiptCount > 30 {
+		if err = tx.Commit(ctx); err != nil {
+			return fmt.Errorf("commit remote vault receipt status rate limit: %w", err)
+		}
+		return ErrRateLimited
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit remote vault receipt status rate limit: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) ConsumeRemoteVaultInvalidReceiptRateLimit(ctx context.Context, ipKey []byte, now time.Time) error {
+	if len(ipKey) != 32 {
+		return ErrInvalidInput
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin remote vault invalid receipt rate limit: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	count, err := consumeRemoteVaultReceiptRateLimit(ctx, tx, "invalid_ip", ipKey, now)
+	if err != nil {
+		return fmt.Errorf("consume remote vault invalid receipt rate limit: %w", err)
+	}
+	if count > 10 {
+		if err = tx.Commit(ctx); err != nil {
+			return fmt.Errorf("commit remote vault invalid receipt rate limit: %w", err)
+		}
+		return ErrRateLimited
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit remote vault invalid receipt rate limit: %w", err)
+	}
+	return nil
+}
+
+func consumeRemoteVaultReceiptRateLimit(ctx context.Context, tx pgx.Tx, bucketType string, key []byte, now time.Time) (int, error) {
+	var count int
+	windowCutoff := now.Add(-time.Minute)
+	err := tx.QueryRow(ctx, `INSERT INTO remote_vault_receipt_rate_limits(bucket_type,bucket_key,window_started_at,request_count,updated_at)
+		VALUES($1,$2,$3,1,$3)
+		ON CONFLICT(bucket_type,bucket_key) DO UPDATE SET
+			request_count=CASE
+			WHEN remote_vault_receipt_rate_limits.window_started_at <= $4 THEN 1
+			WHEN remote_vault_receipt_rate_limits.bucket_type='status_ip' THEN LEAST(remote_vault_receipt_rate_limits.request_count,60)+1
+			WHEN remote_vault_receipt_rate_limits.bucket_type='status_receipt' THEN LEAST(remote_vault_receipt_rate_limits.request_count,30)+1
+			ELSE LEAST(remote_vault_receipt_rate_limits.request_count,10)+1
+		END,
+			window_started_at=CASE WHEN remote_vault_receipt_rate_limits.window_started_at <= $4 THEN $3 ELSE remote_vault_receipt_rate_limits.window_started_at END,
+			updated_at=$3
+		RETURNING request_count`, bucketType, key, now, windowCutoff).Scan(&count)
+	if err == nil {
+		retentionCutoff := now.Add(-24 * time.Hour)
+		_, err = tx.Exec(ctx, "DELETE FROM remote_vault_receipt_rate_limits WHERE updated_at < $1", retentionCutoff)
+	}
+	return count, err
+}
+
 func (r *Repository) MarkDeliveryFailed(ctx context.Context, challengeID string) error {
 	_, err := r.pool.Exec(ctx, "UPDATE otp_challenges SET delivery_failed_at=now(),consumed_at=now() WHERE id=$1 AND consumed_at IS NULL", challengeID)
 	return err

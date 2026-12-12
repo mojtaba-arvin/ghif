@@ -59,8 +59,8 @@ func (s *Service) RequestRemoteVaultAccountDeletion(ctx context.Context, userID,
 
 func (s *Service) requestAccountDeletion(ctx context.Context, userID, receipt, idempotencyKey string) (AccountDeletionStatus, error) {
 	decoded, err := base64.RawURLEncoding.DecodeString(receipt)
-	if err != nil || len(decoded) != 32 {
-		return AccountDeletionStatus{}, ErrInvalidInput
+	if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != receipt {
+		return AccountDeletionStatus{}, ErrDeletionReceiptInvalid
 	}
 	if len(s.remoteVaultReceiptKey) < 32 || !validRemoteVaultReceiptKeyID(s.remoteVaultReceiptKeyID) {
 		return AccountDeletionStatus{}, ErrDeletionReceiptInvalid
@@ -84,7 +84,7 @@ func (s *Service) ReplayRemoteVaultAccountDeletion(ctx context.Context, receipt,
 		return AccountDeletionStatus{}, ErrInvalidInput
 	}
 	decoded, err := base64.RawURLEncoding.DecodeString(receipt)
-	if err != nil || len(decoded) != 32 {
+	if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != receipt {
 		return AccountDeletionStatus{}, ErrDeletionReceiptInvalid
 	}
 	if len(s.remoteVaultReceiptKey) < 32 || !validRemoteVaultReceiptKeyID(s.remoteVaultReceiptKeyID) {
@@ -123,7 +123,7 @@ func (r *Repository) VerifyAccountDeletionIdempotencyCandidates(ctx context.Cont
 
 func (s *Service) GetAccountDeletionStatus(ctx context.Context, receipt string) (AccountDeletionStatus, error) {
 	decoded, err := base64.RawURLEncoding.DecodeString(receipt)
-	if err != nil || len(decoded) != 32 {
+	if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != receipt {
 		return AccountDeletionStatus{}, ErrDeletionReceiptInvalid
 	}
 	hash := sha256.Sum256(decoded)
@@ -139,6 +139,21 @@ func remoteVaultReceiptDigest(key, decoded []byte) []byte {
 	_, _ = mac.Write([]byte("ghif:remote-vault:account-deletion:receipt:v1:"))
 	_, _ = mac.Write(decoded)
 	return mac.Sum(nil)
+}
+
+func (s *Service) CheckRemoteVaultReceiptStatusRateLimit(ctx context.Context, remoteAddr, receipt string) error {
+	ipKey := keyedDigest(s.otpPepper, "remote-vault:receipt-status:ip:"+remoteIP(remoteAddr))
+	var receiptKey []byte
+	decoded, err := base64.RawURLEncoding.DecodeString(receipt)
+	if err == nil && len(decoded) == 32 && base64.RawURLEncoding.EncodeToString(decoded) == receipt {
+		receiptKey = keyedDigest(s.otpPepper, "remote-vault:receipt-status:receipt:"+string(decoded))
+	}
+	return s.repository.ConsumeRemoteVaultReceiptStatusRateLimit(ctx, ipKey, receiptKey, time.Now().UTC())
+}
+
+func (s *Service) RecordRemoteVaultInvalidReceiptAttempt(ctx context.Context, remoteAddr string) error {
+	ipKey := keyedDigest(s.otpPepper, "remote-vault:invalid-receipt:ip:"+remoteIP(remoteAddr))
+	return s.repository.ConsumeRemoteVaultInvalidReceiptRateLimit(ctx, ipKey, time.Now().UTC())
 }
 
 func nullableBytea(value []byte) any {
