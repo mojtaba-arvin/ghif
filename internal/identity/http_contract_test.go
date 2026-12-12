@@ -1,6 +1,8 @@
 package identity
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -159,6 +161,18 @@ func TestHTTPDeviceLifecycleIsAuthenticatedAndOwnerScoped(t *testing.T) {
 		t.Fatalf("incomplete device response: %+v", created)
 	}
 
+	reregister := httptest.NewRequest(http.MethodPost, "/v1/devices", strings.NewReader(`{"client_device_id":"contract-device-193","display_name":"Updated phone","platform":"android"}`))
+	reregister.Header.Set("Authorization", "Bearer "+firstTokens.AccessToken)
+	reregisterResponse := httptest.NewRecorder()
+	handler.ServeHTTP(reregisterResponse, reregister)
+	var updated Device
+	if err := json.Unmarshal(reregisterResponse.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if reregisterResponse.Code != http.StatusOK || updated.ID != created.ID || updated.DisplayName != "Updated phone" || updated.Platform != "android" {
+		t.Fatalf("device re-registration was not idempotent: status=%d created=%+v updated=%+v body=%s", reregisterResponse.Code, created, updated, reregisterResponse.Body.String())
+	}
+
 	list := httptest.NewRequest(http.MethodGet, "/v1/devices", nil)
 	list.Header.Set("Authorization", "Bearer "+firstTokens.AccessToken)
 	listResponse := httptest.NewRecorder()
@@ -187,5 +201,89 @@ func TestHTTPDeviceLifecycleIsAuthenticatedAndOwnerScoped(t *testing.T) {
 	handler.ServeHTTP(revokeResponse, revoke)
 	if revokeResponse.Code != http.StatusNoContent {
 		t.Fatalf("device revoke status=%d body=%s", revokeResponse.Code, revokeResponse.Body.String())
+	}
+}
+
+
+func TestHTTPOTPUnknownFieldsAndResendCooldownContract(t *testing.T) {
+	service, _, _ := newIntegrationIdentity(t)
+	handler := NewHTTPHandler(service)
+
+	unknown := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges", strings.NewReader(`{"phone":"+1 202 555 0181","unexpected":"value"}`))
+	unknownResponse := httptest.NewRecorder()
+	handler.ServeHTTP(unknownResponse, unknown)
+	if unknownResponse.Code != http.StatusBadRequest {
+		t.Fatalf("unknown OTP field status=%d body=%s, want 400", unknownResponse.Code, unknownResponse.Body.String())
+	}
+
+	body := `{"phone":"+1 202 555 0182"}`
+	first := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges", strings.NewReader(body))
+	firstResponse := httptest.NewRecorder()
+	handler.ServeHTTP(firstResponse, first)
+	if firstResponse.Code != http.StatusAccepted {
+		t.Fatalf("first OTP challenge status=%d body=%s", firstResponse.Code, firstResponse.Body.String())
+	}
+
+	resend := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges", strings.NewReader(body))
+	resendResponse := httptest.NewRecorder()
+	handler.ServeHTTP(resendResponse, resend)
+	if resendResponse.Code != http.StatusTooManyRequests {
+		t.Fatalf("OTP resend status=%d body=%s, want 429", resendResponse.Code, resendResponse.Body.String())
+	}
+	if got := resendResponse.Header().Get("Retry-After"); got != "60" {
+		t.Fatalf("OTP resend Retry-After=%q, want 60", got)
+	}
+	if !strings.Contains(resendResponse.Body.String(), `"error":"rate_limited"`) {
+		t.Fatalf("OTP resend error envelope mismatch: %s", resendResponse.Body.String())
+	}
+}
+
+func TestHTTPAccountDeletionReceiptFlowContract(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0183", "192.0.2.183", nil)
+	handler := NewHTTPHandler(service)
+	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x5a}, 32))
+
+	unauthenticated := httptest.NewRecorder()
+	handler.ServeHTTP(unauthenticated, httptest.NewRequest(http.MethodDelete, "/v1/account", strings.NewReader(`{"confirm":true}`)))
+	if unauthenticated.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated account deletion status=%d, want 401", unauthenticated.Code)
+	}
+
+	request := httptest.NewRequest(http.MethodDelete, "/v1/account", strings.NewReader(`{"confirm":true}`))
+	request.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+	request.Header.Set("X-Deletion-Receipt", receipt)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("account deletion status=%d body=%s", response.Code, response.Body.String())
+	}
+	var accepted AccountDeletionStatus
+	if err := json.Unmarshal(response.Body.Bytes(), &accepted); err != nil {
+		t.Fatal(err)
+	}
+	if accepted.State == "" || accepted.RequestedAt.IsZero() {
+		t.Fatalf("incomplete account deletion response: %+v", accepted)
+	}
+	if strings.Contains(response.Body.String(), receipt) {
+		t.Fatal("account deletion response exposed its receipt")
+	}
+
+	statusRequest := httptest.NewRequest(http.MethodGet, "/v1/account/deletion", nil)
+	statusRequest.Header.Set("X-Deletion-Receipt", receipt)
+	statusResponse := httptest.NewRecorder()
+	handler.ServeHTTP(statusResponse, statusRequest)
+	if statusResponse.Code != http.StatusOK {
+		t.Fatalf("account deletion status lookup=%d body=%s", statusResponse.Code, statusResponse.Body.String())
+	}
+	var observed AccountDeletionStatus
+	if err := json.Unmarshal(statusResponse.Body.Bytes(), &observed); err != nil {
+		t.Fatal(err)
+	}
+	if observed.State != accepted.State || observed.RequestedAt.IsZero() {
+		t.Fatalf("account deletion status projection mismatch: accepted=%+v observed=%+v", accepted, observed)
+	}
+	if strings.Contains(statusResponse.Body.String(), receipt) {
+		t.Fatal("account deletion status response exposed its receipt")
 	}
 }
