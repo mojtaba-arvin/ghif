@@ -198,7 +198,6 @@ func TestConcurrentIdempotencyAndDuplicateFinalize(t *testing.T) {
 	}
 }
 
-
 type injectedReadTimeout struct{}
 
 func (injectedReadTimeout) Error() string   { return "injected request body read timeout" }
