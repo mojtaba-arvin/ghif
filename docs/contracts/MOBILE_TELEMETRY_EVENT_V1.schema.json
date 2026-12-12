@@ -400,6 +400,157 @@
           }
         }
       }
+    },
+    "KPIReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "generated_at",
+        "results"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "to": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "generated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KPIResult"
+          }
+        }
+      }
+    },
+    "KPIResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "source",
+        "unit",
+        "value",
+        "window_start",
+        "window_end",
+        "as_of",
+        "dimensions"
+      ],
+      "properties": {
+        "metric": {
+          "type": "string",
+          "enum": [
+            "telemetry_observed_activation",
+            "active_devices_30d",
+            "recording_attempts",
+            "local_recordings_saved",
+            "recording_failure_rate",
+            "server_upload_success_rate",
+            "push_permission_granted_devices",
+            "push_delivery_success",
+            "retention_d1",
+            "retention_d7",
+            "retention_d30",
+            "store_reported_installs"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "client_reported",
+            "ghif_server_observed",
+            "external_store_reported",
+            "provider_receipt"
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "enum": [
+            "count",
+            "ratio"
+          ]
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0
+        },
+        "numerator": {
+          "type": "number",
+          "minimum": 0
+        },
+        "denominator": {
+          "type": "number",
+          "minimum": 0
+        },
+        "window_start": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "window_end": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "dimensions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date"
+            },
+            "platform": {
+              "type": "string",
+              "enum": [
+                "android",
+                "ios"
+              ]
+            },
+            "app_version": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "unit": {
+                "const": "ratio"
+              }
+            },
+            "required": [
+              "unit"
+            ]
+          },
+          "then": {
+            "required": [
+              "numerator",
+              "denominator"
+            ],
+            "properties": {
+              "value": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }
