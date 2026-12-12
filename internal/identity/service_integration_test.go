@@ -829,7 +829,7 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 		t.Fatalf("malformed and unknown receipt errors differ: malformed=%v unknown=%v", malformedBody["code"], unknownBody["code"])
 	}
 
-	for i := 0; i < 9; i++ {
+	for i := 0; i < 10; i++ {
 		response := call("192.0.2.72:4321", "not-a-canonical-receipt")
 		if response.Code != http.StatusUnauthorized {
 			t.Fatalf("invalid attempt %d returned %d, want 401", i+1, response.Code)
