@@ -12,6 +12,15 @@
 - The receipt-key implementation still supports one active key only; keep it unchanged while HMAC-backed rows exist. Rotation and retirement remain release gates.
 - This evidence does not establish provider-side erasure, backup expiry, production RPO/RTO, or stable-v1 conformance. Contract security gates 18–21 and umbrella issue #12 remain release blockers.
 
+## Current identity-token status — 2026-12-12
+
+- PR [#201](https://github.com/mojtaba-arvin/ghif/pull/201) merged to protected `main` as `5589525739fee3ecdd9170e5b7addfcf585ee27e`; exact PR head `598ab37fcca4e957c12f2b9485aa3ae44a20b138`.
+- The implementation adds strict `at+jwt` Ed25519 access tokens, canonical `vault:read` / `vault:write` scopes, strict claim/header validation, an operator-provisioned public verification-key set with bounded active/previous overlap, public-only JWKS publication, Remote Vault scope enforcement and receipt-authorized deletion replay after session revocation.
+- Exact-head [live Kotlin/Swift run #48954378183](https://github.com/mojtaba-arvin/ghif/actions/runs/48954378183) passed 49/49 cases for each adapter. [Policy run #48954378136](https://github.com/mojtaba-arvin/ghif/actions/runs/48954378136) passed Go unit/race/integration, backup/restore fixture, static analysis, Compose, multi-architecture container images, documentation, branch/commit policy and the required aggregate gate.
+- The accepted implementation currently uses an out-of-band local key-set trust profile. Ghif does not fetch or refresh remote JWKS, implement unknown-`kid` remote refresh, or define remote-JWKS outage caching behavior. The profile requires independent acceptance against Remote Vault security gate 18.
+- Issue #192 remains open until IDN-001..014 run as explicit live identity vectors, the local-key-set profile is independently accepted (or trusted remote-JWKS support is implemented), and operator rollout/cache/retirement/emergency-invalidation evidence is recorded. Do not claim stable Remote Vault v1 conformance.
+- Issue #193 remains open for the remaining receipt abuse-control requirements; issue #194 remains open for crash/restart durability vectors DUR-001..015. Their existing unit and adapter tests do not replace the required full contract evidence.
+
 **Previous baseline (2026-12-11):** This roadmap refresh is based on protected `main` commit `37ea60a5e292788b465624f344883dfe7e71b0dd`. The self-hosted modular-monolith core remains merged: identity/device lifecycle, resumable recording ingestion, validated and authorized media, durable processing/outbox, optional managed worker and VoxPipe OIDC adapter, tenant-safe transcript result persistence/API, local deletion and retention holds, non-root multi-architecture images, and paired disposable PostgreSQL/object-store fixtures. PR #176 records the accepted mobile-client and telemetry ownership architecture; PR #182 publishes the initial mobile session-inspection route and OpenAPI contract; PR #179 aligns Remote Vault media/deletion projections and adds live Kotlin/Swift conformance against disposable Ghif, PostgreSQL and MinIO; PR #178's changed-path CI routing is on `main`. PR #184 merged the concrete PostgreSQL/MinIO restore target and CLI (`f73f8688706656ede5a94e6789f84f18698b9208`); PR #188 merged the full pre-deletion replay drill and updated operator runbook (`37ea60a5e292788b465624f344883dfe7e71b0dd`). The six-event/nine-action drill, partial-failure retry, repeated replay, tenant isolation, active/released/expired holds, signed receipt, Go/race, Compose, multi-architecture images and policy checks passed in workflow #48817501877. #116 and #117 are closed; #118's final runbook status is being reconciled in this documentation PR. PR #187 adds Gateway-correlated live workflow dispatch; its exact-main dispatch request is queued. Superseded branch refs have been reviewed and are being removed through Gateway with expected-SHA checks; the mobile session branch has already been deleted and no unique unmerged implementation remains in the stale refs. The post-merge image publication run #48776554162 still fails in worker provenance attestation with an upstream transparency-log HTTP 500; image build/push steps pass, but digest-summary is skipped, so publication is not fully verified. #68 (provider-side erasure/backup evidence) and #91 (real credentialed dispatch in an operator-controlled deployment) remain external acceptance gates. Remote Vault remains optional and independently versioned; no provider erasure, paid execution, stable-v1 conformance or production RPO/RTO is claimed.
 
 ## Execution waves (2026-12-04)
@@ -48,6 +57,8 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - [x] Keyed OTP verifiers, expiry, attempt limits, resend cooldown and rate limits.
 - [x] EdDSA access-token validation, opaque refresh-token rotation/reuse detection and session/device registry.
 - [x] Device registration, ownership and revocation.
+- [x] Strict `at+jwt` Ed25519 access tokens with `vault:read` / `vault:write` scopes, public-only JWKS and bounded active/previous local verification-key overlap (PR #201; merge SHA `5589525739fee3ecdd9170e5b7addfcf585ee27e`).
+- [ ] Complete live IDN-001..014 vectors and independent acceptance of the out-of-band local key-set trust profile (#192; Remote Vault gate 18).
 - [x] Merge Ghif PR #78: receipt-based account deletion, immediate session/device revocation, local cleanup scheduling and truthful provider-pending state.
 - [x] Merge Ghif PR #84 privacy follow-up: in-flight provider-reference fencing, operator-managed legal holds, explicit retention-exception state, held-result preservation and restart/retry/cross-tenant tests. Provider-side erasure remains tracked by #68 / VoxPipe #312; restore-time tombstone replay remains open in #88.
 
@@ -93,6 +104,9 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 ## G5 — Security, reliability and release
 
 - Threat model, authorization/tenant isolation, abuse and rate-limit tests.
+- [ ] Complete receipt abuse-control gate: per-network/global limits, adaptive throttling, telemetry, CRY-001..016 and receipt-key rotation (#193; gate 20).
+- [ ] Prove durable upload recovery across process restarts for DUR-001..015 against disposable PostgreSQL + MinIO (#194; gate 19).
+- [ ] Complete first-party identity vector and key-set trust-profile acceptance (#192; gate 18).
 - Backup/restore drill and measured RPO/RTO only when verified.
 - Object-store lifecycle and deletion verification.
 - Observability, alerting, cost controls and incident/runbook.
@@ -129,6 +143,9 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - #34 — authorized media delivery; merged.
 - #35 — independent media validation and verified metadata; merged.
 - #88 — restore-time deletion tombstone replay; signed register, read-only plan, apply coordinator/receipt verification and API/worker startup fence are merged. Concrete PostgreSQL/MinIO target (#116), full pre-deletion restore drill (#117) and the runbook aligned to the shipped interface (#118) are implemented; #116/#117 are closed and #118 is receiving its final status refresh.
+- #192 — first-party access-token hardening: PR #201 is merged; IDN-001..014 live vectors and independent acceptance of the local-key-set trust profile remain open.
+- #193 — receipt abuse-control gate: keyed digests and initial per-IP/per-receipt limits are merged; per-network/global, adaptive, telemetry, CRY-001..016 and receipt-key rotation remain.
+- #194 — durable upload recovery: execute DUR-001..015 with crash injection and process restart against the same disposable PostgreSQL/MinIO state.
 - #99/#109 — optional Remote Vault adapter and deletion/status semantics; PR #187 adds Gateway-correlated workflow dispatch and is merged, with the exact-main live dispatch queued for evidence. Keep #99/#109 open until the pinned contract's full live conformance, cursor/deletion edge cases and lifecycle evidence are verified. PR #179 adds live Kotlin/Swift conformance and media/deletion projection fixes but does not close the external provider/backup gate #68.
 - #174 — versioned mobile auth/device API contract; PR #182 publishes initial session inspection/OpenAPI coverage, while the full OTP/session/device lifecycle contract remains open after the accepted architecture decision in PR #176.
 - #175 — privacy-safe mobile telemetry ingestion and KPI projections; implementation issue created after PR #176. Store-reported installs remain distinct from telemetry-observed activation.
