@@ -731,3 +731,115 @@ func TestRemoteVaultAccountDeletionProjectionFailsClosedForBackupUnknown(t *test
 		})
 	}
 }
+
+
+func TestRemoteVaultReceiptRateLimitsUseHMACBuckets(t *testing.T) {
+	service, _, ctx := newIntegrationIdentity(t)
+
+	const receiptRemoteAddr = "192.0.2.44:4321"
+	receiptBytes := bytes.Repeat([]byte{0x71}, 32)
+	receipt := base64.RawURLEncoding.EncodeToString(receiptBytes)
+	for i := 0; i < 30; i++ {
+		if err := service.CheckRemoteVaultReceiptStatusRateLimit(ctx, receiptRemoteAddr, receipt); err != nil {
+			t.Fatalf("status receipt request %d was unexpectedly limited: %v", i+1, err)
+		}
+	}
+	if err := service.CheckRemoteVaultReceiptStatusRateLimit(ctx, receiptRemoteAddr, receipt); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("expected per-receipt status limit, got %v", err)
+	}
+
+	const ipRemoteAddr = "192.0.2.45:4321"
+	for i := 0; i < 60; i++ {
+		candidate := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{byte(i + 1)}, 32))
+		if err := service.CheckRemoteVaultReceiptStatusRateLimit(ctx, ipRemoteAddr, candidate); err != nil {
+			t.Fatalf("status ip request %d was unexpectedly limited: %v", i+1, err)
+		}
+	}
+	nextReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x7f}, 32))
+	if err := service.CheckRemoteVaultReceiptStatusRateLimit(ctx, ipRemoteAddr, nextReceipt); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("expected per-ip status limit, got %v", err)
+	}
+
+	const invalidRemoteAddr = "192.0.2.46:4321"
+	for i := 0; i < 10; i++ {
+		if err := service.RecordRemoteVaultInvalidReceiptAttempt(ctx, invalidRemoteAddr); err != nil {
+			t.Fatalf("invalid receipt attempt %d was unexpectedly limited: %v", i+1, err)
+		}
+	}
+	if err := service.RecordRemoteVaultInvalidReceiptAttempt(ctx, invalidRemoteAddr); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("expected invalid receipt attempt limit, got %v", err)
+	}
+
+	rows, err := service.repository.pool.Query(ctx, `SELECT bucket_type, bucket_key FROM remote_vault_receipt_rate_limits`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var bucketType string
+		var bucketKey []byte
+		if err = rows.Scan(&bucketType, &bucketKey); err != nil {
+			t.Fatal(err)
+		}
+		if len(bucketKey) != 32 {
+			t.Fatalf("bucket %q has key length %d, want 32", bucketType, len(bucketKey))
+		}
+		if bytes.Contains(bucketKey, []byte("192.0.2.")) || bytes.Equal(bucketKey, receiptBytes) {
+			t.Fatalf("bucket %q persisted a raw network or receipt identifier", bucketType)
+		}
+		seen[bucketType] = true
+	}
+	if err = rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bucketType := range []string{"status_ip", "status_receipt", "invalid_ip"} {
+		if !seen[bucketType] {
+			t.Fatalf("expected a %q monitoring bucket", bucketType)
+		}
+	}
+}
+
+func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T) {
+	service, _, _ := newIntegrationIdentity(t)
+
+	call := func(remoteAddr, receipt string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, "/remote-vault/v1/account/deletion", nil)
+		request.RemoteAddr = remoteAddr
+		request.Header.Set("X-Deletion-Receipt", receipt)
+		recorder := httptest.NewRecorder()
+		service.handleRemoteVaultGetAccountDeletionStatus(recorder, request)
+		return recorder
+	}
+
+	malformed := call("192.0.2.70:4321", "not-a-canonical-receipt")
+	unknownReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x55}, 32))
+	unknown := call("192.0.2.71:4321", unknownReceipt)
+	if malformed.Code != http.StatusUnauthorized || unknown.Code != http.StatusUnauthorized {
+		t.Fatalf("malformed and unknown receipts must have the same status, got malformed=%d unknown=%d", malformed.Code, unknown.Code)
+	}
+	var malformedBody, unknownBody map[string]any
+	if err := json.Unmarshal(malformed.Body.Bytes(), &malformedBody); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(unknown.Body.Bytes(), &unknownBody); err != nil {
+		t.Fatal(err)
+	}
+	if malformedBody["code"] != "UNAUTHENTICATED" || malformedBody["code"] != unknownBody["code"] {
+		t.Fatalf("malformed and unknown receipt errors differ: malformed=%v unknown=%v", malformedBody["code"], unknownBody["code"])
+	}
+
+	for i := 0; i < 9; i++ {
+		response := call("192.0.2.72:4321", "not-a-canonical-receipt")
+		if response.Code != http.StatusUnauthorized {
+			t.Fatalf("invalid attempt %d returned %d, want 401", i+1, response.Code)
+		}
+	}
+	limited := call("192.0.2.72:4321", "not-a-canonical-receipt")
+	if limited.Code != http.StatusTooManyRequests {
+		t.Fatalf("11th invalid receipt attempt returned %d, want 429", limited.Code)
+	}
+	if got := limited.Header().Get("Retry-After"); got != "60" {
+		t.Fatalf("Retry-After = %q, want 60", got)
+	}
+}
