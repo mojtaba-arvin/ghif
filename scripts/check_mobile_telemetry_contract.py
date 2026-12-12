@@ -152,7 +152,7 @@ def main() -> int:
         raise SystemExit("invalid-kpi-numerator-over-denominator.json unexpectedly valid")
     print(
         "mobile telemetry contract valid: 3 valid event fixtures, 4 rejected event fixtures, "
-        "1 valid KPI report, 4 rejected KPI reports, OpenAPI route/security/retention policy verified"
+        "1 valid KPI report, 5 rejected KPI reports, OpenAPI route/security/retention policy verified"
     )
     return 0
 
