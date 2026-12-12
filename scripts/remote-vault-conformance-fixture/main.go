@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,21 +26,15 @@ func run() error {
 	defer cancel()
 
 	databaseURL := os.Getenv("GHIF_DATABASE_URL")
-	seedValue := os.Getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY")
-	keyID := os.Getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID")
 	issuer := os.Getenv("GHIF_AUTH_ISSUER")
 	audience := os.Getenv("GHIF_AUTH_AUDIENCE")
 	envPath := os.Getenv("GITHUB_ENV")
-	if databaseURL == "" || seedValue == "" || keyID == "" || issuer == "" || audience == "" || envPath == "" {
-		return fmt.Errorf("required database, signing, or GitHub Actions environment is missing")
+	if databaseURL == "" || issuer == "" || audience == "" || envPath == "" {
+		return fmt.Errorf("required database, issuer, audience, or GitHub Actions environment is missing")
 	}
-	seed, err := base64.StdEncoding.DecodeString(seedValue)
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return fmt.Errorf("access-token signing seed is invalid")
-	}
-	manager, err := identity.NewTokenManager(ed25519.NewKeyFromSeed(seed), keyID, issuer, audience)
+	managers, activeKeyID, previousKeyID, err := loadTokenManagers(issuer, audience)
 	if err != nil {
-		return fmt.Errorf("access-token manager could not be initialized")
+		return fmt.Errorf("access-token key set could not be initialized: %w", err)
 	}
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
@@ -67,6 +62,11 @@ func run() error {
 	defer envFile.Close()
 
 	for index, fixture := range fixtures {
+		keyID := activeKeyID
+		if previousKeyID != "" && index%2 == 0 {
+			keyID = previousKeyID
+		}
+		manager := managers[keyID]
 		userID, err := randomUUID()
 		if err != nil {
 			return err
@@ -156,6 +156,92 @@ func seedProviderPendingReference(ctx context.Context, pool *pgxpool.Pool, userI
 		return fmt.Errorf("provider-pending processing fixture could not be created")
 	}
 	return nil
+}
+
+func loadTokenManagers(issuer, audience string) (map[string]*identity.TokenManager, string, string, error) {
+	activeKeyID := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
+	activePrivateRaw := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"))
+	verifyKeySetRaw := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS"))
+	previousKeyID := strings.TrimSpace(os.Getenv("GHIF_CONFORMANCE_PREVIOUS_ACCESS_TOKEN_KEY_ID"))
+	previousPrivatePath := strings.TrimSpace(os.Getenv("GHIF_CONFORMANCE_PREVIOUS_ACCESS_TOKEN_PRIVATE_KEY_FILE"))
+	if activeKeyID == "" || activePrivateRaw == "" || verifyKeySetRaw == "" {
+		return nil, "", "", fmt.Errorf("active signing key and public verification key set are required")
+	}
+	activeBytes, err := base64.StdEncoding.DecodeString(activePrivateRaw)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("active access token private key is not base64")
+	}
+	activePrivate, err := decodeEd25519PrivateKey(activeBytes)
+	if err != nil {
+		return nil, "", "", err
+	}
+	verifyPublicKeys, err := parseAccessTokenPublicKeySet(verifyKeySetRaw)
+	if err != nil {
+		return nil, "", "", err
+	}
+	activeManager, err := identity.NewTokenManagerWithKeySet(activePrivate, activeKeyID, verifyPublicKeys, issuer, audience)
+	if err != nil {
+		return nil, "", "", err
+	}
+	managers := map[string]*identity.TokenManager{activeKeyID: activeManager}
+	if previousKeyID == "" && previousPrivatePath == "" {
+		return managers, activeKeyID, "", nil
+	}
+	if previousKeyID == "" || previousPrivatePath == "" || previousKeyID == activeKeyID {
+		return nil, "", "", fmt.Errorf("previous fixture key ID and private-key file must be configured separately from the active signer")
+	}
+	previousEncoded, err := os.ReadFile(previousPrivatePath)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("previous fixture private key file could not be read")
+	}
+	previousBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(previousEncoded)))
+	if err != nil {
+		return nil, "", "", fmt.Errorf("previous fixture private key is not base64")
+	}
+	previousPrivate, err := decodeEd25519PrivateKey(previousBytes)
+	if err != nil {
+		return nil, "", "", err
+	}
+	previousManager, err := identity.NewTokenManagerWithKeySet(previousPrivate, previousKeyID, verifyPublicKeys, issuer, audience)
+	if err != nil {
+		return nil, "", "", err
+	}
+	managers[previousKeyID] = previousManager
+	return managers, activeKeyID, previousKeyID, nil
+}
+
+func parseAccessTokenPublicKeySet(value string) (map[string]ed25519.PublicKey, error) {
+	entries := strings.Split(value, ";")
+	if len(entries) == 0 || len(entries) > 4 {
+		return nil, fmt.Errorf("access token public verification key set must contain one to four keys")
+	}
+	keys := make(map[string]ed25519.PublicKey, len(entries))
+	for _, entry := range entries {
+		keyID, encoded, ok := strings.Cut(strings.TrimSpace(entry), ":")
+		if !ok || keyID == "" || len(keyID) > 32 {
+			return nil, fmt.Errorf("invalid access token public verification key entry")
+		}
+		if _, exists := keys[keyID]; exists {
+			return nil, fmt.Errorf("duplicate access token public key ID")
+		}
+		keyBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
+		if err != nil || len(keyBytes) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("access token public key must be base64-encoded 32-byte Ed25519 data")
+		}
+		keys[keyID] = append(ed25519.PublicKey(nil), keyBytes...)
+	}
+	return keys, nil
+}
+
+func decodeEd25519PrivateKey(value []byte) (ed25519.PrivateKey, error) {
+	switch len(value) {
+	case ed25519.SeedSize:
+		return ed25519.NewKeyFromSeed(value), nil
+	case ed25519.PrivateKeySize:
+		return ed25519.PrivateKey(value), nil
+	default:
+		return nil, fmt.Errorf("access token key must be a 32-byte seed or 64-byte Ed25519 private key")
+	}
 }
 
 func randomUUID() (string, error) {

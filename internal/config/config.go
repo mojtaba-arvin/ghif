@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
@@ -33,8 +34,9 @@ type Config struct {
 	OTPProvider                   string
 	OTPPepper                     []byte
 	RefreshTokenPepper            []byte
-	AccessTokenPrivateKey         []byte
+	AccessTokenPrivateKey         ed25519.PrivateKey
 	AccessTokenKeyID              string
+	AccessTokenVerifyPublicKeys   map[string]ed25519.PublicKey
 	AuthIssuer                    string
 	AuthAudience                  string
 	KavenegarAPIKey               string
@@ -285,23 +287,44 @@ func Load(getenv func(string) string) (Config, error) {
 		if err != nil {
 			return Config{}, fmt.Errorf("GHIF_AUTH_REFRESH_PEPPER: %w", err)
 		}
-		privateKeyBytes, keyErr := decodeSecret(getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"), 32)
+		legacyPrivateSet := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEYS"))
+		legacyActiveKeyID := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID"))
+		privateKeyRaw := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"))
+		activeKeyID := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
+		verifyKeySetRaw := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS"))
+		if legacyPrivateSet != "" || legacyActiveKeyID != "" {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_KEYS is no longer accepted because retired private keys must not be retained; configure one active private key and GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS")
+		}
+		if privateKeyRaw == "" || !validAccessTokenKeyID(activeKeyID) {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY and GHIF_AUTH_ACCESS_TOKEN_KEY_ID are required")
+		}
+		privateKeyBytes, keyErr := decodeSecret(privateKeyRaw, 32)
 		if keyErr != nil {
 			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", keyErr)
 		}
-		switch len(privateKeyBytes) {
-		case ed25519.SeedSize:
-			cfg.AccessTokenPrivateKey = ed25519.NewKeyFromSeed(privateKeyBytes)
-		case ed25519.PrivateKeySize:
-			cfg.AccessTokenPrivateKey = privateKeyBytes
-		default:
-			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY must decode to 32-byte seed or 64-byte private key")
+		privateKey, keyErr := normalizeAccessTokenPrivateKey(privateKeyBytes)
+		if keyErr != nil {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", keyErr)
 		}
-		cfg.AccessTokenKeyID = strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
+		activePublicKey := privateKey.Public().(ed25519.PublicKey)
+		if verifyKeySetRaw == "" {
+			cfg.AccessTokenVerifyPublicKeys = map[string]ed25519.PublicKey{activeKeyID: append(ed25519.PublicKey(nil), activePublicKey...)}
+		} else {
+			cfg.AccessTokenVerifyPublicKeys, err = parseAccessTokenPublicKeySet(verifyKeySetRaw)
+			if err != nil {
+				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS: %w", err)
+			}
+			configuredActiveKey, ok := cfg.AccessTokenVerifyPublicKeys[activeKeyID]
+			if !ok || !bytes.Equal(configuredActiveKey, activePublicKey) {
+				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS must include the active key ID with its matching public key")
+			}
+		}
+		cfg.AccessTokenPrivateKey = append(ed25519.PrivateKey(nil), privateKey...)
+		cfg.AccessTokenKeyID = activeKeyID
 		cfg.AuthIssuer = strings.TrimSpace(getenv("GHIF_AUTH_ISSUER"))
 		cfg.AuthAudience = strings.TrimSpace(getenv("GHIF_AUTH_AUDIENCE"))
-		if cfg.AccessTokenKeyID == "" || cfg.AuthIssuer == "" || cfg.AuthAudience == "" {
-			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_KEY_ID, GHIF_AUTH_ISSUER and GHIF_AUTH_AUDIENCE are required when auth is enabled")
+		if cfg.AuthIssuer == "" || cfg.AuthAudience == "" {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ISSUER and GHIF_AUTH_AUDIENCE are required when auth is enabled")
 		}
 		if cfg.OTPProvider != "kavenegar" || cfg.KavenegarAPIKey == "" || cfg.KavenegarTemplate == "" {
 			return Config{}, fmt.Errorf("auth requires GHIF_OTP_PROVIDER=kavenegar and owner-provided GHIF_KAVENEGAR_API_KEY and GHIF_KAVENEGAR_TEMPLATE")
@@ -468,6 +491,61 @@ func parseInt(value string, fallback int) (int, error) {
 		return 0, fmt.Errorf("must be an integer")
 	}
 	return parsed, nil
+}
+
+func parseAccessTokenPublicKeySet(value string) (map[string]ed25519.PublicKey, error) {
+	entries := strings.Split(value, ";")
+	if len(entries) == 0 || len(entries) > 4 {
+		return nil, fmt.Errorf("at most four public verification keys may be configured during overlap")
+	}
+	keys := make(map[string]ed25519.PublicKey, len(entries))
+	for _, entry := range entries {
+		keyID, encoded, ok := strings.Cut(strings.TrimSpace(entry), ":")
+		if !ok || !validAccessTokenKeyID(keyID) {
+			return nil, fmt.Errorf("each entry must use a valid key-id:base64 format")
+		}
+		if _, exists := keys[keyID]; exists {
+			return nil, fmt.Errorf("duplicate access token key ID %q", keyID)
+		}
+		keyBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
+		if err != nil {
+			return nil, fmt.Errorf("access token public key %q must be standard base64", keyID)
+		}
+		if len(keyBytes) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("access token public key %q must decode to 32 bytes", keyID)
+		}
+		keys[keyID] = append(ed25519.PublicKey(nil), keyBytes...)
+	}
+	return keys, nil
+}
+
+func normalizeAccessTokenPrivateKey(value []byte) (ed25519.PrivateKey, error) {
+	switch len(value) {
+	case ed25519.SeedSize:
+		return ed25519.NewKeyFromSeed(value), nil
+	case ed25519.PrivateKeySize:
+		derived := ed25519.NewKeyFromSeed(value[:ed25519.SeedSize])
+		if !bytes.Equal(derived, value) {
+			return nil, fmt.Errorf("private key is inconsistent")
+		}
+		return append(ed25519.PrivateKey(nil), value...), nil
+	default:
+		return nil, fmt.Errorf("must decode to a 32-byte seed or 64-byte Ed25519 private key")
+	}
+}
+
+func validAccessTokenKeyID(value string) bool {
+	if len(value) < 1 || len(value) > 32 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 func parseRemoteVaultCursorKeys(value string) (map[string][]byte, error) {
