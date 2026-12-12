@@ -21,7 +21,6 @@ REQUIRED_OPERATIONS = {
     "/v1/account": {"delete": "requestAccountDeletion"},
     "/v1/account/deletion": {"get": "getAccountDeletionStatus"},
 }
-
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head"}
 
 
@@ -59,7 +58,7 @@ def _dereference(value: Any, document: dict[str, Any], seen: frozenset[str] = fr
 
 def _registered_routes(http_source: str) -> set[tuple[str, str]]:
     mobile_handler = http_source.split("func NewRemoteVaultProjectionHandler", 1)[0]
-    patterns = re.findall(r'mux\\.Handle(?:Func)?\\("([A-Z]+) ([^"]+)"', mobile_handler)
+    patterns = re.findall(r'mux\.Handle(?:Func)?\("([A-Z]+) ([^"]+)"', mobile_handler)
     return {(method.lower(), path) for method, path in patterns}
 
 
@@ -89,11 +88,11 @@ def validate(root: Path) -> dict[str, int | str]:
         raise ContractError("mobile contract must be an OpenAPI 3.1.0 document")
     info = spec.get("info") or {}
     version = info.get("version", "")
-    if not re.fullmatch(r"1\\.0\\.0(?:-draft\\.\\d+)?", version):
+    if not re.fullmatch(r"1\.0\.0(?:-draft\.\d+)?", version):
         raise ContractError(f"unsupported mobile contract version: {version!r}")
 
     servers = spec.get("servers")
-    if not isinstance(servers, list) or not servers or servers[0].get("url") != "/":
+    if not isinstance(servers, list) or not servers or not isinstance(servers[0], dict) or servers[0].get("url") != "/":
         raise ContractError("self-hosted mobile contract must use a relative '/' server URL")
 
     routes = _registered_routes(handler_source)
@@ -131,14 +130,15 @@ def validate(root: Path) -> dict[str, int | str]:
         raise ContractError("fixture bundle must be non-empty and pinned to the exact OpenAPI version")
 
     names: set[str] = set()
-    fixture_coverage: set[tuple[str, str, str]] = set()
-    resolver_document = spec
+    fixture_coverage: set[tuple[str, str, str, str]] = set()
     for fixture in fixtures:
         name = fixture.get("name")
         if not isinstance(name, str) or not name or name in names:
             raise ContractError(f"fixture name is missing or duplicated: {name!r}")
         names.add(name)
         path, method, direction = fixture.get("path"), fixture.get("method"), fixture.get("direction")
+        if not isinstance(path, str) or not isinstance(method, str) or method not in HTTP_METHODS:
+            raise ContractError(f"fixture {name} has invalid path or method")
         if direction not in {"request", "response"}:
             raise ContractError(f"fixture {name} has invalid direction")
         operation = _operation(spec, path, method)
@@ -147,6 +147,7 @@ def validate(root: Path) -> dict[str, int | str]:
             if not request_body:
                 raise ContractError(f"fixture {name} targets an operation without a request body")
             schema = request_body["content"]["application/json"]["schema"]
+            status = ""
         else:
             status = str(fixture.get("status", ""))
             response = operation.get("responses", {}).get(status)
@@ -155,26 +156,25 @@ def validate(root: Path) -> dict[str, int | str]:
             if status == "204":
                 if fixture.get("body") is not None or "content" in response:
                     raise ContractError(f"fixture {name}: 204 responses must have no body")
-                fixture_coverage.add((path, method, "response"))
+                fixture_coverage.add((path, method, "response", status))
                 continue
             schema = response.get("content", {}).get("application/json", {}).get("schema")
             if schema is None:
                 raise ContractError(f"fixture {name} has no documented JSON response schema")
 
-        resolved_schema = _dereference(schema, resolver_document)
+        resolved_schema = _dereference(schema, spec)
         Draft202012Validator(resolved_schema, format_checker=FormatChecker()).validate(fixture.get("body"))
-        fixture_coverage.add((path, method, direction))
+        fixture_coverage.add((path, method, direction, status))
 
     for path, methods in REQUIRED_OPERATIONS.items():
         for method in methods:
             operation = _operation(spec, path, method)
-            if "requestBody" in operation and (path, method, "request") not in fixture_coverage:
+            if "requestBody" in operation and not any(
+                item[:3] == (path, method, "request") for item in fixture_coverage
+            ):
                 raise ContractError(f"missing request fixture for {method.upper()} {path}")
-            success_statuses = [
-                status for status in operation["responses"]
-                if status.startswith("2")
-            ]
-            if not any((path, method, "response") in fixture_coverage for _ in success_statuses):
+            success_statuses = [status for status in operation["responses"] if status.startswith("2")]
+            if not any((path, method, "response", str(status)) in fixture_coverage for status in success_statuses):
                 raise ContractError(f"missing success response fixture for {method.upper()} {path}")
 
     return {"version": version, "operations": operation_count, "fixtures": len(fixtures)}
@@ -184,7 +184,7 @@ def main() -> int:
     root = Path(__file__).resolve().parents[1]
     try:
         summary = validate(root)
-    except (ContractError, Exception) as error:
+    except Exception as error:
         print(f"mobile client contract validation failed: {error}", file=sys.stderr)
         return 1
     print(
