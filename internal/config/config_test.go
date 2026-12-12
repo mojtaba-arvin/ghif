@@ -149,6 +149,7 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	values := map[string]string{
 		"GHIF_AUTH_ENABLED":                       "true",
 		"GHIF_REMOTE_VAULT_API_ENABLED":           "true",
+		"GHIF_MOBILE_TELEMETRY_ENABLED":          "true",
 		"GHIF_REMOTE_VAULT_CURSOR_KEYS":           "cursor-2026:" + base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_REMOTE_VAULT_CURSOR_ACTIVE_KEY_ID":  "cursor-2026",
 		"GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID": "receipt-2026",
@@ -168,7 +169,7 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.AuthEnabled || !cfg.RemoteVaultAPIEnabled || len(cfg.OTPPepper) != 32 || len(cfg.RefreshTokenPepper) != 32 || len(cfg.AccessTokenPrivateKey) != 64 {
+	if !cfg.AuthEnabled || !cfg.RemoteVaultAPIEnabled || !cfg.MobileTelemetryEnabled || len(cfg.OTPPepper) != 32 || len(cfg.RefreshTokenPepper) != 32 || len(cfg.AccessTokenPrivateKey) != 64 {
 		t.Fatalf("identity configuration was not loaded: %+v", cfg)
 	}
 	activePublicKey := cfg.AccessTokenPrivateKey.Public().(ed25519.PublicKey)
