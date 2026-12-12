@@ -66,7 +66,6 @@ func TestTokenManagerRejectsInconsistentPrivateKey(t *testing.T) {
 	}
 }
 
-
 func TestAccessTokenCarriesTypeAndOperationScopes(t *testing.T) {
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
