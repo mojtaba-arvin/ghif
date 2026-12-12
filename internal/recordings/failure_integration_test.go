@@ -133,26 +133,27 @@ func TestConcurrentIdempotencyAndDuplicateFinalize(t *testing.T) {
 	part := audio[:16]
 	partSum := sha256.Sum256(part)
 	partHash := hex.EncodeToString(partSum[:])
+	partResults := make([]PartReceipt, 2)
 	partErrors := make([]error, 2)
 	for i := range partErrors {
 		wait.Add(1)
 		go func(index int) {
 			defer wait.Done()
-			_, partErrors[index] = service.UploadPart(ctx, owner.userID, owner.deviceID, sessions[0].ID, 1,
+			partResults[index], partErrors[index] = service.UploadPart(ctx, owner.userID, owner.deviceID, sessions[0].ID, 1,
 				bytes.NewReader(part), int64(len(part)), partHash)
 		}(i)
 	}
 	wait.Wait()
-	successes := 0
 	for _, err := range partErrors {
-		if err == nil {
-			successes++
-		} else if !errors.Is(err, ErrConflict) {
-			t.Fatalf("concurrent duplicate part: %v", err)
+		if err != nil {
+			t.Fatalf("concurrent identical part upload: %v", err)
 		}
 	}
-	if successes == 0 {
-		t.Fatal("both concurrent part uploads failed")
+	if partResults[0].PartNumber != partResults[1].PartNumber ||
+		partResults[0].Size != partResults[1].Size ||
+		partResults[0].SHA256 != partResults[1].SHA256 ||
+		partResults[0].Status != partResults[1].Status {
+		t.Fatalf("concurrent identical part results differ: first=%+v second=%+v", partResults[0], partResults[1])
 	}
 	for partNumber, start := range []int{16, 32, 48} {
 		end := start + 16
