@@ -18,7 +18,11 @@ func NewHTTPHandler(repository *Repository, authentication authenticator) http.H
   r.Body=http.MaxBytesReader(w,r.Body,64<<10)
   decoder:=json.NewDecoder(r.Body); decoder.DisallowUnknownFields()
   var batch BatchRequest
-  if err:=decoder.Decode(&batch); err!=nil { writeError(w,http.StatusBadRequest,"invalid_request"); return }
+  if err:=decoder.Decode(&batch); err!=nil {
+   var tooLarge *http.MaxBytesError
+   if errors.As(err,&tooLarge) { writeError(w,http.StatusRequestEntityTooLarge,"request_too_large") } else { writeError(w,http.StatusBadRequest,"invalid_request") }
+   return
+  }
   var extra any
   if err:=decoder.Decode(&extra); !errors.Is(err,io.EOF) { writeError(w,http.StatusBadRequest,"invalid_request"); return }
   now:=time.Now().UTC()
