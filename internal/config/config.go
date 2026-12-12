@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
@@ -35,6 +36,8 @@ type Config struct {
 	RefreshTokenPepper            []byte
 	AccessTokenPrivateKey         []byte
 	AccessTokenKeyID              string
+	AccessTokenPrivateKeys        map[string]ed25519.PrivateKey
+	AccessTokenActiveKeyID        string
 	AuthIssuer                    string
 	AuthAudience                  string
 	KavenegarAPIKey               string
@@ -285,23 +288,44 @@ func Load(getenv func(string) string) (Config, error) {
 		if err != nil {
 			return Config{}, fmt.Errorf("GHIF_AUTH_REFRESH_PEPPER: %w", err)
 		}
-		privateKeyBytes, keyErr := decodeSecret(getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"), 32)
-		if keyErr != nil {
-			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", keyErr)
-		}
-		switch len(privateKeyBytes) {
-		case ed25519.SeedSize:
-			cfg.AccessTokenPrivateKey = ed25519.NewKeyFromSeed(privateKeyBytes)
-		case ed25519.PrivateKeySize:
-			cfg.AccessTokenPrivateKey = privateKeyBytes
+		keySetRaw := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEYS"))
+		activeKeyID := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID"))
+		legacyKeyRaw := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"))
+		legacyKeyID := strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
+		switch {
+		case keySetRaw != "" || activeKeyID != "":
+			if keySetRaw == "" || activeKeyID == "" || legacyKeyRaw != "" || legacyKeyID != "" {
+				return Config{}, fmt.Errorf("configure GHIF_AUTH_ACCESS_TOKEN_KEYS and GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID together; do not mix legacy single-key settings")
+			}
+			cfg.AccessTokenPrivateKeys, err = parseAccessTokenKeySet(keySetRaw)
+			if err != nil {
+				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_KEYS: %w", err)
+			}
+			if _, ok := cfg.AccessTokenPrivateKeys[activeKeyID]; !ok {
+				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID must name one key in GHIF_AUTH_ACCESS_TOKEN_KEYS")
+			}
+			cfg.AccessTokenActiveKeyID = activeKeyID
 		default:
-			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY must decode to 32-byte seed or 64-byte private key")
+			if legacyKeyRaw == "" || legacyKeyID == "" {
+				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_KEYS/GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID or legacy GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY/GHIF_AUTH_ACCESS_TOKEN_KEY_ID are required")
+			}
+			privateKeyBytes, keyErr := decodeSecret(legacyKeyRaw, 32)
+			if keyErr != nil {
+				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", keyErr)
+			}
+			privateKey, keyErr := normalizeAccessTokenPrivateKey(privateKeyBytes)
+			if keyErr != nil {
+				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: %w", keyErr)
+			}
+			cfg.AccessTokenPrivateKeys = map[string]ed25519.PrivateKey{legacyKeyID: privateKey}
+			cfg.AccessTokenActiveKeyID = legacyKeyID
 		}
-		cfg.AccessTokenKeyID = strings.TrimSpace(getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
+		cfg.AccessTokenPrivateKey = append([]byte(nil), cfg.AccessTokenPrivateKeys[cfg.AccessTokenActiveKeyID]...)
+		cfg.AccessTokenKeyID = cfg.AccessTokenActiveKeyID
 		cfg.AuthIssuer = strings.TrimSpace(getenv("GHIF_AUTH_ISSUER"))
 		cfg.AuthAudience = strings.TrimSpace(getenv("GHIF_AUTH_AUDIENCE"))
-		if cfg.AccessTokenKeyID == "" || cfg.AuthIssuer == "" || cfg.AuthAudience == "" {
-			return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_KEY_ID, GHIF_AUTH_ISSUER and GHIF_AUTH_AUDIENCE are required when auth is enabled")
+		if cfg.AuthIssuer == "" || cfg.AuthAudience == "" {
+			return Config{}, fmt.Errorf("GHIF_AUTH_ISSUER and GHIF_AUTH_AUDIENCE are required when auth is enabled")
 		}
 		if cfg.OTPProvider != "kavenegar" || cfg.KavenegarAPIKey == "" || cfg.KavenegarTemplate == "" {
 			return Config{}, fmt.Errorf("auth requires GHIF_OTP_PROVIDER=kavenegar and owner-provided GHIF_KAVENEGAR_API_KEY and GHIF_KAVENEGAR_TEMPLATE")
@@ -468,6 +492,62 @@ func parseInt(value string, fallback int) (int, error) {
 		return 0, fmt.Errorf("must be an integer")
 	}
 	return parsed, nil
+}
+
+func parseAccessTokenKeySet(value string) (map[string]ed25519.PrivateKey, error) {
+	entries := strings.Split(value, ";")
+	if len(entries) == 0 || len(entries) > 4 {
+		return nil, fmt.Errorf("at most four access token signing keys may be configured during rotation")
+	}
+	keys := make(map[string]ed25519.PrivateKey, len(entries))
+	for _, entry := range entries {
+		keyID, encoded, ok := strings.Cut(strings.TrimSpace(entry), ":")
+		if !ok || !validAccessTokenKeyID(keyID) {
+			return nil, fmt.Errorf("each entry must use a valid key-id:base64 format")
+		}
+		if _, exists := keys[keyID]; exists {
+			return nil, fmt.Errorf("duplicate access token key ID %q", keyID)
+		}
+		keyBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
+		if err != nil {
+			return nil, fmt.Errorf("access token key %q must be standard base64", keyID)
+		}
+		privateKey, err := normalizeAccessTokenPrivateKey(keyBytes)
+		if err != nil {
+			return nil, fmt.Errorf("access token key %q: %w", keyID, err)
+		}
+		keys[keyID] = privateKey
+	}
+	return keys, nil
+}
+
+func normalizeAccessTokenPrivateKey(value []byte) (ed25519.PrivateKey, error) {
+	switch len(value) {
+	case ed25519.SeedSize:
+		return ed25519.NewKeyFromSeed(value), nil
+	case ed25519.PrivateKeySize:
+		derived := ed25519.NewKeyFromSeed(value[:ed25519.SeedSize])
+		if !bytes.Equal(derived, value) {
+			return nil, fmt.Errorf("private key is inconsistent")
+		}
+		return append(ed25519.PrivateKey(nil), value...), nil
+	default:
+		return nil, fmt.Errorf("must decode to a 32-byte seed or 64-byte Ed25519 private key")
+	}
+}
+
+func validAccessTokenKeyID(value string) bool {
+	if len(value) < 1 || len(value) > 32 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 func parseRemoteVaultCursorKeys(value string) (map[string][]byte, error) {
