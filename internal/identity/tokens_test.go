@@ -230,3 +230,38 @@ func signRawAccessToken(t *testing.T, private ed25519.PrivateKey, header, claims
 	signature := ed25519.Sign(private, []byte(message))
 	return message + "." + base64.RawURLEncoding.EncodeToString(signature)
 }
+
+func TestTokenManagerRejectsWrongIssuerAndInvalidTimeClaims(t *testing.T) {
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewTokenManager(private, "key-1", "ghif-test", "ghif-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	validClaims := func(issuer string, issuedAt, notBefore, expiresAt time.Time) string {
+		return fmt.Sprintf(`{"iss":%q,"sub":"user-1","aud":["ghif-api"],"exp":%d,"iat":%d,"nbf":%d,"jti":"jti-test","sid":"session-1","scope":"vault:read vault:write"}`,
+			issuer, expiresAt.Unix(), issuedAt.Unix(), notBefore.Unix())
+	}
+	tests := []struct {
+		name   string
+		claims string
+	}{
+		{name: "wrong issuer", claims: validClaims("https://attacker.example", now, now, now.Add(10*time.Minute))},
+		{name: "expired", claims: validClaims("ghif-test", now.Add(-20*time.Minute), now.Add(-20*time.Minute), now.Add(-time.Minute))},
+		{name: "future not before", claims: validClaims("ghif-test", now, now.Add(time.Minute), now.Add(10*time.Minute))},
+		{name: "expiry before issue", claims: validClaims("ghif-test", now, now, now.Add(-time.Second))},
+		{name: "token lifetime exceeds policy", claims: validClaims("ghif-test", now.Add(-time.Minute), now.Add(-time.Minute), now.Add(20*time.Minute))},
+		{name: "future issued at", claims: validClaims("ghif-test", now.Add(time.Minute), now.Add(time.Minute), now.Add(10*time.Minute))},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			raw := signRawAccessToken(t, private, `{"alg":"EdDSA","kid":"key-1","typ":"at+jwt"}`, test.claims)
+			if _, err := manager.Parse(raw); err == nil {
+				t.Fatal("invalid issuer/time claims must be rejected")
+			}
+		})
+	}
+}
