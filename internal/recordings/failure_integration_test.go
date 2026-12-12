@@ -217,9 +217,13 @@ func (r *timeoutAfterPrefixReader) Read(buffer []byte) (int, error) {
 	return 0, injectedReadTimeout{}
 }
 
-func TestUploadPartSlowBodyReturnsTimeoutAndSchedulesCleanup(t *testing.T) {
-	service, _, _, pool, owner, _, ctx := newRecordingIntegration(t)
-	service.store = newFakeStore()
+func TestComposeUploadPartSlowBodyTimeoutAndCleanup(t *testing.T) {
+	suffix, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(suffix, "-", "")[:8]
+	service, _, store, pool, owner, _, ctx, _ := newRecordingIntegrationWithAuthForBucket(t, bucket, true)
 	service.limits.PartBytes = 32
 	audio := syntheticWAV()
 	session, _ := createSyntheticSession(t, service, owner, "slow-upload-timeout-key-0001", audio)
@@ -230,8 +234,9 @@ func TestUploadPartSlowBodyReturnsTimeoutAndSchedulesCleanup(t *testing.T) {
 		int64(len(part)), hex.EncodeToString(partDigest[:])); !errors.Is(err, ErrRequestTimeout) {
 		t.Fatalf("slow upload body error=%v, want ErrRequestTimeout", err)
 	}
-	var partStatus string
-	if err := pool.QueryRow(ctx, "SELECT status FROM upload_parts WHERE session_id=$1 AND part_number=1", session.ID).Scan(&partStatus); err != nil {
+	var partStatus, objectKey string
+	if err := pool.QueryRow(ctx, "SELECT status,object_key FROM upload_parts WHERE session_id=$1 AND part_number=1", session.ID).
+		Scan(&partStatus, &objectKey); err != nil {
 		t.Fatal(err)
 	}
 	if partStatus != "failed" {
@@ -243,5 +248,11 @@ func TestUploadPartSlowBodyReturnsTimeoutAndSchedulesCleanup(t *testing.T) {
 	}
 	if cleanupCount != 1 {
 		t.Fatalf("timed-out upload cleanup jobs=%d, want one durable cleanup job", cleanupCount)
+	}
+	if err := service.ProcessCleanup(ctx); err != nil {
+		t.Fatalf("process cleanup after timed-out upload: %v", err)
+	}
+	if _, err := store.Head(ctx, objectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
+		t.Fatalf("timed-out staging object remains after cleanup: %v", err)
 	}
 }
