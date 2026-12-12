@@ -27,6 +27,7 @@ type Service struct {
 	refreshPepper           []byte
 	remoteVaultReceiptKeyID string
 	remoteVaultReceiptKey   []byte
+	remoteVaultReceiptKeys  map[string][]byte
 }
 
 type IssuedTokens struct {
@@ -60,19 +61,36 @@ func NewService(repository *Repository, delivery OTPDelivery, tokens *TokenManag
 	return &Service{repository: repository, delivery: delivery, tokens: tokens, otpPepper: append([]byte(nil), otpPepper...), refreshPepper: append([]byte(nil), refreshPepper...)}, nil
 }
 
-// NewServiceWithRemoteVaultReceiptKey configures the independent HMAC key used
-// only for Remote Vault deletion receipts. The key is not shared with token,
-// cursor, OTP, refresh, or tombstone cryptographic material.
+// NewServiceWithRemoteVaultReceiptKey configures a single active receipt key.
 func NewServiceWithRemoteVaultReceiptKey(repository *Repository, delivery OTPDelivery, tokens *TokenManager, otpPepper, refreshPepper []byte, keyID string, key []byte) (*Service, error) {
-	if len(key) < 32 || !validRemoteVaultReceiptKeyID(keyID) {
-		return nil, errors.New("invalid Remote Vault receipt HMAC key configuration")
+	return NewServiceWithRemoteVaultReceiptKeySet(repository, delivery, tokens, otpPepper, refreshPepper, keyID, map[string][]byte{keyID: key})
+}
+
+// NewServiceWithRemoteVaultReceiptKeySet configures one active HMAC key and
+// up to three verify-only/overlap keys. New receipts always use the active key;
+// old receipts remain resolvable by the key ID stored with their digest.
+func NewServiceWithRemoteVaultReceiptKeySet(repository *Repository, delivery OTPDelivery, tokens *TokenManager, otpPepper, refreshPepper []byte, activeKeyID string, keys map[string][]byte) (*Service, error) {
+	if !validRemoteVaultReceiptKeyID(activeKeyID) || len(keys) == 0 || len(keys) > 4 {
+		return nil, errors.New("invalid Remote Vault receipt HMAC keyring configuration")
+	}
+	copied := make(map[string][]byte, len(keys))
+	for keyID, key := range keys {
+		if !validRemoteVaultReceiptKeyID(keyID) || len(key) < 32 {
+			return nil, errors.New("receipt key IDs must be valid and each key must contain at least 32 bytes")
+		}
+		copied[keyID] = append([]byte(nil), key...)
+	}
+	activeKey, ok := copied[activeKeyID]
+	if !ok {
+		return nil, errors.New("active receipt key ID is not present in the keyring")
 	}
 	service, err := NewService(repository, delivery, tokens, otpPepper, refreshPepper)
 	if err != nil {
 		return nil, err
 	}
-	service.remoteVaultReceiptKeyID = keyID
-	service.remoteVaultReceiptKey = append([]byte(nil), key...)
+	service.remoteVaultReceiptKeyID = activeKeyID
+	service.remoteVaultReceiptKey = append([]byte(nil), activeKey...)
+	service.remoteVaultReceiptKeys = copied
 	return service, nil
 }
 
