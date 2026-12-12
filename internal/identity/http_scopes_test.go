@@ -91,8 +91,12 @@ func TestJWKSHandlerPublishesOnlyConfiguredPublicKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager, err := NewTokenManagerWithKeySet(
-		map[string]ed25519.PrivateKey{"key-old": oldPrivate, "key-new": newPrivate},
-		"key-new", "ghif-test", "ghif-api",
+		newPrivate, "key-new",
+		map[string]ed25519.PublicKey{
+			"key-old": oldPrivate.Public().(ed25519.PublicKey),
+			"key-new": newPrivate.Public().(ed25519.PublicKey),
+		},
+		"ghif-test", "ghif-api",
 	)
 	if err != nil {
 		t.Fatal(err)
