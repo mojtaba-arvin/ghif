@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "event_id": "7d64e8b0-2b44-4c8f-a5e1-4f4a0f2c1050",
+      "sequence": 50,
+      "event_type": "recording_failed",
+      "occurred_at": "2026-12-12T12:50:00Z",
+      "app_version": "1.2.3",
+      "platform": "android",
+      "properties": {
+        "failure_class": "unknown",
+        "campaign_id": "arbitrary-free-form"
+      }
+    }
+  ]
+}
