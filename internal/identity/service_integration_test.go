@@ -930,6 +930,9 @@ func TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create receipt under active key: %v", err)
 	}
+	if newStatus.DeletionID == "" {
+		t.Fatal("new active-key receipt did not return a deletion ID")
+	}
 	var storedHash []byte
 	var storedKeyID, storedVersion string
 	if err = rotatedService.repository.pool.QueryRow(ctx, `SELECT receipt_hash,receipt_hash_key_id,receipt_hash_version
