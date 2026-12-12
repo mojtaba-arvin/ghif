@@ -512,6 +512,23 @@ func TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation(t *testing.T) {
 	if err != nil || !strings.HasPrefix(newCursor, "v1.next-2026.") {
 		t.Fatalf("new cursor did not use active rotation key: cursor=%q err=%v", newCursor, err)
 	}
+	retired, err := NewMetadataServiceWithCursorKeys(metadataService.pool, time.Hour, "next-2026", map[string][]byte{
+		"next-2026": bytes.Repeat([]byte{0x42}, 32),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = retired.decodeMetadataCursor(first.userID, cursor, 1); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("retired cursor key must fail closed, got %v", err)
+	}
+	unknownKey := strings.Replace(cursor, "test-2026", "missing-2026", 1)
+	if _, err = metadataService.decodeMetadataCursor(first.userID, unknownKey, 1); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("unknown cursor key ID must fail closed, got %v", err)
+	}
+	malformedEncoding := cursor + "="
+	if _, err = metadataService.decodeMetadataCursor(first.userID, malformedEncoding, 1); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("non-canonical cursor encoding must fail closed, got %v", err)
+	}
 
 	originalTTL := metadataService.cursorTTL
 	metadataService.cursorTTL = -time.Second
