@@ -128,6 +128,14 @@ func TestCrashChildProcess(t *testing.T) {
 
 	var err error
 	switch os.Getenv("GHIF_CRASH_TEST_OPERATION") {
+	case "create_session":
+		audio := syntheticWAV()
+		audioDigest := sha256.Sum256(audio)
+		_, err = service.CreateSession(ctx, os.Getenv("GHIF_CRASH_TEST_USER_ID"), os.Getenv("GHIF_CRASH_TEST_DEVICE_ID"),
+			os.Getenv("GHIF_CRASH_TEST_SESSION_ID"), CreateRequest{
+				ContentType: "audio/wav", ExpectedSize: int64(len(audio)),
+				ExpectedSHA256: hex.EncodeToString(audioDigest[:]), DurationMS: 1,
+			})
 	case "upload_part":
 		part := syntheticWAV()[:16]
 		partDigest := sha256.Sum256(part)
@@ -266,4 +274,58 @@ func openCrashTestService(t *testing.T, bucket string) (*Service, *pgxpool.Pool,
 		t.Fatal(err)
 	}
 	return service, pool, ctx
+}
+
+
+func TestComposeIdempotencyCrashRestartRecovery(t *testing.T) {
+	suffix, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(suffix, "-", "")[:8]
+	_, _, _, pool, owner, _, ctx, _ := newRecordingIntegrationWithAuthForBucket(t, bucket, true)
+	const idempotencyKey = "dur013-process-restart-replay-0001"
+
+	runCrashChildOperation(t, "create_session", bucket, owner.userID, owner.deviceID,
+		idempotencyKey, "", "after_create_session_commit")
+
+	var originalSessionID, originalRecordingID string
+	if err = pool.QueryRow(ctx, `SELECT id::text,recording_id::text FROM upload_sessions
+		WHERE user_id=$1 AND device_id=$2 AND idempotency_key=$3`, owner.userID, owner.deviceID, idempotencyKey).
+		Scan(&originalSessionID, &originalRecordingID); err != nil {
+		t.Fatalf("load committed idempotency result after child exit: %v", err)
+	}
+
+	restartedService, restartedPool, restartedCtx := openCrashTestService(t, bucket)
+	audio := syntheticWAV()
+	audioDigest := sha256.Sum256(audio)
+	request := CreateRequest{
+		ContentType: "audio/wav", ExpectedSize: int64(len(audio)),
+		ExpectedSHA256: hex.EncodeToString(audioDigest[:]), DurationMS: 1,
+	}
+	replayed, err := restartedService.CreateSession(restartedCtx, owner.userID, owner.deviceID, idempotencyKey, request)
+	if err != nil {
+		t.Fatalf("DUR-013 retry after process restart: %v", err)
+	}
+	if replayed.ID != originalSessionID || replayed.RecordingID != originalRecordingID {
+		t.Fatalf("restart replay changed resource identity: replay=%+v original_session=%s original_recording=%s",
+			replayed, originalSessionID, originalRecordingID)
+	}
+
+	changed := request
+	changed.DurationMS = 2
+	if _, err = restartedService.CreateSession(restartedCtx, owner.userID, owner.deviceID, idempotencyKey, changed); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("DUR-012 changed payload with same key error=%v, want ErrIdempotencyConflict", err)
+	}
+	var sessionCount, recordingCount int
+	if err = restartedPool.QueryRow(restartedCtx, "SELECT count(*) FROM upload_sessions WHERE user_id=$1 AND device_id=$2 AND idempotency_key=$3",
+		owner.userID, owner.deviceID, idempotencyKey).Scan(&sessionCount); err != nil {
+		t.Fatal(err)
+	}
+	if err = restartedPool.QueryRow(restartedCtx, "SELECT count(*) FROM recordings WHERE id=$1", originalRecordingID).Scan(&recordingCount); err != nil {
+		t.Fatal(err)
+	}
+	if sessionCount != 1 || recordingCount != 1 {
+		t.Fatalf("idempotency conflict created extra resources: sessions=%d recordings=%d", sessionCount, recordingCount)
+	}
 }
