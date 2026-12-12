@@ -24,6 +24,7 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/processing"
 	"github.com/mojtaba-arvin/ghif/internal/recordings"
 	"github.com/mojtaba-arvin/ghif/internal/tombstones"
+	"github.com/mojtaba-arvin/ghif/internal/telemetry"
 )
 
 func main() {
@@ -143,6 +144,15 @@ func main() {
 		v1Routes.Handle("/v1/devices/", identityRoutes)
 		v1Routes.Handle("/v1/account", identityRoutes)
 		v1Routes.Handle("/v1/account/", identityRoutes)
+		if cfg.MobileTelemetryEnabled {
+			telemetryRepository, telemetryErr := telemetry.NewRepository(dbPool)
+			if telemetryErr != nil {
+				logger.Error("mobile telemetry repository initialization failed", "error", telemetryErr)
+				os.Exit(2)
+			}
+			v1Routes.Handle("/v1/telemetry/", telemetry.NewHTTPHandler(telemetryRepository, identityService))
+			logger.Info("optional mobile telemetry ingestion enabled")
+		}
 		if cfg.RemoteVaultAPIEnabled {
 			sessionProjection := identity.NewRemoteVaultVersionHandler(identity.NewRemoteVaultProjectionHandler(identityService))
 			v1Routes.Handle("/remote-vault/", http.StripPrefix("/remote-vault", sessionProjection))
