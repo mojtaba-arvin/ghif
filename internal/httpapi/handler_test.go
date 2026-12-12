@@ -56,7 +56,7 @@ func TestApplicationRoutesIncludeRemoteVaultMount(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	handler := NewHandler(readiness, application)
-	for _, path := range []string{"/v1/session", "/remote-vault/v1/session"} {
+	for _, path := range []string{"/v1/session", "/remote-vault/v1/session", "/.well-known/jwks.json"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusNoContent || response.Header().Get("X-Application-Path") != path {
