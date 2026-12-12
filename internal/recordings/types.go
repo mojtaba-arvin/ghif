@@ -123,6 +123,14 @@ type Service struct {
 	store           objectstore.Store
 	limits          Limits
 	tombstoneWriter RecordingDeletionTombstoneWriter
+	crashHook       func(string)
+}
+
+// crashAt is a nil-by-default fault-injection seam used by process-crash integration tests.
+func (s *Service) crashAt(point string) {
+	if s.crashHook != nil {
+		s.crashHook(point)
+	}
 }
 
 func (s *Service) SetRecordingDeletionTombstoneWriter(writer RecordingDeletionTombstoneWriter) {
