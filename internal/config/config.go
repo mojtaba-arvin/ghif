@@ -52,8 +52,9 @@ type Config struct {
 	RestoreBackupID               string
 	RestoreReconciliationRequired bool
 
-	RecordingMaxBytes    int64
-	RecordingPartBytes   int64
+	RecordingMaxBytes             int64
+	RecordingMaxStagedBytesPerUser int64
+	RecordingPartBytes            int64
 	RecordingMaxParts    int
 	RecordingSessionTTL  time.Duration
 	RecordingRetention   time.Duration
@@ -87,8 +88,9 @@ func Load(getenv func(string) string) (Config, error) {
 		S3Bucket:                 "ghif-audio",
 		S3Region:                 "us-east-1",
 		OTPProvider:              "disabled",
-		RecordingMaxBytes:        512 << 20,
-		RecordingPartBytes:       8 << 20,
+		RecordingMaxBytes:             512 << 20,
+		RecordingMaxStagedBytesPerUser: 3 * (512 << 20),
+		RecordingPartBytes:            8 << 20,
 		RecordingMaxParts:        64,
 		RecordingSessionTTL:      24 * time.Hour,
 		RecordingRetention:       90 * 24 * time.Hour,
@@ -136,6 +138,10 @@ func Load(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("GHIF_RECORDING_MAX_BYTES: %w", err)
 	}
+	cfg.RecordingMaxStagedBytesPerUser, err = parseInt64(getenv("GHIF_RECORDING_MAX_STAGED_BYTES_PER_USER"), cfg.RecordingMaxStagedBytesPerUser)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_RECORDING_MAX_STAGED_BYTES_PER_USER: %w", err)
+	}
 	cfg.RecordingPartBytes, err = parseInt64(getenv("GHIF_RECORDING_PART_BYTES"), cfg.RecordingPartBytes)
 	if err != nil {
 		return Config{}, fmt.Errorf("GHIF_RECORDING_PART_BYTES: %w", err)
@@ -162,10 +168,11 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("GHIF_RECORDING_MAX_DURATION must be a duration")
 		}
 	}
-	if cfg.RecordingMaxBytes < 16 || cfg.RecordingPartBytes < 16 || cfg.RecordingPartBytes > cfg.RecordingMaxBytes ||
+	if cfg.RecordingMaxBytes < 16 || cfg.RecordingMaxStagedBytesPerUser < cfg.RecordingMaxBytes ||
+		cfg.RecordingPartBytes < 16 || cfg.RecordingPartBytes > cfg.RecordingMaxBytes ||
 		cfg.RecordingMaxParts <= 0 || (cfg.RecordingMaxBytes-1)/cfg.RecordingPartBytes+1 > int64(cfg.RecordingMaxParts) ||
 		cfg.RecordingSessionTTL <= 0 || cfg.RecordingRetention <= 0 || cfg.RecordingMaxDuration <= 0 {
-		return Config{}, fmt.Errorf("recording size, part, part-count, session TTL, retention and duration limits must be positive and internally consistent")
+		return Config{}, fmt.Errorf("recording size, per-user staged quota, part, part-count, session TTL, retention and duration limits must be positive and internally consistent")
 	}
 
 	cfg.DatabaseURL = strings.TrimSpace(getenv("GHIF_DATABASE_URL"))
