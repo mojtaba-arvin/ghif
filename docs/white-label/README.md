@@ -29,7 +29,7 @@ The normative JSON Schema is [brand-profile.schema.json](./brand-profile.schema.
 - A display name no longer than 30 printable characters (shared Android/iOS limit).
 - Distinct Android application ID and iOS bundle ID, App Group, Keychain service and background upload-session identifier. The iOS Share Extension ID is derived as `<bundleId>.share`.
 - One palette expressed as opaque `#RRGGBB` values.
-- Versioned Android and iOS asset locations plus SHA-256 digests for every shipped asset bundle.
+- Versioned Android and iOS ZIP archive paths, in-archive resource locations, and SHA-256 digests of the exact archive bytes.
 - Optional public Ghif API origin and public client ID.
 - Independent feature switches for identity/device, telemetry, push and Remote Vault.
 
@@ -48,7 +48,8 @@ The Android Gradle flavor currently accepts these properties:
 | `palette.primary` | `ghifBrandPrimary` |
 | `palette.onPrimary` | `ghifBrandOnPrimary` |
 | `palette.secondary` | `ghifBrandSecondary` |
-| `assets.android.resourceDirectory` | `ghifBrandResDir` |
+| `assets.android.archivePath` | Resolved from the pinned Ghif repository commit; verify SHA-256 before extraction |
+| `assets.android.resourceDirectory` | `ghifBrandResDir` (path inside the verified archive) |
 | `runtime.ghifApiBaseUrl` | `ghifApiBaseUrl` |
 | `runtime.ghifClientId` | `ghifClientId` |
 
@@ -66,7 +67,8 @@ The iOS XcodeGen Ghif configuration accepts:
 | `platforms.ios.keychainService` | `GHIF_REMOTE_VAULT_KEYCHAIN_SERVICE` |
 | `platforms.ios.backgroundSessionIdentifier` | `GHIF_REMOTE_VAULT_BACKGROUND_SESSION_IDENTIFIER` |
 | `palette.primary` | `GHIF_ACCENT_COLOR_HEX` |
-| `assets.ios.assetCatalogPath` | `Apps/Ghif/Resources/BrandAssets.xcassets` |
+| `assets.ios.archivePath` | Resolved from the pinned Ghif repository commit; verify SHA-256 before extraction |
+| `assets.ios.assetCatalogPath` | Path inside the verified iOS archive |
 
 The iOS standalone scheme must remain independent of Ghif settings. App Group, Keychain and background-session namespaces must not collide with standalone identifiers.
 
@@ -78,8 +80,14 @@ Remote Vault is not the Ghif login or analytics API. Its base URL/version is con
 
 ## Asset distribution and integrity
 
+The profile and its archives are published from the same immutable Ghif Git commit. Consumers must pin that commit SHA; never fetch an archive from a moving `main` URL after reading the profile.
+
+- `assets.android.archivePath` and `assets.ios.archivePath` are repository-relative paths to ZIP files at that exact commit.
+- `assets.*.sha256` is the lowercase hexadecimal SHA-256 digest of the complete ZIP file bytes exactly as downloaded, before extraction. It is not a digest of extracted files, a directory listing, or a normalized tree.
+- Verify the digest before opening or extracting the archive. Reject absolute paths, `..` traversal, duplicate normalized paths, symlinks, encrypted entries and entries that escape the destination directory. Apply bounded archive-size and expanded-size limits.
+- `resourceDirectory` and `assetCatalogPath` are paths relative to the root of their respective extracted ZIP archives.
+- Archive paths and bytes are immutable once referenced by a published profile revision. A changed asset bundle requires a new archive path and profile revision (and therefore a new digest).
 - Keep source assets in a reviewed Ghif-owned directory and distribute immutable, versioned archives or pinned repository revisions.
-- Record SHA-256 digests in the profile; consumers verify the digest before packaging.
 - Android must supply adaptive launcher foreground/background and density fallback resources.
 - iOS must supply a valid app icon asset catalog, including an opaque 1024×1024 universal PNG.
 - CI-only neutral icons and example IDs are test fixtures only; they must never be published as production brand assets.

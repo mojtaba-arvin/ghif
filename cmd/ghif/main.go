@@ -111,9 +111,9 @@ func main() {
 		var identityService *identity.Service
 		var serviceErr error
 		if cfg.RemoteVaultAPIEnabled {
-			identityService, serviceErr = identity.NewServiceWithRemoteVaultReceiptKey(
+			identityService, serviceErr = identity.NewServiceWithRemoteVaultReceiptKeySet(
 				identityRepository, delivery, tokenManager, cfg.OTPPepper, cfg.RefreshTokenPepper,
-				cfg.RemoteVaultReceiptActiveKeyID, cfg.RemoteVaultReceiptHMACKey,
+				cfg.RemoteVaultReceiptActiveKeyID, cfg.RemoteVaultReceiptKeys,
 			)
 		} else {
 			identityService, serviceErr = identity.NewService(
@@ -126,7 +126,8 @@ func main() {
 		}
 		if storage != nil {
 			recordingService, serviceErr = recordings.NewService(dbPool, storage, recordings.Limits{
-				MaxBytes: cfg.RecordingMaxBytes, PartBytes: cfg.RecordingPartBytes, MaxParts: cfg.RecordingMaxParts,
+				MaxBytes: cfg.RecordingMaxBytes, MaxStagedBytesPerUser: cfg.RecordingMaxStagedBytesPerUser,
+				PartBytes: cfg.RecordingPartBytes, MaxParts: cfg.RecordingMaxParts,
 				SessionTTL: cfg.RecordingSessionTTL, Retention: cfg.RecordingRetention, MaxDuration: cfg.RecordingMaxDuration,
 			})
 			if serviceErr != nil {

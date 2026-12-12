@@ -31,6 +31,7 @@ type Config struct {
 	RemoteVaultCursorKeys         map[string][]byte
 	RemoteVaultReceiptActiveKeyID string
 	RemoteVaultReceiptHMACKey     []byte
+	RemoteVaultReceiptKeys        map[string][]byte
 	OTPProvider                   string
 	OTPPepper                     []byte
 	RefreshTokenPepper            []byte
@@ -52,12 +53,13 @@ type Config struct {
 	RestoreBackupID               string
 	RestoreReconciliationRequired bool
 
-	RecordingMaxBytes    int64
-	RecordingPartBytes   int64
-	RecordingMaxParts    int
-	RecordingSessionTTL  time.Duration
-	RecordingRetention   time.Duration
-	RecordingMaxDuration time.Duration
+	RecordingMaxBytes              int64
+	RecordingMaxStagedBytesPerUser int64
+	RecordingPartBytes             int64
+	RecordingMaxParts              int
+	RecordingSessionTTL            time.Duration
+	RecordingRetention             time.Duration
+	RecordingMaxDuration           time.Duration
 
 	ProcessingEnabled        bool
 	ProcessingConcurrency    int
@@ -81,28 +83,29 @@ type Config struct {
 
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		HTTPAddr:                 ":8080",
-		ShutdownTimeout:          10 * time.Second,
-		LogLevel:                 slog.LevelInfo,
-		S3Bucket:                 "ghif-audio",
-		S3Region:                 "us-east-1",
-		OTPProvider:              "disabled",
-		RecordingMaxBytes:        512 << 20,
-		RecordingPartBytes:       8 << 20,
-		RecordingMaxParts:        64,
-		RecordingSessionTTL:      24 * time.Hour,
-		RecordingRetention:       90 * 24 * time.Hour,
-		RecordingMaxDuration:     4 * time.Hour,
-		ProcessingConcurrency:    1,
-		ProcessingPollInterval:   15 * time.Second,
-		ProcessingLeaseDuration:  15 * time.Minute,
-		ProcessingRetryBaseDelay: 5 * time.Second,
-		ProcessingRetryMaxDelay:  5 * time.Minute,
-		WorkerHTTPAddr:           ":8081",
-		VoxPipeScope:             "ingestion:read ingestion:write transcript:result:read",
-		VoxPipeTokenTimeout:      10 * time.Second,
-		VoxPipeRequestTimeout:    5 * time.Minute,
-		VoxPipeMaxResponseBytes:  1 << 20,
+		HTTPAddr:                       ":8080",
+		ShutdownTimeout:                10 * time.Second,
+		LogLevel:                       slog.LevelInfo,
+		S3Bucket:                       "ghif-audio",
+		S3Region:                       "us-east-1",
+		OTPProvider:                    "disabled",
+		RecordingMaxBytes:              512 << 20,
+		RecordingMaxStagedBytesPerUser: 3 * (512 << 20),
+		RecordingPartBytes:             8 << 20,
+		RecordingMaxParts:              64,
+		RecordingSessionTTL:            24 * time.Hour,
+		RecordingRetention:             90 * 24 * time.Hour,
+		RecordingMaxDuration:           4 * time.Hour,
+		ProcessingConcurrency:          1,
+		ProcessingPollInterval:         15 * time.Second,
+		ProcessingLeaseDuration:        15 * time.Minute,
+		ProcessingRetryBaseDelay:       5 * time.Second,
+		ProcessingRetryMaxDelay:        5 * time.Minute,
+		WorkerHTTPAddr:                 ":8081",
+		VoxPipeScope:                   "ingestion:read ingestion:write transcript:result:read",
+		VoxPipeTokenTimeout:            10 * time.Second,
+		VoxPipeRequestTimeout:          5 * time.Minute,
+		VoxPipeMaxResponseBytes:        1 << 20,
 	}
 	var err error
 	if raw := getenv("GHIF_HTTP_ADDR"); raw != "" {
@@ -136,6 +139,10 @@ func Load(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("GHIF_RECORDING_MAX_BYTES: %w", err)
 	}
+	cfg.RecordingMaxStagedBytesPerUser, err = parseInt64(getenv("GHIF_RECORDING_MAX_STAGED_BYTES_PER_USER"), cfg.RecordingMaxStagedBytesPerUser)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_RECORDING_MAX_STAGED_BYTES_PER_USER: %w", err)
+	}
 	cfg.RecordingPartBytes, err = parseInt64(getenv("GHIF_RECORDING_PART_BYTES"), cfg.RecordingPartBytes)
 	if err != nil {
 		return Config{}, fmt.Errorf("GHIF_RECORDING_PART_BYTES: %w", err)
@@ -162,10 +169,11 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("GHIF_RECORDING_MAX_DURATION must be a duration")
 		}
 	}
-	if cfg.RecordingMaxBytes < 16 || cfg.RecordingPartBytes < 16 || cfg.RecordingPartBytes > cfg.RecordingMaxBytes ||
+	if cfg.RecordingMaxBytes < 16 || cfg.RecordingMaxStagedBytesPerUser < cfg.RecordingMaxBytes ||
+		cfg.RecordingPartBytes < 16 || cfg.RecordingPartBytes > cfg.RecordingMaxBytes ||
 		cfg.RecordingMaxParts <= 0 || (cfg.RecordingMaxBytes-1)/cfg.RecordingPartBytes+1 > int64(cfg.RecordingMaxParts) ||
 		cfg.RecordingSessionTTL <= 0 || cfg.RecordingRetention <= 0 || cfg.RecordingMaxDuration <= 0 {
-		return Config{}, fmt.Errorf("recording size, part, part-count, session TTL, retention and duration limits must be positive and internally consistent")
+		return Config{}, fmt.Errorf("recording size, per-user staged quota, part, part-count, session TTL, retention and duration limits must be positive and internally consistent")
 	}
 
 	cfg.DatabaseURL = strings.TrimSpace(getenv("GHIF_DATABASE_URL"))
@@ -351,10 +359,28 @@ func Load(getenv func(string) string) (Config, error) {
 		if !validRemoteVaultReceiptKeyID(cfg.RemoteVaultReceiptActiveKeyID) {
 			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID must be a valid key ID")
 		}
-		cfg.RemoteVaultReceiptHMACKey, err = decodeSecret(getenv("GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY"), 32)
-		if err != nil {
-			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY: %w", err)
+		keyringValue := strings.TrimSpace(getenv("GHIF_REMOTE_VAULT_RECEIPT_KEYS"))
+		legacyKeyValue := strings.TrimSpace(getenv("GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY"))
+		if keyringValue != "" && legacyKeyValue != "" {
+			return Config{}, fmt.Errorf("configure GHIF_REMOTE_VAULT_RECEIPT_KEYS or legacy GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY, not both")
 		}
+		if keyringValue != "" {
+			cfg.RemoteVaultReceiptKeys, err = parseRemoteVaultReceiptKeys(keyringValue)
+			if err != nil {
+				return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_KEYS: %w", err)
+			}
+		} else {
+			cfg.RemoteVaultReceiptHMACKey, err = decodeSecret(legacyKeyValue, 32)
+			if err != nil {
+				return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY: %w", err)
+			}
+			cfg.RemoteVaultReceiptKeys = map[string][]byte{cfg.RemoteVaultReceiptActiveKeyID: cfg.RemoteVaultReceiptHMACKey}
+		}
+		activeKey, ok := cfg.RemoteVaultReceiptKeys[cfg.RemoteVaultReceiptActiveKeyID]
+		if !ok {
+			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID must name one key in GHIF_REMOTE_VAULT_RECEIPT_KEYS")
+		}
+		cfg.RemoteVaultReceiptHMACKey = append([]byte(nil), activeKey...)
 	}
 
 	cfg.TombstoneRegisterPath = strings.TrimSpace(getenv("GHIF_TOMBSTONE_REGISTER_PATH"))
@@ -568,6 +594,32 @@ func parseRemoteVaultCursorKeys(value string) (map[string][]byte, error) {
 		key, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil || len(key) != 32 {
 			return nil, fmt.Errorf("cursor key %q must decode to exactly 32 bytes", keyID)
+		}
+		keys[keyID] = key
+	}
+	return keys, nil
+}
+
+func parseRemoteVaultReceiptKeys(value string) (map[string][]byte, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, fmt.Errorf("must contain one or more key-id:base64 entries")
+	}
+	entries := strings.Split(value, ";")
+	if len(entries) > 4 {
+		return nil, fmt.Errorf("at most four receipt keys may be configured during rotation")
+	}
+	keys := make(map[string][]byte, len(entries))
+	for _, entry := range entries {
+		keyID, encoded, ok := strings.Cut(strings.TrimSpace(entry), ":")
+		if !ok || !validRemoteVaultReceiptKeyID(keyID) {
+			return nil, fmt.Errorf("each entry must use a valid key-id:base64 format")
+		}
+		if _, exists := keys[keyID]; exists {
+			return nil, fmt.Errorf("duplicate receipt key ID %q", keyID)
+		}
+		key, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil || len(key) < 32 {
+			return nil, fmt.Errorf("receipt key %q must decode to at least 32 bytes", keyID)
 		}
 		keys[keyID] = key
 	}

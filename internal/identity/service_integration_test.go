@@ -883,3 +883,104 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 		t.Fatalf("Retry-After = %q, want 60", got)
 	}
 }
+
+func TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts(t *testing.T) {
+	oldService, fake, ctx := newIntegrationIdentity(t)
+	oldTokens := requestAndVerify(t, oldService, fake, ctx, "+1 202 555 0141", "192.0.2.141", nil)
+	oldPrincipal, err := oldService.Authenticate(ctx, oldTokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldReceiptBytes := bytes.Repeat([]byte{0x41}, 32)
+	oldReceipt := base64.RawURLEncoding.EncodeToString(oldReceiptBytes)
+	const oldIdempotency = "receipt-rotation-old-retry-0001"
+	oldStatus, err := oldService.RequestRemoteVaultAccountDeletion(ctx, oldPrincipal.UserID, oldReceipt, oldIdempotency)
+	if err != nil {
+		t.Fatalf("create receipt under old key: %v", err)
+	}
+
+	newKey := bytes.Repeat([]byte{0x72}, 32)
+	rotatedService, err := NewServiceWithRemoteVaultReceiptKeySet(
+		oldService.repository, fake, oldService.tokens, oldService.otpPepper, oldService.refreshPepper,
+		"receipt-new", map[string][]byte{
+			"receipt-test": bytes.Repeat([]byte{0x63}, 32),
+			"receipt-new":  newKey,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldReplay, err := rotatedService.ReplayRemoteVaultAccountDeletion(ctx, oldReceipt, oldIdempotency)
+	if err != nil || oldReplay.DeletionID != oldStatus.DeletionID {
+		t.Fatalf("old receipt replay failed during overlap: status=%+v err=%v", oldReplay, err)
+	}
+	oldLookup, err := rotatedService.GetAccountDeletionStatus(ctx, oldReceipt)
+	if err != nil || oldLookup.DeletionID != oldStatus.DeletionID {
+		t.Fatalf("old receipt lookup failed during overlap: status=%+v err=%v", oldLookup, err)
+	}
+
+	newTokens := requestAndVerify(t, rotatedService, fake, ctx, "+1 202 555 0142", "192.0.2.142", nil)
+	newPrincipal, err := rotatedService.Authenticate(ctx, newTokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newReceiptBytes := bytes.Repeat([]byte{0x42}, 32)
+	newReceipt := base64.RawURLEncoding.EncodeToString(newReceiptBytes)
+	newStatus, err := rotatedService.RequestRemoteVaultAccountDeletion(ctx, newPrincipal.UserID, newReceipt, "receipt-rotation-new-retry-0001")
+	if err != nil {
+		t.Fatalf("create receipt under active key: %v", err)
+	}
+	if newStatus.DeletionID == "" {
+		t.Fatal("new active-key receipt did not return a deletion ID")
+	}
+	var storedHash []byte
+	var storedKeyID, storedVersion string
+	if err = rotatedService.repository.pool.QueryRow(ctx, `SELECT receipt_hash,receipt_hash_key_id,receipt_hash_version
+		FROM account_deletion_requests WHERE user_id=$1`, newPrincipal.UserID).Scan(&storedHash, &storedKeyID, &storedVersion); err != nil {
+		t.Fatal(err)
+	}
+	want := remoteVaultReceiptDigest(newKey, newReceiptBytes)
+	if !bytes.Equal(storedHash, want) || storedKeyID != "receipt-new" || storedVersion != "hmac-sha256-v1" {
+		t.Fatalf("new receipt did not use active key: key_id=%q version=%q digest_match=%v", storedKeyID, storedVersion, bytes.Equal(storedHash, want))
+	}
+	if _, err = rotatedService.GetAccountDeletionStatus(ctx, newReceipt); err != nil {
+		t.Fatalf("new receipt lookup failed: %v", err)
+	}
+
+	retiredService, err := NewServiceWithRemoteVaultReceiptKeySet(
+		oldService.repository, fake, oldService.tokens, oldService.otpPepper, oldService.refreshPepper,
+		"receipt-new", map[string][]byte{"receipt-new": newKey},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = retiredService.GetAccountDeletionStatus(ctx, oldReceipt); !errors.Is(err, ErrDeletionReceiptInvalid) {
+		t.Fatalf("retired key must fail closed for old receipts, got %v", err)
+	}
+	if _, err = retiredService.GetAccountDeletionStatus(ctx, newReceipt); err != nil {
+		t.Fatalf("retiring old key invalidated new receipt: %v", err)
+	}
+}
+
+func TestRemoteVaultDeletionReceiptTamperingFailsClosed(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0143", "192.0.2.143", nil)
+	principal, err := service.Authenticate(ctx, tokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptBytes := bytes.Repeat([]byte{0x51}, 32)
+	receipt := base64.RawURLEncoding.EncodeToString(receiptBytes)
+	if _, err = service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, receipt, "receipt-tamper-retry-0001"); err != nil {
+		t.Fatal(err)
+	}
+	tamperedBytes := append([]byte(nil), receiptBytes...)
+	tamperedBytes[0] ^= 0x80
+	tampered := base64.RawURLEncoding.EncodeToString(tamperedBytes)
+	if _, err = service.GetAccountDeletionStatus(ctx, tampered); !errors.Is(err, ErrDeletionReceiptInvalid) {
+		t.Fatalf("tampered deletion receipt error=%v, want ErrDeletionReceiptInvalid", err)
+	}
+	if _, err = service.GetAccountDeletionStatus(ctx, receipt); err != nil {
+		t.Fatalf("tampering attempt invalidated original receipt: %v", err)
+	}
+}

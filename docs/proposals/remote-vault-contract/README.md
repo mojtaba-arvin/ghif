@@ -64,7 +64,7 @@ The current implementation work is tracked in [Issue #99](https://github.com/moj
 
 The adapter now targets Remote Vault contract version 1.0.0-draft.7, merged upstream at a38ebb1007091a7406fea547dfaa8468f66e6d89. The deletion projection's required nullable backup_retention_pending is intentionally null until Ghif has an authoritative durable backup-retention inventory. It must not be changed to zero to make deletion appear complete.
 
-The current main cursor implementation is still unsigned base64url. It is not accepted as production-safe. Upstream contract issue #20 requires AEAD integrity/confidentiality, key ID and rotation overlap, expiry, subject/filter binding, replay semantics and abuse controls. The adapter remains opt-in/default-off until those controls and the shared live vectors pass.
+Ghif PR [#150](https://github.com/mojtaba-arvin/ghif/pull/150) merged AES-256-GCM cursor protection to `main`: version/key ID authenticated as associated data, subject and page-size/filter binding, stable keyset position, issue time, 15-minute expiry, bounded active/previous key overlap and safe same-scope replay. The adapter remains opt-in/default-off. The remaining #20/#109 work is exact shared CRY/PAGE/DEL/ERR live-vector execution, operational key-retention/compromise evidence, and deletion/restart reconciliation; do not describe the merged cursor code as full contract acceptance.
 
 
 ## Lifecycle acceptance update — 2026-12-08
