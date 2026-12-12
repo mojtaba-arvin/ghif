@@ -41,47 +41,52 @@ type JSONWebKeySet struct {
 }
 
 type TokenManager struct {
-	privateKeys map[string]ed25519.PrivateKey
-	publicKeys  map[string]ed25519.PublicKey
-	activeKeyID string
-	issuer      string
-	audience    string
-	ttl         time.Duration
+	signingPrivateKey ed25519.PrivateKey
+	publicKeys        map[string]ed25519.PublicKey
+	activeKeyID       string
+	issuer            string
+	audience          string
+	ttl               time.Duration
 }
 
 func NewTokenManager(privateKey ed25519.PrivateKey, keyID, issuer, audience string) (*TokenManager, error) {
-	return NewTokenManagerWithKeySet(map[string]ed25519.PrivateKey{keyID: privateKey}, keyID, issuer, audience)
+	if len(privateKey) != ed25519.PrivateKeySize {
+		return nil, errors.New("invalid Ed25519 signing private key")
+	}
+	publicKey := privateKey.Public().(ed25519.PublicKey)
+	return NewTokenManagerWithKeySet(privateKey, keyID, map[string]ed25519.PublicKey{keyID: publicKey}, issuer, audience)
 }
 
-// NewTokenManagerWithKeySet configures an out-of-band trusted local key set.
-// All configured keys can verify tokens; only activeKeyID signs new tokens.
-func NewTokenManagerWithKeySet(keys map[string]ed25519.PrivateKey, activeKeyID, issuer, audience string) (*TokenManager, error) {
-	if len(keys) == 0 || len(keys) > 4 || !validTokenKeyID(activeKeyID) || issuer == "" || audience == "" {
-		return nil, errors.New("invalid access token key-set configuration")
+// NewTokenManagerWithKeySet keeps only the active signing private key.
+// Previous keys are supplied as public-only verification keys and can be
+// removed independently when their overlap period ends.
+func NewTokenManagerWithKeySet(signingPrivateKey ed25519.PrivateKey, activeKeyID string, verifyPublicKeys map[string]ed25519.PublicKey, issuer, audience string) (*TokenManager, error) {
+	if len(signingPrivateKey) != ed25519.PrivateKeySize || len(verifyPublicKeys) == 0 || len(verifyPublicKeys) > 4 ||
+		!validTokenKeyID(activeKeyID) || issuer == "" || audience == "" {
+		return nil, errors.New("invalid access token signing or verification key-set configuration")
 	}
-	if _, ok := keys[activeKeyID]; !ok {
-		return nil, errors.New("active access token key ID is not present in the trusted key set")
+	derived := ed25519.NewKeyFromSeed(signingPrivateKey[:ed25519.SeedSize])
+	if !bytes.Equal(derived, signingPrivateKey) {
+		return nil, errors.New("access token signing private key is inconsistent")
 	}
-	privateKeys := make(map[string]ed25519.PrivateKey, len(keys))
-	publicKeys := make(map[string]ed25519.PublicKey, len(keys))
-	for keyID, privateKey := range keys {
-		if !validTokenKeyID(keyID) || len(privateKey) != ed25519.PrivateKeySize {
-			return nil, errors.New("invalid access token key ID or Ed25519 private key")
+	activePublicKey, ok := verifyPublicKeys[activeKeyID]
+	if !ok || !bytes.Equal(activePublicKey, signingPrivateKey.Public().(ed25519.PublicKey)) {
+		return nil, errors.New("active signing key must match its public verification key")
+	}
+	publicKeys := make(map[string]ed25519.PublicKey, len(verifyPublicKeys))
+	for keyID, publicKey := range verifyPublicKeys {
+		if !validTokenKeyID(keyID) || len(publicKey) != ed25519.PublicKeySize {
+			return nil, errors.New("invalid access token key ID or Ed25519 public key")
 		}
-		derived := ed25519.NewKeyFromSeed(privateKey[:ed25519.SeedSize])
-		if !bytes.Equal(derived, privateKey) {
-			return nil, errors.New("access token private key is inconsistent")
-		}
-		privateKeys[keyID] = append(ed25519.PrivateKey(nil), privateKey...)
-		publicKeys[keyID] = append(ed25519.PublicKey(nil), privateKey.Public().(ed25519.PublicKey)...)
+		publicKeys[keyID] = append(ed25519.PublicKey(nil), publicKey...)
 	}
 	return &TokenManager{
-		privateKeys: privateKeys,
-		publicKeys:  publicKeys,
-		activeKeyID: activeKeyID,
-		issuer:      issuer,
-		audience:    audience,
-		ttl:         15 * time.Minute,
+		signingPrivateKey: append(ed25519.PrivateKey(nil), signingPrivateKey...),
+		publicKeys:        publicKeys,
+		activeKeyID:       activeKeyID,
+		issuer:            issuer,
+		audience:          audience,
+		ttl:               15 * time.Minute,
 	}, nil
 }
 
@@ -115,7 +120,7 @@ func (m *TokenManager) IssueWithScopes(userID, sessionID string, scopes []string
 	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims)
 	token.Header["kid"] = m.activeKeyID
 	token.Header["typ"] = "at+jwt"
-	signed, err := token.SignedString(m.privateKeys[m.activeKeyID])
+	signed, err := token.SignedString(m.signingPrivateKey)
 	if err != nil {
 		return "", time.Time{}, err
 	}
