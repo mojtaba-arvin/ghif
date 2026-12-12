@@ -374,3 +374,29 @@ func TestAuthRejectsInvalidAccessTokenVerificationKeySetConfiguration(t *testing
 		})
 	}
 }
+
+
+func TestParseRemoteVaultReceiptKeys(t *testing.T) {
+	validOld := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x31}, 32))
+	validNew := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32))
+	keys, err := parseRemoteVaultReceiptKeys("old-key:" + validOld + ";new-key:" + validNew)
+	if err != nil || len(keys) != 2 || !bytes.Equal(keys["old-key"], bytes.Repeat([]byte{0x31}, 32)) ||
+		!bytes.Equal(keys["new-key"], bytes.Repeat([]byte{0x42}, 32)) {
+		t.Fatalf("valid receipt keyring was not parsed: keys=%d err=%v", len(keys), err)
+	}
+	invalid := []string{
+		"",
+		"missing-separator",
+		"bad key:" + validNew,
+		"duplicate:" + validOld + ";duplicate:" + validNew,
+		"short:" + base64.StdEncoding.EncodeToString([]byte("short")),
+		"one:" + validOld + ";two:" + validOld + ";three:" + validOld + ";four:" + validOld + ";five:" + validOld,
+	}
+	for _, value := range invalid {
+		t.Run(fmt.Sprintf("invalid-%d", len(value)), func(t *testing.T) {
+			if _, err := parseRemoteVaultReceiptKeys(value); err == nil {
+				t.Fatal("invalid receipt keyring must be rejected")
+			}
+		})
+	}
+}
