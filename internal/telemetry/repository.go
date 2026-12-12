@@ -76,10 +76,12 @@ func ValidateBatch(batch BatchRequest, now time.Time) error {
 			return err
 		}
 		recording := e.EventType == "recording_started" || e.EventType == "recording_saved" || e.EventType == "recording_failed"
-		if recording && (e.OperationID == nil || !uuidPattern.MatchString(*e.OperationID)) {
-			return errors.New("recording event requires operation_id")
-		}
-		if !recording && e.OperationID != nil {
+		var operationID string
+		if recording {
+			if len(e.OperationID) == 0 || json.Unmarshal(e.OperationID, &operationID) != nil || !uuidPattern.MatchString(operationID) {
+				return errors.New("recording event requires operation_id")
+			}
+		} else if len(e.OperationID) > 0 {
 			return errors.New("operation_id is not allowed for this event")
 		}
 	}
