@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
+	"fmt"
 	"log/slog"
 	"testing"
 	"time"
@@ -137,7 +138,7 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 		"GHIF_REMOTE_VAULT_CURSOR_KEYS":           "cursor-2026:" + base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_REMOTE_VAULT_CURSOR_ACTIVE_KEY_ID":  "cursor-2026",
 		"GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID": "receipt-2026",
-		"GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY":      base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x41}, 32)),
+		"GHIF_REMOTE_VAULT_RECEIPT_KEYS":          "receipt-old:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x31}, 32)) + ";receipt-2026:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x41}, 32)),
 		"GHIF_DATABASE_URL":                       "postgres://test:test@localhost:5432/ghif?sslmode=disable",
 		"GHIF_AUTH_OTP_PEPPER":                    base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_AUTH_REFRESH_PEPPER":                base64.StdEncoding.EncodeToString(make([]byte, 32)),
@@ -164,17 +165,19 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	if cfg.RemoteVaultCursorActiveKeyID != "cursor-2026" || len(cfg.RemoteVaultCursorKeys["cursor-2026"]) != 32 {
 		t.Fatalf("Remote Vault cursor keyring was not loaded: active=%q keys=%v", cfg.RemoteVaultCursorActiveKeyID, len(cfg.RemoteVaultCursorKeys))
 	}
-	if cfg.RemoteVaultReceiptActiveKeyID != "receipt-2026" || len(cfg.RemoteVaultReceiptHMACKey) != 32 {
-		t.Fatalf("Remote Vault receipt HMAC key was not loaded: active=%q bytes=%d", cfg.RemoteVaultReceiptActiveKeyID, len(cfg.RemoteVaultReceiptHMACKey))
+	if cfg.RemoteVaultReceiptActiveKeyID != "receipt-2026" || len(cfg.RemoteVaultReceiptHMACKey) != 32 ||
+		len(cfg.RemoteVaultReceiptKeys) != 2 || !bytes.Equal(cfg.RemoteVaultReceiptHMACKey, bytes.Repeat([]byte{0x41}, 32)) ||
+		!bytes.Equal(cfg.RemoteVaultReceiptKeys["receipt-old"], bytes.Repeat([]byte{0x31}, 32)) {
+		t.Fatalf("Remote Vault receipt HMAC keyring was not loaded: active=%q keys=%d", cfg.RemoteVaultReceiptActiveKeyID, len(cfg.RemoteVaultReceiptKeys))
 	}
 	delete(values, "GHIF_REMOTE_VAULT_CURSOR_KEYS")
 	if _, err = Load(func(key string) string { return values[key] }); err == nil {
 		t.Fatal("Remote Vault must reject startup without an owner-provided cursor AEAD keyring")
 	}
 	values["GHIF_REMOTE_VAULT_CURSOR_KEYS"] = "cursor-2026:" + base64.StdEncoding.EncodeToString(make([]byte, 32))
-	delete(values, "GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY")
+	delete(values, "GHIF_REMOTE_VAULT_RECEIPT_KEYS")
 	if _, err = Load(func(key string) string { return values[key] }); err == nil {
-		t.Fatal("Remote Vault must reject startup without a dedicated receipt HMAC key")
+		t.Fatal("Remote Vault must reject startup without a dedicated receipt HMAC keyring")
 	}
 }
 
@@ -368,6 +371,31 @@ func TestAuthRejectsInvalidAccessTokenVerificationKeySetConfiguration(t *testing
 			test.mutate(values)
 			if _, err := Load(func(key string) string { return values[key] }); err == nil {
 				t.Fatal("invalid access token verification configuration must fail closed")
+			}
+		})
+	}
+}
+
+func TestParseRemoteVaultReceiptKeys(t *testing.T) {
+	validOld := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x31}, 32))
+	validNew := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32))
+	keys, err := parseRemoteVaultReceiptKeys("old-key:" + validOld + ";new-key:" + validNew)
+	if err != nil || len(keys) != 2 || !bytes.Equal(keys["old-key"], bytes.Repeat([]byte{0x31}, 32)) ||
+		!bytes.Equal(keys["new-key"], bytes.Repeat([]byte{0x42}, 32)) {
+		t.Fatalf("valid receipt keyring was not parsed: keys=%d err=%v", len(keys), err)
+	}
+	invalid := []string{
+		"",
+		"missing-separator",
+		"bad key:" + validNew,
+		"duplicate:" + validOld + ";duplicate:" + validNew,
+		"short:" + base64.StdEncoding.EncodeToString([]byte("short")),
+		"one:" + validOld + ";two:" + validOld + ";three:" + validOld + ";four:" + validOld + ";five:" + validOld,
+	}
+	for _, value := range invalid {
+		t.Run(fmt.Sprintf("invalid-%d", len(value)), func(t *testing.T) {
+			if _, err := parseRemoteVaultReceiptKeys(value); err == nil {
+				t.Fatal("invalid receipt keyring must be rejected")
 			}
 		})
 	}

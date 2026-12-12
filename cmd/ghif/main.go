@@ -111,9 +111,9 @@ func main() {
 		var identityService *identity.Service
 		var serviceErr error
 		if cfg.RemoteVaultAPIEnabled {
-			identityService, serviceErr = identity.NewServiceWithRemoteVaultReceiptKey(
+			identityService, serviceErr = identity.NewServiceWithRemoteVaultReceiptKeySet(
 				identityRepository, delivery, tokenManager, cfg.OTPPepper, cfg.RefreshTokenPepper,
-				cfg.RemoteVaultReceiptActiveKeyID, cfg.RemoteVaultReceiptHMACKey,
+				cfg.RemoteVaultReceiptActiveKeyID, cfg.RemoteVaultReceiptKeys,
 			)
 		} else {
 			identityService, serviceErr = identity.NewService(
