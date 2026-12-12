@@ -1,4 +1,12 @@
 # Ghif roadmap (2026-12)
+## Current upload durability status — 2026-12-12 (after PR #206)
+
+- PR [#204](https://github.com/mojtaba-arvin/ghif/pull/204) merged at `6e5fa7439d596140cbc614c8e90e48b16b0327c6` and covers hard process termination/restart at the part-object write and durable part-receipt boundaries (DUR-004..005).
+- PR [#206](https://github.com/mojtaba-arvin/ghif/pull/206) merged to protected `main` at `99824db26944ee1682f00b3794bea01b15ad8768`; exact PR head was `943f90dc04ea109adbf47a991cb6d9a29dcc470d`. Its subprocess tests cover interrupted finalization claim, final-object write before metadata publication, committed finalization before response, cleanup claim, object deletion, and cleanup ledger completion (DUR-006..010).
+- Exact-head PR policy checks passed, including Go race/unit/integration tests, disposable PostgreSQL/MinIO Compose E2E, multi-architecture container-image validation, branch/commit policy and the aggregate `Pull request policy gate` ([run #48958297250](https://github.com/mojtaba-arvin/ghif/actions/runs/48958297250)). The live Kotlin/Swift adapter run also passed ([run #48958297247](https://github.com/mojtaba-arvin/ghif/actions/runs/48958297247)). Documentation validation was skipped because the PR changed no documentation; it was not a required check for that code-only PR.
+- The unique branch `test/issue-194-finalization-cleanup-crash` was merged through PR #206 and is no longer present in the remote branch inventory. Its three commits remain reachable through the merged PR history.
+- Issue [#194](https://github.com/mojtaba-arvin/ghif/issues/194) remains open. This is not completion of DUR-001..015. Next: reconcile exact vector definitions for DUR-001..003 against the pinned contract profile; test acknowledgement behavior under database failure (DUR-011), idempotency replay and conflicting-key/payload behavior (DUR-012..013), concurrent quota races (DUR-014), and bounded streaming/memory behavior (DUR-015). Keep the issue open until every vector has an executable assertion and exact-head disposable PostgreSQL/MinIO evidence. No production RPO/RTO or stable-v1 conformance claim follows from these CI runs.
+
 
 ## Current receipt-security status — 2026-12-12
 
