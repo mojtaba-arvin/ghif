@@ -61,6 +61,12 @@ class MobileTelemetryContractTests(unittest.TestCase):
             [{"operatorBearerAuth": []}],
         )
 
+    def test_kpi_report_schema_rejects_user_dimensions(self) -> None:
+        from scripts.check_mobile_telemetry_contract import validate_kpi_fixture
+
+        self.assertEqual(validate_kpi_fixture("valid-kpi-report.json"), [])
+        self.assertTrue(validate_kpi_fixture("invalid-kpi-user-dimension.json"))
+
     def test_kpi_definitions_distinguish_install_from_activation(self) -> None:
         from pathlib import Path
 
