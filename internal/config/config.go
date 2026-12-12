@@ -306,8 +306,8 @@ func Load(getenv func(string) string) (Config, error) {
 			}
 			cfg.AccessTokenActiveKeyID = activeKeyID
 		default:
-			if legacyKeyRaw == "" || legacyKeyID == "" {
-				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_KEYS/GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID or legacy GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY/GHIF_AUTH_ACCESS_TOKEN_KEY_ID are required")
+			if legacyKeyRaw == "" || !validAccessTokenKeyID(legacyKeyID) {
+				return Config{}, fmt.Errorf("GHIF_AUTH_ACCESS_TOKEN_KEYS/GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID or a valid legacy GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY/GHIF_AUTH_ACCESS_TOKEN_KEY_ID pair are required")
 			}
 			privateKeyBytes, keyErr := decodeSecret(legacyKeyRaw, 32)
 			if keyErr != nil {
