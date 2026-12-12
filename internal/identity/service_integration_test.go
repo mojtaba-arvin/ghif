@@ -884,7 +884,6 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 	}
 }
 
-
 func TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts(t *testing.T) {
 	oldService, fake, ctx := newIntegrationIdentity(t)
 	oldTokens := requestAndVerify(t, oldService, fake, ctx, "+1 202 555 0141", "192.0.2.141", nil)
@@ -905,7 +904,7 @@ func TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts(t *testing.T) {
 		oldService.repository, fake, oldService.tokens, oldService.otpPepper, oldService.refreshPepper,
 		"receipt-new", map[string][]byte{
 			"receipt-test": bytes.Repeat([]byte{0x63}, 32),
-			"receipt-new": newKey,
+			"receipt-new":  newKey,
 		},
 	)
 	if err != nil {
