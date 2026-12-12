@@ -1,4 +1,13 @@
 # Ghif roadmap (2026-12)
+
+## Mobile white-label delivery — 2026-12-12
+
+- Ghif issue [#208](https://github.com/mojtaba-arvin/ghif/issues/208) tracks the canonical mobile brand-profile contract and owner-supplied production identity/assets.
+- The canonical `ghif.brand-profile/v1` schema and Android/iOS consumer mapping are published on `main` by [PR #210](https://github.com/mojtaba-arvin/ghif/pull/210), merged at `78ffdc895db91387106ba02be1448cfa6b779570`. The profile covers platform identifiers, shared palette, asset SHA-256 integrity, public Ghif API configuration and independent optional feature switches.
+- Android [PR #262](https://github.com/mojtaba-arvin/android-sim-call-recorder/pull/262) carries the standalone/Ghif Gradle flavors onto the latest mainline; exact-head CI is pending. The prior PR #256 was superseded and closed without deleting its original branch/history.
+- iOS [PR #260](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/260) merged the isolated Ghif scheme/configuration at `ac74c519c01db68a57eed1e53652ef5022778310`; [PR #266](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/266) merged the link to the canonical profile at `2de39330c91aa7ba225b93e104a60670d18db30c`.
+- Real production application/bundle identifiers, App Group and Keychain/background namespaces, approved palette, logos/icons and immutable asset bundle digests have not been supplied. CI-only fixtures are not production branding; no branded production package is claimed.
+- Ghif [#174](https://github.com/mojtaba-arvin/ghif/issues/174) and [#175](https://github.com/mojtaba-arvin/ghif/issues/175) remain open for mobile identity/device and privacy-safe telemetry APIs. Client adapters must not invent endpoints or event schemas. Remote Vault remains a separate optional backup/restore contract; its draft status does not block white-label packaging.
 ## Current upload durability status — 2026-12-12 (after PR #206)
 
 - PR [#204](https://github.com/mojtaba-arvin/ghif/pull/204) merged at `6e5fa7439d596140cbc614c8e90e48b16b0327c6` and covers hard process termination/restart at the part-object write and durable part-receipt boundaries (DUR-004..005).
