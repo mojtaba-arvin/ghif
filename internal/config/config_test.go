@@ -183,7 +183,8 @@ func TestRecordingLimitsDefaultsAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.RecordingMaxBytes != 512<<20 || cfg.RecordingPartBytes != 8<<20 || cfg.RecordingMaxParts != 64 {
+	if cfg.RecordingMaxBytes != 512<<20 || cfg.RecordingMaxStagedBytesPerUser != 3*(512<<20) ||
+		cfg.RecordingPartBytes != 8<<20 || cfg.RecordingMaxParts != 64 {
 		t.Fatalf("unexpected recording size defaults: %+v", cfg)
 	}
 	if cfg.RecordingSessionTTL != 24*time.Hour || cfg.RecordingRetention != 90*24*time.Hour || cfg.RecordingMaxDuration != 4*time.Hour {
@@ -196,6 +197,18 @@ func TestRecordingLimitsDefaultsAndValidation(t *testing.T) {
 	}
 	if _, err = Load(func(key string) string { return values[key] }); err == nil {
 		t.Fatal("inconsistent max bytes / part size / part count must be rejected")
+	}
+	quotaValues := map[string]string{
+		"GHIF_RECORDING_MAX_BYTES": "100",
+		"GHIF_RECORDING_MAX_STAGED_BYTES_PER_USER": "99",
+	}
+	if _, err = Load(func(key string) string { return quotaValues[key] }); err == nil {
+		t.Fatal("per-user staged quota below one maximum-sized upload must be rejected")
+	}
+	quotaValues["GHIF_RECORDING_MAX_STAGED_BYTES_PER_USER"] = "300"
+	cfg, err = Load(func(key string) string { return quotaValues[key] })
+	if err != nil || cfg.RecordingMaxStagedBytesPerUser != 300 {
+		t.Fatalf("explicit per-user staged quota was not loaded: cfg=%+v err=%v", cfg, err)
 	}
 }
 
