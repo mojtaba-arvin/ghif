@@ -76,6 +76,7 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 		_ = s.FailPart(ctx, work, "object_put_failed")
 		return PartReceipt{}, ErrStorageUnavailable
 	}
+	s.crashAt("after_part_object_put")
 	if reader.size != work.ExpectedSize || !strings.EqualFold(reader.SHA256(), work.ExpectedHash) {
 		_ = s.FailPart(ctx, work, "part_checksum_mismatch")
 		return PartReceipt{}, ErrChecksumMismatch
@@ -89,6 +90,7 @@ func (s *Service) UploadPart(ctx context.Context, userID, deviceID, sessionID st
 	if err = s.CompletePart(ctx, work, info); err != nil {
 		return PartReceipt{}, err
 	}
+	s.crashAt("after_part_complete")
 	return PartReceipt{PartNumber: partNumber, Size: work.ExpectedSize, SHA256: work.ExpectedHash, Status: "stored"}, nil
 }
 
@@ -124,6 +126,7 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 	if err != nil {
 		return Recording{}, err
 	}
+	s.crashAt("after_finalize_claim")
 	if work.AlreadyCompleted || work.InProgress {
 		return work.Recording, nil
 	}
@@ -137,7 +140,12 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 			}
 			return Recording{}, validationErr
 		}
-		return s.CompleteFinalize(ctx, work, head)
+		recording, completeErr := s.CompleteFinalize(ctx, work, head)
+		if completeErr != nil {
+			return Recording{}, completeErr
+		}
+		s.crashAt("after_finalize_complete")
+		return recording, nil
 	}
 	if headErr != nil && !errors.Is(headErr, objectstore.ErrObjectNotFound) {
 		return Recording{}, ErrStorageUnavailable
@@ -177,6 +185,7 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 	if err != nil {
 		return Recording{}, ErrStorageUnavailable
 	}
+	s.crashAt("after_final_object_put")
 	if reader.size != work.Session.ExpectedSize || !strings.EqualFold(reader.SHA256(), work.Session.ExpectedSHA256) {
 		_ = s.FailFinalize(ctx, work, "recording_checksum_mismatch")
 		return Recording{}, ErrChecksumMismatch
@@ -198,7 +207,12 @@ func (s *Service) Finalize(ctx context.Context, userID, deviceID, sessionID stri
 		}
 		return Recording{}, validationErr
 	}
-	return s.CompleteFinalize(ctx, work, info)
+	recording, completeErr := s.CompleteFinalize(ctx, work, info)
+	if completeErr != nil {
+		return Recording{}, completeErr
+	}
+	s.crashAt("after_finalize_complete")
+	return recording, nil
 }
 
 func (s *Service) ProcessCleanup(ctx context.Context) error {
@@ -241,10 +255,12 @@ func (s *Service) processCleanup(ctx context.Context, onlyRecordingID string) er
 	if err != nil {
 		return err
 	}
+	s.crashAt("after_cleanup_claim")
 	if err = deleteObject(ctx, s.store, key); err != nil && !errors.Is(err, objectstore.ErrObjectNotFound) {
 		_ = s.RetryCleanup(ctx, jobID, leaseToken, "storage_delete_failed")
 		return ErrStorageUnavailable
 	}
+	s.crashAt("after_cleanup_object_delete")
 	_, err = s.store.Head(ctx, key)
 	if err == nil {
 		_ = s.RetryCleanup(ctx, jobID, leaseToken, "object_still_present")
@@ -254,7 +270,11 @@ func (s *Service) processCleanup(ctx context.Context, onlyRecordingID string) er
 		_ = s.RetryCleanup(ctx, jobID, leaseToken, "storage_head_failed")
 		return ErrStorageUnavailable
 	}
-	return s.CompleteCleanup(ctx, jobID, key, recordingID, leaseToken)
+	if err = s.CompleteCleanup(ctx, jobID, key, recordingID, leaseToken); err != nil {
+		return err
+	}
+	s.crashAt("after_cleanup_complete")
+	return nil
 }
 
 func (s *Service) RecoverFinalizations(ctx context.Context) error {
