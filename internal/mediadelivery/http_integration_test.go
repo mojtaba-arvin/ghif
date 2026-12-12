@@ -406,23 +406,35 @@ func TestMediaDeliveryCancellationClosesReaderAndReleasesDeletionLock(t *testing
 }
 
 func TestParseRangeEnforcesSingleBoundedRange(t *testing.T) {
-	if got, ok := parseRange("bytes=10-19", 100); !ok || got != (byteRange{start: 10, end: 19}) {
+	if got, ok, oversized := parseRange("bytes=10-19", 100); !ok || oversized || got != (byteRange{start: 10, end: 19}) {
 		t.Fatalf("unexpected explicit range: got=%+v ok=%v", got, ok)
 	}
-	if got, ok := parseRange("bytes=-10", 100); !ok || got != (byteRange{start: 90, end: 99}) {
+	if got, ok, oversized := parseRange("bytes=-10", 100); !ok || oversized || got != (byteRange{start: 90, end: 99}) {
 		t.Fatalf("unexpected suffix range: got=%+v ok=%v", got, ok)
 	}
-	if got, ok := parseRange("bytes=90-", 100); !ok || got != (byteRange{start: 90, end: 99}) {
+	if got, ok, oversized := parseRange("bytes=90-", 100); !ok || oversized || got != (byteRange{start: 90, end: 99}) {
 		t.Fatalf("unexpected open-ended range: got=%+v ok=%v", got, ok)
 	}
-	if _, ok := parseRange("bytes=0-8388608", 16<<20); ok {
+	if _, ok, oversized := parseRange("bytes=0-8388608", 16<<20); ok || !oversized {
 		t.Fatal("range larger than 8 MiB must be rejected")
 	}
-	if _, ok := parseRange("bytes=0-1,2-3", 100); ok {
+	if _, ok, oversized := parseRange("bytes=0-1,2-3", 100); ok || oversized {
 		t.Fatal("multiple ranges must be rejected")
 	}
-	if _, ok := parseRange("bytes=100-101", 100); ok {
+	if _, ok, oversized := parseRange("bytes=100-101", 100); ok || oversized {
 		t.Fatal("unsatisfiable range must be rejected")
+	}
+	oversizedRequest := httptest.NewRequest(http.MethodGet, "/v1/recordings/"+"00000000-0000-4000-8000-000000000001"+"/content", nil)
+	oversizedRequest.Header.Set("Range", "bytes=0-8388608")
+	_, ranged, oversized, valid := requestedRange(oversizedRequest, "\"etag\"", 16<<20)
+	if !valid || ranged || !oversized {
+		t.Fatalf("oversized range must be distinguished from malformed range: ranged=%v oversized=%v valid=%v", ranged, oversized, valid)
+	}
+	invalidRequest := httptest.NewRequest(http.MethodGet, "/v1/recordings/"+"00000000-0000-4000-8000-000000000001"+"/content", nil)
+	invalidRequest.Header.Set("Range", "bytes=0-1,2-3")
+	_, ranged, oversized, valid = requestedRange(invalidRequest, "\"etag\"", 100)
+	if valid || ranged || oversized {
+		t.Fatalf("malformed range must remain distinct from size limit: ranged=%v oversized=%v valid=%v", ranged, oversized, valid)
 	}
 }
 
