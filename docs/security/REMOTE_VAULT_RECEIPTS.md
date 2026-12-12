@@ -29,14 +29,16 @@ not attempt to re-hash or rewrite those rows. Status lookup, replay and
 idempotent retries accept the legacy digest only for those existing records.
 New requests in an adapter-enabled deployment use HMAC-SHA-256.
 
-## Key lifecycle limitation
+## Key lifecycle and rotation
 
-The current implementation supports one active receipt HMAC key only. It does
-not support overlapping keys or key rotation. Changing the key or key ID while
-HMAC-backed deletion rows remain will make those receipts unresolvable; keep
-the exact key material and ID backed up and unchanged. Startup requires an
-explicit key and ID and fails closed if either is missing. Do not rotate until
-a reviewed key-ring and row-key-ID lookup design is implemented.
+Configure:
+- `GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID`: the key ID used for newly created receipts.
+- `GHIF_REMOTE_VAULT_RECEIPT_KEYS`: semicolon-separated `key-id:base64-key` entries, with at most four keys. Each key must decode to at least 32 bytes.
+- The legacy `GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY` remains accepted only as a single-key compatibility input. Do not configure it together with the keyring variable.
+
+The active key is used for every new receipt. All configured keys are verification-only candidates for existing records, selected by the immutable `receipt_hash_key_id` stored with each row. During planned rotation, add the new key and make it active while retaining every previous key. Remove an old key only after every receipt associated with it has expired or has been explicitly invalidated through an approved recovery process. Since raw receipts are never stored, old HMAC digests cannot be re-keyed.
+
+The keyring is bounded to four entries. Unknown/retired key IDs fail closed. Emergency compromise requires removing the compromised key from the keyring; receipts bound to it become unavailable and require the documented account-recovery path. Keep backups and disaster-recovery copies consistent with the key-retention policy. The Remote Vault adapter remains disabled by default and startup requires an explicit active key present in the owner-provided keyring.
 
 ## Receipt polling and invalid-attempt controls
 
