@@ -22,6 +22,7 @@ var (
 	ErrMissingParts        = errors.Join(ErrConflict, errors.New("upload is missing one or more durable parts"))
 	ErrStateConflict       = errors.New("recording lifecycle state conflict")
 	ErrTooLarge            = errors.New("recording upload too large")
+	ErrQuotaExceeded       = errors.New("per-user staged upload quota exceeded")
 	ErrChecksumMismatch    = errors.New("recording checksum mismatch")
 	ErrStorageUnavailable  = errors.New("recording storage unavailable")
 	ErrRequestTimeout      = errors.New("recording request body read timed out")
@@ -30,12 +31,13 @@ var (
 )
 
 type Limits struct {
-	MaxBytes    int64
-	PartBytes   int64
-	MaxParts    int
-	SessionTTL  time.Duration
-	Retention   time.Duration
-	MaxDuration time.Duration
+	MaxBytes              int64
+	MaxStagedBytesPerUser int64
+	PartBytes             int64
+	MaxParts              int
+	SessionTTL            time.Duration
+	Retention             time.Duration
+	MaxDuration           time.Duration
 }
 
 type CreateRequest struct {
@@ -144,6 +146,15 @@ func NewService(pool *pgxpool.Pool, store objectstore.Store, limits Limits) (*Se
 		(limits.MaxBytes-1)/limits.PartBytes+1 > int64(limits.MaxParts) ||
 		limits.SessionTTL <= 0 || limits.Retention <= 0 || limits.MaxDuration <= 0 {
 		return nil, errors.New("invalid recording service dependencies or limits")
+	}
+	if limits.MaxStagedBytesPerUser == 0 {
+		if limits.MaxBytes > int64(^uint64(0)>>1)/3 {
+			return nil, errors.New("per-user staged upload quota overflows")
+		}
+		limits.MaxStagedBytesPerUser = limits.MaxBytes * 3
+	}
+	if limits.MaxStagedBytesPerUser < limits.MaxBytes {
+		return nil, errors.New("per-user staged upload quota must be at least one maximum-sized upload")
 	}
 	return &Service{pool: pool, store: store, limits: limits}, nil
 }
