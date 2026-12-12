@@ -547,6 +547,10 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
+              },
+              "denominator": {
+                "type": "number",
+                "minimum": 1
               }
             }
           }
