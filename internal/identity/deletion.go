@@ -601,3 +601,58 @@ func (r *Repository) AccountDeletionStatusByReceiptHashes(ctx context.Context, r
 	}
 	return status, nil
 }
+
+func (r *Repository) AccountDeletionStatusByReceiptCandidates(ctx context.Context, candidates map[string][]byte, legacyReceiptHash []byte) (AccountDeletionStatus, error) {
+	for _, digest := range candidates {
+		status, err := r.AccountDeletionStatusByReceiptHashes(ctx, digest, nil)
+		if err == nil || !errors.Is(err, ErrDeletionReceiptInvalid) {
+			return status, err
+		}
+	}
+	if len(legacyReceiptHash) == sha256.Size {
+		return r.AccountDeletionStatusByReceiptHashes(ctx, legacyReceiptHash, nil)
+	}
+	return AccountDeletionStatus{}, ErrDeletionReceiptInvalid
+}
+
+func (r *Repository) VerifyAccountDeletionIdempotencyWithReceiptKeys(ctx context.Context, candidates map[string][]byte, legacyReceiptHash, idempotencyHash []byte) error {
+	if len(candidates) == 0 || len(candidates) > 4 || (len(legacyReceiptHash) != 0 && len(legacyReceiptHash) != sha256.Size) || len(idempotencyHash) != sha256.Size {
+		return ErrDeletionReceiptInvalid
+	}
+	var storedHash, storedIdempotencyHash []byte
+	var storedVersion string
+	var storedKeyID *string
+	err := r.pool.QueryRow(ctx, `SELECT receipt_hash,receipt_hash_version,receipt_hash_key_id,idempotency_key_hash
+		FROM account_deletion_requests WHERE receipt_hash = ANY($1::bytea[]) OR ($2::bytea IS NOT NULL AND receipt_hash=$2) LIMIT 1`,
+		byteaCandidates(candidates), nullableBytea(legacyReceiptHash)).Scan(&storedHash, &storedVersion, &storedKeyID, &storedIdempotencyHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrDeletionReceiptInvalid
+	}
+	if err != nil {
+		return fmt.Errorf("verify account deletion replay: %w", err)
+	}
+	matched := false
+	if storedVersion == "hmac-sha256-v1" && storedKeyID != nil {
+		if candidate, ok := candidates[*storedKeyID]; ok {
+			matched = subtle.ConstantTimeCompare(storedHash, candidate) == 1
+		}
+	} else if storedVersion == "sha256-v0" && len(legacyReceiptHash) == sha256.Size {
+		matched = subtle.ConstantTimeCompare(storedHash, legacyReceiptHash) == 1
+	}
+	if !matched {
+		return ErrDeletionReceiptInvalid
+	}
+	if len(storedIdempotencyHash) != sha256.Size || subtle.ConstantTimeCompare(storedIdempotencyHash, idempotencyHash) != 1 {
+		return ErrDeletionConflict
+	}
+	return nil
+}
+
+func byteaCandidates(candidates map[string][]byte) [][]byte {
+	values := make([][]byte, 0, len(candidates))
+	for _, digest := range candidates {
+		values = append(values, digest)
+	}
+	return values
+}
+
