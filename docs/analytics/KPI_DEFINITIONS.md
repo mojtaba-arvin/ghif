@@ -45,7 +45,7 @@ The cohort key is the account's first accepted `app_opened` timestamp, using the
 
 ## Aggregate reporting API
 
-The draft reporting endpoint is `GET /v1/telemetry/kpis`. It uses a separate operator-provisioned `GHIF_TELEMETRY_OPERATOR_KEY`, never a mobile-user access token. The key is self-hosted operator configuration and must be compared in constant time; it is not returned by any API.
+The draft reporting endpoint is `GET /v1/telemetry/kpis`. It is available only when `GHIF_MOBILE_TELEMETRY_ENABLED=true` and uses a separate operator-provisioned `GHIF_TELEMETRY_OPERATOR_KEY` (32-byte high-entropy base64url secret), never a mobile-user access token. The key is compared in constant time and is never logged or returned.
 
 - Required `from` and `to` timestamps define a maximum 400-day window.
 - Optional `group_by` accepts only `date`, `platform` and `app_version`.
