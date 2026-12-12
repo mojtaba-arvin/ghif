@@ -1,7 +1,8 @@
 # Ghif white-label brand profile contract
 
-**Contract:** `ghif.brand-profile/v1`  
-**Owner:** Ghif  
+**Contract:** `ghif.brand-profile/v1`
+
+**Owner:** Ghif
 **Consumers:** `android-sim-call-recorder` and `ios-sim-call-recorder`
 
 This is the canonical, versioned build-time contract for the Ghif product identity. Mobile repositories own their build systems and validate the profile; they must not invent production identifiers or copy divergent brand values into separate documentation.
