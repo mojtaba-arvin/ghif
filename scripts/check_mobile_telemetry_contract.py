@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Validate the draft mobile telemetry OpenAPI contract and synthetic fixtures."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import yaml
+from jsonschema import Draft202012Validator, FormatChecker
+
+ROOT = Path(__file__).resolve().parents[1]
+CONTRACT_PATH = ROOT / "docs/contracts/MOBILE_TELEMETRY_V1.yaml"
+SCHEMA_PATH = ROOT / "docs/contracts/MOBILE_TELEMETRY_EVENT_V1.schema.json"
+FIXTURE_DIR = ROOT / "tests/fixtures/mobile-telemetry-v1"
+
+
+def load_contract() -> dict[str, Any]:
+    with CONTRACT_PATH.open(encoding="utf-8") as handle:
+        contract = yaml.safe_load(handle)
+    if not isinstance(contract, dict) or contract.get("openapi") != "3.1.0":
+        raise ValueError("telemetry contract must be an OpenAPI 3.1 document")
+    if contract.get("info", {}).get("version") != "1.0.0-draft.1":
+        raise ValueError("telemetry contract version must remain 1.0.0-draft.1")
+    operation = contract.get("paths", {}).get("/v1/telemetry/events", {}).get("post")
+    if not operation:
+        raise ValueError("POST /v1/telemetry/events is required")
+    if operation.get("security") != [{"bearerAuth": []}]:
+        raise ValueError("telemetry ingestion must require bearer authentication")
+    request_ref = operation.get("requestBody", {}).get("content", {}).get(
+        "application/json", {}
+    ).get("schema", {}).get("$ref")
+    if request_ref != "./MOBILE_TELEMETRY_EVENT_V1.schema.json#/$defs/EventBatchRequest":
+        raise ValueError("telemetry request must reference the canonical event schema")
+    response_ref = operation.get("responses", {}).get("200", {}).get("content", {}).get(
+        "application/json", {}
+    ).get("schema", {}).get("$ref")
+    if response_ref != "./MOBILE_TELEMETRY_EVENT_V1.schema.json#/$defs/EventBatchReceipt":
+        raise ValueError("telemetry response must reference the canonical receipt schema")
+    policy = contract.get("x-ghif-telemetry-policy", {})
+    if policy.get("request", {}).get("max_events_per_batch") != 50:
+        raise ValueError("batch bound must remain explicit")
+    if policy.get("retention", {}).get("raw_events") != "P90D":
+        raise ValueError("raw event retention must remain explicit")
+    return contract
+
+
+def load_schema() -> dict[str, Any]:
+    with SCHEMA_PATH.open(encoding="utf-8") as handle:
+        schema = json.load(handle)
+    Draft202012Validator.check_schema(schema)
+    return schema
+
+
+def load_fixture(name: str) -> dict[str, Any]:
+    with (FIXTURE_DIR / name).open(encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def validate_fixture(name: str) -> list[str]:
+    schema = load_schema()["$defs"]["EventBatchRequest"]
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    errors = sorted(validator.iter_errors(load_fixture(name)), key=lambda error: list(error.path))
+    return [error.message for error in errors]
+
+
+def main() -> int:
+    load_contract()
+    valid = ("valid-batch.json", "out-of-order-batch.json", "duplicate-batch.json")
+    invalid = (
+        "forbidden-property-batch.json",
+        "client-supplied-owner-batch.json",
+        "free-form-property-batch.json",
+    )
+    for name in valid:
+        errors = validate_fixture(name)
+        if errors:
+            raise SystemExit(f"{name} unexpectedly invalid: {errors}")
+    for name in invalid:
+        if not validate_fixture(name):
+            raise SystemExit(f"{name} unexpectedly valid")
+    print(
+        "mobile telemetry contract valid: 3 valid fixtures, 3 rejected fixtures, "
+        "OpenAPI route/security/retention policy verified"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
