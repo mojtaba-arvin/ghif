@@ -200,6 +200,8 @@ func TestRecordingLimitsDefaultsAndValidation(t *testing.T) {
 	}
 	quotaValues := map[string]string{
 		"GHIF_RECORDING_MAX_BYTES":                 "100",
+		"GHIF_RECORDING_PART_BYTES":                "16",
+		"GHIF_RECORDING_MAX_PARTS":                 "7",
 		"GHIF_RECORDING_MAX_STAGED_BYTES_PER_USER": "99",
 	}
 	if _, err = Load(func(key string) string { return quotaValues[key] }); err == nil {
