@@ -1,7 +1,7 @@
 package identity
 
 import (
-	"bytes"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -214,7 +214,7 @@ func TestHTTPOTPUnknownFieldsAndResendCooldownContract(t *testing.T) {
 		t.Fatalf("unknown OTP field status=%d body=%s, want 400", unknownResponse.Code, unknownResponse.Body.String())
 	}
 
-	body := `{"phone":"+1 202 555 0182"}`
+	body := `{"phone":"+1 202 555 0168"}`
 	first := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges", strings.NewReader(body))
 	firstResponse := httptest.NewRecorder()
 	handler.ServeHTTP(firstResponse, first)
@@ -238,9 +238,13 @@ func TestHTTPOTPUnknownFieldsAndResendCooldownContract(t *testing.T) {
 
 func TestHTTPAccountDeletionReceiptFlowContract(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
-	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0183", "192.0.2.183", nil)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0167", "192.0.2.183", nil)
 	handler := NewHTTPHandler(service)
-	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x5a}, 32))
+	receiptBytes := make([]byte, 32)
+	if _, err := rand.Read(receiptBytes); err != nil {
+		t.Fatal(err)
+	}
+	receipt := base64.RawURLEncoding.EncodeToString(receiptBytes)
 
 	unauthenticated := httptest.NewRecorder()
 	handler.ServeHTTP(unauthenticated, httptest.NewRequest(http.MethodDelete, "/v1/account", strings.NewReader(`{"confirm":true}`)))
