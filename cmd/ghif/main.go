@@ -23,8 +23,8 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/observability"
 	"github.com/mojtaba-arvin/ghif/internal/processing"
 	"github.com/mojtaba-arvin/ghif/internal/recordings"
-	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 	"github.com/mojtaba-arvin/ghif/internal/telemetry"
+	"github.com/mojtaba-arvin/ghif/internal/tombstones"
 )
 
 func main() {
