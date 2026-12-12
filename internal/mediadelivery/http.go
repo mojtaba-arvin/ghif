@@ -130,7 +130,11 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	etag := `"` + item.sha256 + `"`
-	selectedRange, ranged, valid := requestedRange(r, etag, item.size)
+	selectedRange, ranged, oversized, valid := requestedRange(r, etag, item.size)
+	if oversized {
+		writeError(w, http.StatusRequestEntityTooLarge, "size_limit")
+		return
+	}
 	if !valid {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", item.size))
 		writeError(w, http.StatusRequestedRangeNotSatisfiable, "invalid_range")
@@ -198,35 +202,38 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	_ = tx.Commit(r.Context())
 }
 
-func requestedRange(r *http.Request, etag string, size int64) (byteRange, bool, bool) {
+func requestedRange(r *http.Request, etag string, size int64) (byteRange, bool, bool, bool) {
 	value := strings.TrimSpace(r.Header.Get("Range"))
 	if value == "" {
-		return byteRange{}, false, true
+		return byteRange{}, false, false, true
 	}
 	if ifRange := strings.TrimSpace(r.Header.Get("If-Range")); ifRange != "" && ifRange != etag {
-		return byteRange{}, false, true
+		return byteRange{}, false, false, true
 	}
-	parsed, ok := parseRange(value, size)
+	parsed, ok, oversized := parseRange(value, size)
+	if oversized {
+		return byteRange{}, false, true, true
+	}
 	if !ok {
-		return byteRange{}, false, false
+		return byteRange{}, false, false, false
 	}
-	return parsed, true, true
+	return parsed, true, false, true
 }
 
-func parseRange(value string, size int64) (byteRange, bool) {
+func parseRange(value string, size int64) (byteRange, bool, bool) {
 	if size <= 0 || !strings.HasPrefix(value, "bytes=") || strings.Contains(value, ",") {
-		return byteRange{}, false
+		return byteRange{}, false, false
 	}
 	spec := strings.TrimPrefix(value, "bytes=")
 	bounds := strings.Split(spec, "-")
 	if len(bounds) != 2 {
-		return byteRange{}, false
+		return byteRange{}, false, false
 	}
 	var start, end int64
 	if bounds[0] == "" {
 		suffix, err := strconv.ParseInt(bounds[1], 10, 64)
 		if err != nil || suffix <= 0 {
-			return byteRange{}, false
+			return byteRange{}, false, false
 		}
 		if suffix > size {
 			suffix = size
@@ -235,7 +242,7 @@ func parseRange(value string, size int64) (byteRange, bool) {
 	} else {
 		parsedStart, err := strconv.ParseInt(bounds[0], 10, 64)
 		if err != nil || parsedStart < 0 || parsedStart >= size {
-			return byteRange{}, false
+			return byteRange{}, false, false
 		}
 		start = parsedStart
 		if bounds[1] == "" {
@@ -243,7 +250,7 @@ func parseRange(value string, size int64) (byteRange, bool) {
 		} else {
 			parsedEnd, parseErr := strconv.ParseInt(bounds[1], 10, 64)
 			if parseErr != nil || parsedEnd < start {
-				return byteRange{}, false
+				return byteRange{}, false, false
 			}
 			end = parsedEnd
 			if end >= size {
@@ -251,10 +258,13 @@ func parseRange(value string, size int64) (byteRange, bool) {
 			}
 		}
 	}
-	if end < start || end-start+1 > maxDownloadRangeBytes {
-		return byteRange{}, false
+	if end < start {
+		return byteRange{}, false, false
 	}
-	return byteRange{start: start, end: end}, true
+	if end-start+1 > maxDownloadRangeBytes {
+		return byteRange{}, false, true
+	}
+	return byteRange{start: start, end: end}, true, false
 }
 
 func validUUID(value string) bool {
@@ -301,6 +311,8 @@ func writeError(w http.ResponseWriter, status int, code string) {
 		remoteCode = "NOT_FOUND"
 	case "invalid_range":
 		remoteCode = "INVALID_RANGE"
+	case "size_limit":
+		remoteCode = "SIZE_LIMIT"
 	case "state_conflict":
 		remoteCode = "STATE_CONFLICT"
 	}
