@@ -38,11 +38,23 @@ def load_contract() -> dict[str, Any]:
     ).get("schema", {}).get("$ref")
     if response_ref != "./MOBILE_TELEMETRY_EVENT_V1.schema.json#/$defs/EventBatchReceipt":
         raise ValueError("telemetry response must reference the canonical receipt schema")
+    report = contract.get("paths", {}).get("/v1/telemetry/kpis", {}).get("get")
+    if not report or report.get("security") != [{"operatorBearerAuth": []}]:
+        raise ValueError("aggregate KPI reporting must require operator authentication")
+    report_ref = report.get("responses", {}).get("200", {}).get("content", {}).get(
+        "application/json", {}
+    ).get("schema", {}).get("$ref")
+    if report_ref != "./MOBILE_TELEMETRY_EVENT_V1.schema.json#/$defs/KPIReport":
+        raise ValueError("KPI reporting must reference the canonical aggregate response schema")
     policy = contract.get("x-ghif-telemetry-policy", {})
     if policy.get("request", {}).get("max_events_per_batch") != 50:
         raise ValueError("batch bound must remain explicit")
     if policy.get("retention", {}).get("raw_events") != "P90D":
         raise ValueError("raw event retention must remain explicit")
+    if policy.get("reporting", {}).get("maximum_window") != "P400D":
+        raise ValueError("aggregate reporting window must remain bounded")
+    if policy.get("reporting", {}).get("group_by") != ["date", "platform", "app_version"]:
+        raise ValueError("aggregate reporting dimensions must remain allowlisted")
     return contract
 
 
