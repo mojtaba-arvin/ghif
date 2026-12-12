@@ -29,7 +29,7 @@ def _safe_archive_path(value: str) -> PurePosixPath:
     if not isinstance(value, str) or not value or "\\" in value:
         raise ContractError("archive paths must be non-empty POSIX-relative paths")
     path = PurePosixPath(value)
-    if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
+    if path.is_absolute() or any(part in ("", ".", "..") for part in value.split("/")):
         raise ContractError(f"unsafe archive path: {value!r}")
     if re.match(r"^[A-Za-z]:", value):
         raise ContractError(f"drive-qualified archive path: {value!r}")
