@@ -41,6 +41,8 @@ def load_contract() -> dict[str, Any]:
     report = contract.get("paths", {}).get("/v1/telemetry/kpis", {}).get("get")
     if not report or report.get("security") != [{"operatorBearerAuth": []}]:
         raise ValueError("aggregate KPI reporting must require operator authentication")
+    if "503" not in report.get("responses", {}):
+        raise ValueError("aggregate reporting outage behavior must be documented as 503")
     report_ref = report.get("responses", {}).get("200", {}).get("content", {}).get(
         "application/json", {}
     ).get("schema", {}).get("$ref")
