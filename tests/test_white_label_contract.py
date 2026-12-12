@@ -5,23 +5,27 @@ import json
 import tempfile
 import unittest
 import zipfile
+import struct
+import zlib
 from pathlib import Path
 
 from scripts.check_white_label_contract import ContractError, validate_contract
 
 
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    payload = kind + data
+    return len(data).to_bytes(4, "big") + payload + (zlib.crc32(payload) & 0xFFFFFFFF).to_bytes(4, "big")
+
+
 def png_1024_rgb() -> bytes:
-    # PNG signature + IHDR (sufficient for header validation; ZIP integrity is tested separately).
+    header = struct.pack(">IIBBBBB", 1024, 1024, 8, 2, 0, 0, 0)
+    pixels = zlib.compress(b"\x00" + bytes(1024 * 3))
     return (
         b"\x89PNG\r\n\x1a\n"
-        + (13).to_bytes(4, "big")
-        + b"IHDR"
-        + (1024).to_bytes(4, "big")
-        + (1024).to_bytes(4, "big")
-        + bytes((8, 2, 0, 0, 0))
-        + b"\x00\x00\x00\x00"
+        + png_chunk(b"IHDR", header)
+        + png_chunk(b"IDAT", pixels)
+        + png_chunk(b"IEND", b"")
     )
-
 
 class WhiteLabelContractTests(unittest.TestCase):
     def setUp(self) -> None:
