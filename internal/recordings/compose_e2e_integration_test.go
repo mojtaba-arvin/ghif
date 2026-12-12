@@ -452,7 +452,7 @@ func TestComposeDurabilityDUR002ConcurrentIdenticalPartPuts(t *testing.T) {
 	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
 	uploadID := createComposeRemoteVaultUploadSession(t, handler, owner, "dur002-compose-0001")
 
-	part := []byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt ")
+	part := []byte("RIFF\x04\x00\x00\x00WAVEfmt ")
 	contentRange := "bytes 0-15/60"
 	digest := remoteVaultContentDigest(part)
 	blocker := &composeBlockingStore{
@@ -565,7 +565,7 @@ func TestComposeDurabilityDUR003ConcurrentDifferentPartPayloadsHaveSingleWinner(
 	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
 	uploadID := createComposeRemoteVaultUploadSession(t, handler, owner, "dur003-compose-0001")
 
-	firstPayload := []byte("RIFF\\x04\\x00\\x00\\x00WAVEfmt ")
+	firstPayload := []byte("RIFF\x04\x00\x00\x00WAVEfmt ")
 	secondPayload := append([]byte(nil), firstPayload...)
 	secondPayload[15] = 'x'
 	contentRange := "bytes 0-15/60"
