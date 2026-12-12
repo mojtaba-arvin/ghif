@@ -18,10 +18,10 @@ import (
 )
 
 type hashReader struct {
-	source io.Reader
-	hash   hash.Hash
-	size     int64
-	readErr  error
+	source  io.Reader
+	hash    hash.Hash
+	size    int64
+	readErr error
 }
 
 func newHashReader(source io.Reader) *hashReader {
