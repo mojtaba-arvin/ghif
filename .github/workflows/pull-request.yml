@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           postgres_repo_digests="$(docker image inspect "$POSTGRES_IMAGE" --format '{{range .RepoDigests}}{{println .}}{{end}}')"
-          postgres_image_digest="$(printf '%s\\n' "$postgres_repo_digests" | sed -n '1p' | tr -d '\\r')"
+          postgres_image_digest="$(printf '%s\n' "$postgres_repo_digests" | sed -n '1p' | tr -d '\r')"
           test "$postgres_image_digest" = "$POSTGRES_IMAGE"
           echo "- PostgreSQL service image: $postgres_image_digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Validate human branch name
@@ -210,7 +210,7 @@ jobs:
           set -euo pipefail
           docker pull "$POSTGRES_IMAGE"
           postgres_repo_digests="$(docker image inspect "$POSTGRES_IMAGE" --format '{{range .RepoDigests}}{{println .}}{{end}}')"
-          postgres_image_digest="$(printf '%s\\n' "$postgres_repo_digests" | sed -n '1p' | tr -d '\\r')"
+          postgres_image_digest="$(printf '%s\n' "$postgres_repo_digests" | sed -n '1p' | tr -d '\r')"
           test "$postgres_image_digest" = "$POSTGRES_IMAGE"
           echo "- PostgreSQL service image: $postgres_image_digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Run upload-to-result Compose scenario
