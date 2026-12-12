@@ -201,7 +201,7 @@ func consumeRemoteVaultReceiptRateLimit(ctx context.Context, tx pgx.Tx, bucketTy
 			window_started_at=CASE WHEN remote_vault_receipt_rate_limits.window_started_at <= $4 THEN $3 ELSE remote_vault_receipt_rate_limits.window_started_at END,
 			updated_at=$3
 		RETURNING request_count`, bucketType, key, now, windowCutoff).Scan(&count)
-	if err == nil && count == 1 {
+	if err == nil {
 		retentionCutoff := now.Add(-24 * time.Hour)
 		_, err = tx.Exec(ctx, "DELETE FROM remote_vault_receipt_rate_limits WHERE updated_at < $1", retentionCutoff)
 	}
