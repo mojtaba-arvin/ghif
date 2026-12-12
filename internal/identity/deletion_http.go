@@ -89,18 +89,16 @@ func projectRemoteVaultAccountDeletion(status AccountDeletionStatus) remoteVault
 func (s *Service) handleRemoteVaultRequestAccountDeletion(w http.ResponseWriter, r *http.Request) {
 	principal, authenticated := PrincipalFromContext(r.Context())
 	if !authenticated && len(r.Header.Values("Authorization")) > 0 {
-		rawToken, ok := parseBearerToken(r.Header)
-		if !ok {
-			writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
-			return
+		// A deletion request revokes its own session. A client retrying the same
+		// receipt/idempotency pair may therefore present an expired or revoked
+		// bearer token; treat failed authentication as receipt-only replay, which
+		// cannot create a new deletion. A valid but under-scoped token is still
+		// rejected below rather than downgraded.
+		if rawToken, ok := parseBearerToken(r.Header); ok {
+			var authErr error
+			principal, authErr = s.Authenticate(r.Context(), rawToken)
+			authenticated = authErr == nil
 		}
-		var authErr error
-		principal, authErr = s.Authenticate(r.Context(), rawToken)
-		if authErr != nil {
-			writeRemoteVaultError(w, http.StatusUnauthorized, "UNAUTHENTICATED", false)
-			return
-		}
-		authenticated = true
 	}
 	if authenticated && !principal.HasScope(ScopeVaultWrite) {
 		writeRemoteVaultError(w, http.StatusForbidden, "FORBIDDEN", false)
