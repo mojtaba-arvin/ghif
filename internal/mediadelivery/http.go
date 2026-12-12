@@ -227,13 +227,13 @@ func parseRange(value string, size int64) (byteRange, bool, bool) {
 	spec := strings.TrimPrefix(value, "bytes=")
 	bounds := strings.Split(spec, "-")
 	if len(bounds) != 2 {
-		return byteRange{}, false
+		return byteRange{}, false, false
 	}
 	var start, end int64
 	if bounds[0] == "" {
 		suffix, err := strconv.ParseInt(bounds[1], 10, 64)
 		if err != nil || suffix <= 0 {
-			return byteRange{}, false
+			return byteRange{}, false, false
 		}
 		if suffix > size {
 			suffix = size
@@ -242,7 +242,7 @@ func parseRange(value string, size int64) (byteRange, bool, bool) {
 	} else {
 		parsedStart, err := strconv.ParseInt(bounds[0], 10, 64)
 		if err != nil || parsedStart < 0 || parsedStart >= size {
-			return byteRange{}, false
+			return byteRange{}, false, false
 		}
 		start = parsedStart
 		if bounds[1] == "" {
@@ -250,7 +250,7 @@ func parseRange(value string, size int64) (byteRange, bool, bool) {
 		} else {
 			parsedEnd, parseErr := strconv.ParseInt(bounds[1], 10, 64)
 			if parseErr != nil || parsedEnd < start {
-				return byteRange{}, false
+				return byteRange{}, false, false
 			}
 			end = parsedEnd
 			if end >= size {
@@ -259,7 +259,7 @@ func parseRange(value string, size int64) (byteRange, bool, bool) {
 		}
 	}
 	if end < start || end-start+1 > maxDownloadRangeBytes {
-		return byteRange{}, false
+		return byteRange{}, false, false
 	}
 	return byteRange{start: start, end: end}, true
 }
