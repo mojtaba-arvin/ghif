@@ -22,5 +22,7 @@ CREATE INDEX mobile_telemetry_events_received_at_idx
     ON mobile_telemetry_events(received_at);
 CREATE INDEX mobile_telemetry_events_user_received_at_idx
     ON mobile_telemetry_events(user_id, received_at);
+CREATE INDEX mobile_telemetry_events_device_received_at_idx
+    ON mobile_telemetry_events(device_id, received_at);
 CREATE INDEX mobile_telemetry_events_reporting_idx
     ON mobile_telemetry_events(received_at, platform, app_version, event_type);
