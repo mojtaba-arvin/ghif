@@ -45,4 +45,4 @@ ENTRYPOINT ["/ghif-worker"]
 
 
 FROM build AS e2e-test
-CMD ["go", "test", "-p", "1", "./internal/recordings", "-run", "^TestComposeProcessingEndToEnd$", "-count=1"]
+CMD ["go", "test", "-p", "1", "./internal/recordings", "-run", "^TestCompose", "-count=1"]
