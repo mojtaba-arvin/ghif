@@ -216,5 +216,73 @@
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "runtime": {
+            "type": "object",
+            "anyOf": [
+              {
+                "required": [
+                  "ghifApiBaseUrl"
+                ]
+              },
+              {
+                "required": [
+                  "ghifClientId"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime": {
+            "required": [
+              "ghifApiBaseUrl",
+              "ghifClientId"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "features": {
+            "properties": {
+              "remoteVault": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "features": {
+            "properties": {
+              "remoteVault": {
+                "required": [
+                  "enabled",
+                  "baseUrl",
+                  "contractVersion"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
