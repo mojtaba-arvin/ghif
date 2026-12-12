@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 	"time"
 
@@ -161,75 +160,78 @@ func seedProviderPendingReference(ctx context.Context, pool *pgxpool.Pool, userI
 
 
 func loadTokenManagers(issuer, audience string) (map[string]*identity.TokenManager, string, string, error) {
-	keySetRaw := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_KEYS"))
-	activeKeyID := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID"))
-	legacyKeyRaw := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"))
-	legacyKeyID := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
-	if keySetRaw == "" {
-		if activeKeyID != "" || legacyKeyRaw == "" || legacyKeyID == "" {
-			return nil, "", "", fmt.Errorf("complete access token key-set or legacy single-key settings are required")
-		}
-		keyBytes, err := base64.StdEncoding.DecodeString(legacyKeyRaw)
-		if err != nil {
-			return nil, "", "", fmt.Errorf("legacy access token key is not base64")
-		}
-		privateKey, err := decodeEd25519PrivateKey(keyBytes)
-		if err != nil {
-			return nil, "", "", err
-		}
-		manager, err := identity.NewTokenManager(privateKey, legacyKeyID, issuer, audience)
-		if err != nil {
-			return nil, "", "", err
-		}
-		return map[string]*identity.TokenManager{legacyKeyID: manager}, legacyKeyID, "", nil
+	activeKeyID := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_KEY_ID"))
+	activePrivateRaw := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"))
+	verifyKeySetRaw := strings.TrimSpace(os.Getenv("GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS"))
+	previousKeyID := strings.TrimSpace(os.Getenv("GHIF_CONFORMANCE_PREVIOUS_ACCESS_TOKEN_KEY_ID"))
+	previousPrivatePath := strings.TrimSpace(os.Getenv("GHIF_CONFORMANCE_PREVIOUS_ACCESS_TOKEN_PRIVATE_KEY_FILE"))
+	if activeKeyID == "" || activePrivateRaw == "" || verifyKeySetRaw == "" {
+		return nil, "", "", fmt.Errorf("active signing key and public verification key set are required")
 	}
-	if activeKeyID == "" || legacyKeyRaw != "" || legacyKeyID != "" {
-		return nil, "", "", fmt.Errorf("key-set and active key ID must be configured without legacy settings")
+	activeBytes, err := base64.StdEncoding.DecodeString(activePrivateRaw)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("active access token private key is not base64")
 	}
-	entries := strings.Split(keySetRaw, ";")
+	activePrivate, err := decodeEd25519PrivateKey(activeBytes)
+	if err != nil {
+		return nil, "", "", err
+	}
+	verifyPublicKeys, err := parseAccessTokenPublicKeySet(verifyKeySetRaw)
+	if err != nil {
+		return nil, "", "", err
+	}
+	activeManager, err := identity.NewTokenManagerWithKeySet(activePrivate, activeKeyID, verifyPublicKeys, issuer, audience)
+	if err != nil {
+		return nil, "", "", err
+	}
+	managers := map[string]*identity.TokenManager{activeKeyID: activeManager}
+	if previousKeyID == "" && previousPrivatePath == "" {
+		return managers, activeKeyID, "", nil
+	}
+	if previousKeyID == "" || previousPrivatePath == "" || previousKeyID == activeKeyID {
+		return nil, "", "", fmt.Errorf("previous fixture key ID and private-key file must be configured separately from the active signer")
+	}
+	previousEncoded, err := os.ReadFile(previousPrivatePath)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("previous fixture private key file could not be read")
+	}
+	previousBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(previousEncoded)))
+	if err != nil {
+		return nil, "", "", fmt.Errorf("previous fixture private key is not base64")
+	}
+	previousPrivate, err := decodeEd25519PrivateKey(previousBytes)
+	if err != nil {
+		return nil, "", "", err
+	}
+	previousManager, err := identity.NewTokenManagerWithKeySet(previousPrivate, previousKeyID, verifyPublicKeys, issuer, audience)
+	if err != nil {
+		return nil, "", "", err
+	}
+	managers[previousKeyID] = previousManager
+	return managers, activeKeyID, previousKeyID, nil
+}
+
+func parseAccessTokenPublicKeySet(value string) (map[string]ed25519.PublicKey, error) {
+	entries := strings.Split(value, ";")
 	if len(entries) == 0 || len(entries) > 4 {
-		return nil, "", "", fmt.Errorf("access token key set must contain one to four keys")
+		return nil, fmt.Errorf("access token public verification key set must contain one to four keys")
 	}
-	privateKeys := make(map[string]ed25519.PrivateKey, len(entries))
+	keys := make(map[string]ed25519.PublicKey, len(entries))
 	for _, entry := range entries {
 		keyID, encoded, ok := strings.Cut(strings.TrimSpace(entry), ":")
-		if !ok || keyID == "" {
-			return nil, "", "", fmt.Errorf("invalid access token key-set entry")
+		if !ok || keyID == "" || len(keyID) > 32 {
+			return nil, fmt.Errorf("invalid access token public verification key entry")
 		}
-		if _, exists := privateKeys[keyID]; exists {
-			return nil, "", "", fmt.Errorf("duplicate access token key ID")
+		if _, exists := keys[keyID]; exists {
+			return nil, fmt.Errorf("duplicate access token public key ID")
 		}
 		keyBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
-		if err != nil {
-			return nil, "", "", fmt.Errorf("access token key is not base64")
+		if err != nil || len(keyBytes) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("access token public key must be base64-encoded 32-byte Ed25519 data")
 		}
-		privateKey, err := decodeEd25519PrivateKey(keyBytes)
-		if err != nil {
-			return nil, "", "", err
-		}
-		privateKeys[keyID] = privateKey
+		keys[keyID] = append(ed25519.PublicKey(nil), keyBytes...)
 	}
-	if _, ok := privateKeys[activeKeyID]; !ok {
-		return nil, "", "", fmt.Errorf("active key ID is not in the configured key set")
-	}
-	keyIDs := make([]string, 0, len(privateKeys))
-	for keyID := range privateKeys {
-		keyIDs = append(keyIDs, keyID)
-	}
-	sort.Strings(keyIDs)
-	managers := make(map[string]*identity.TokenManager, len(privateKeys))
-	previousKeyID := ""
-	for _, keyID := range keyIDs {
-		manager, err := identity.NewTokenManagerWithKeySet(privateKeys, keyID, issuer, audience)
-		if err != nil {
-			return nil, "", "", err
-		}
-		managers[keyID] = manager
-		if keyID != activeKeyID && previousKeyID == "" {
-			previousKeyID = keyID
-		}
-	}
-	return managers, activeKeyID, previousKeyID, nil
+	return keys, nil
 }
 
 func decodeEd25519PrivateKey(value []byte) (ed25519.PrivateKey, error) {
