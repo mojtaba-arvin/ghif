@@ -117,6 +117,7 @@ func (s *Service) CreateSession(ctx context.Context, userID, deviceID, idempoten
 	if err = tx.Commit(ctx); err != nil {
 		return Session{}, fmt.Errorf("commit upload session: %w", err)
 	}
+	s.crashAt("after_create_session_commit")
 	return Session{ID: sessionID, RecordingID: recordingID, Status: "open", ContentType: request.ContentType,
 		ExpectedSize: request.ExpectedSize, ExpectedSHA256: request.ExpectedSHA256, PartSize: s.limits.PartBytes,
 		ExpectedParts: partCount, ExpiresAt: expiresAt, CreatedAt: now}, nil
