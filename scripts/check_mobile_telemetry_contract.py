@@ -146,6 +146,8 @@ def main() -> int:
         raise SystemExit("invalid-kpi-ratio.json unexpectedly valid")
     if not validate_kpi_fixture("invalid-kpi-zero-denominator.json"):
         raise SystemExit("invalid-kpi-zero-denominator.json unexpectedly valid")
+    if not validate_kpi_fixture("invalid-kpi-ratio-mismatch.json"):
+        raise SystemExit("invalid-kpi-ratio-mismatch.json unexpectedly valid")
     print(
         "mobile telemetry contract valid: 3 valid event fixtures, 4 rejected event fixtures, "
         "1 valid KPI report, 3 rejected KPI reports, OpenAPI route/security/retention policy verified"
