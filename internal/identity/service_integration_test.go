@@ -862,8 +862,10 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 	if err := json.Unmarshal(unknown.Body.Bytes(), &unknownBody); err != nil {
 		t.Fatal(err)
 	}
-	if malformedBody["code"] != "UNAUTHENTICATED" || malformedBody["code"] != unknownBody["code"] {
-		t.Fatalf("malformed and unknown receipt errors differ: malformed=%v unknown=%v", malformedBody["code"], unknownBody["code"])
+	malformedError, malformedOK := malformedBody["error"].(map[string]any)
+	unknownError, unknownOK := unknownBody["error"].(map[string]any)
+	if !malformedOK || !unknownOK || malformedError["code"] != "UNAUTHENTICATED" || malformedError["code"] != unknownError["code"] {
+		t.Fatalf("malformed and unknown receipt errors differ: malformed=%v unknown=%v", malformedError["code"], unknownError["code"])
 	}
 
 	for i := 0; i < 10; i++ {
