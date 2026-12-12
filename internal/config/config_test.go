@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/base64"
 	"log/slog"
 	"testing"
@@ -282,62 +283,79 @@ func validProcessingEnvironment() map[string]string {
 }
 
 
-func TestAuthLoadsOverlappingAccessTokenKeySet(t *testing.T) {
+func TestAuthLoadsActiveSigningKeyAndPublicVerificationSet(t *testing.T) {
+	oldPrivate := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x11}, ed25519.SeedSize))
+	newPrivate := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x22}, ed25519.SeedSize))
+	oldPublic := oldPrivate.Public().(ed25519.PublicKey)
+	newPublic := newPrivate.Public().(ed25519.PublicKey)
 	values := map[string]string{
-		"GHIF_AUTH_ENABLED":                      "true",
-		"GHIF_DATABASE_URL":                      "postgres://test:test@localhost:5432/ghif?sslmode=disable",
-		"GHIF_AUTH_OTP_PEPPER":                   base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_REFRESH_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_ACCESS_TOKEN_KEYS":            "key-old:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x11}, 32)) + ";key-new:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x22}, 32)),
-		"GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID":   "key-new",
-		"GHIF_AUTH_ISSUER":                       "https://identity.example.test",
-		"GHIF_AUTH_AUDIENCE":                     "remote-vault-api",
-		"GHIF_OTP_PROVIDER":                      "kavenegar",
-		"GHIF_KAVENEGAR_API_KEY":                 "test-owner-key",
-		"GHIF_KAVENEGAR_TEMPLATE":                "test-owner-template",
+		"GHIF_AUTH_ENABLED":                    "true",
+		"GHIF_DATABASE_URL":                    "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER":                 base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_REFRESH_PEPPER":             base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY":   base64.StdEncoding.EncodeToString(newPrivate.Seed()),
+		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":        "key-new",
+		"GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS":   "key-old:" + base64.StdEncoding.EncodeToString(oldPublic) + ";key-new:" + base64.StdEncoding.EncodeToString(newPublic),
+		"GHIF_AUTH_ISSUER":                     "https://identity.example.test",
+		"GHIF_AUTH_AUDIENCE":                   "remote-vault-api",
+		"GHIF_OTP_PROVIDER":                    "kavenegar",
+		"GHIF_KAVENEGAR_API_KEY":                "test-owner-key",
+		"GHIF_KAVENEGAR_TEMPLATE":               "test-owner-template",
 	}
 	cfg, err := Load(func(key string) string { return values[key] })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.AccessTokenPrivateKeys) != 2 || cfg.AccessTokenActiveKeyID != "key-new" {
-		t.Fatalf("overlapping access token key set not loaded: active=%q keys=%d", cfg.AccessTokenActiveKeyID, len(cfg.AccessTokenPrivateKeys))
+	if cfg.AccessTokenKeyID != "key-new" || !bytes.Equal(cfg.AccessTokenPrivateKey, newPrivate) {
+		t.Fatal("active signing private key was not loaded")
 	}
-	if cfg.AccessTokenKeyID != "key-new" || !bytes.Equal(cfg.AccessTokenPrivateKey, cfg.AccessTokenPrivateKeys["key-new"]) {
-		t.Fatal("legacy compatibility fields do not reflect the active key")
+	if len(cfg.AccessTokenVerifyPublicKeys) != 2 ||
+		!bytes.Equal(cfg.AccessTokenVerifyPublicKeys["key-old"], oldPublic) ||
+		!bytes.Equal(cfg.AccessTokenVerifyPublicKeys["key-new"], newPublic) {
+		t.Fatalf("public-only overlap key set not loaded: %+v", cfg.AccessTokenVerifyPublicKeys)
 	}
 }
 
-func TestAuthRejectsInvalidAccessTokenKeySetConfiguration(t *testing.T) {
+func TestAuthRejectsInvalidAccessTokenVerificationKeySetConfiguration(t *testing.T) {
+	activePrivate := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x22}, ed25519.SeedSize))
+	activePublic := activePrivate.Public().(ed25519.PublicKey)
+	otherPrivate := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x33}, ed25519.SeedSize))
 	base := map[string]string{
-		"GHIF_AUTH_ENABLED":                    "true",
-		"GHIF_DATABASE_URL":                    "postgres://test:test@localhost:5432/ghif?sslmode=disable",
-		"GHIF_AUTH_OTP_PEPPER":                 base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_REFRESH_PEPPER":             base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_ISSUER":                     "ghif-test",
-		"GHIF_AUTH_AUDIENCE":                   "ghif-api-test",
-		"GHIF_OTP_PROVIDER":                    "kavenegar",
-		"GHIF_KAVENEGAR_API_KEY":               "test-owner-key",
-		"GHIF_KAVENEGAR_TEMPLATE":              "test-owner-template",
-		"GHIF_AUTH_ACCESS_TOKEN_KEYS":          "key-a:" + base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID": "missing",
+		"GHIF_AUTH_ENABLED":                  "true",
+		"GHIF_DATABASE_URL":                  "postgres://test:test@localhost:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER":               base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_REFRESH_PEPPER":           base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": base64.StdEncoding.EncodeToString(activePrivate.Seed()),
+		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":      "key-new",
+		"GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS": "key-old:" + base64.StdEncoding.EncodeToString(otherPrivate.Public().(ed25519.PublicKey)) + ";key-new:" + base64.StdEncoding.EncodeToString(activePublic),
+		"GHIF_AUTH_ISSUER":                   "ghif-test",
+		"GHIF_AUTH_AUDIENCE":                 "ghif-api-test",
+		"GHIF_OTP_PROVIDER":                  "kavenegar",
+		"GHIF_KAVENEGAR_API_KEY":             "test-owner-key",
+		"GHIF_KAVENEGAR_TEMPLATE":            "test-owner-template",
 	}
 	tests := []struct {
 		name   string
 		mutate func(map[string]string)
 	}{
-		{name: "active key missing", mutate: func(values map[string]string) {}},
+		{name: "active key missing", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_KEY_ID"] = "missing"
+		}},
 		{name: "duplicate key ID", mutate: func(values map[string]string) {
-			values["GHIF_AUTH_ACCESS_TOKEN_KEYS"] += ";key-a:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x33}, 32))
-			values["GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID"] = "key-a"
+			values["GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS"] += ";key-new:" + base64.StdEncoding.EncodeToString(activePublic)
 		}},
-		{name: "mixed legacy and key set", mutate: func(values map[string]string) {
-			values["GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"] = base64.StdEncoding.EncodeToString(make([]byte, 32))
-			values["GHIF_AUTH_ACCESS_TOKEN_KEY_ID"] = "legacy"
+		{name: "retired private key set rejected", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_KEYS"] = "key-old:" + base64.StdEncoding.EncodeToString(otherPrivate)
+			values["GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID"] = "key-new"
 		}},
-		{name: "invalid key material", mutate: func(values map[string]string) {
-			values["GHIF_AUTH_ACCESS_TOKEN_KEYS"] = "key-a:" + base64.StdEncoding.EncodeToString([]byte("short"))
-			values["GHIF_AUTH_ACCESS_TOKEN_ACTIVE_KEY_ID"] = "key-a"
+		{name: "invalid public key length", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS"] = "key-new:" + base64.StdEncoding.EncodeToString([]byte("short"))
+		}},
+		{name: "active public key mismatch", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_VERIFY_KEYS"] = "key-new:" + base64.StdEncoding.EncodeToString(otherPrivate.Public().(ed25519.PublicKey))
+		}},
+		{name: "invalid active private key", mutate: func(values map[string]string) {
+			values["GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"] = base64.StdEncoding.EncodeToString([]byte("short"))
 		}},
 	}
 	for _, test := range tests {
@@ -348,7 +366,7 @@ func TestAuthRejectsInvalidAccessTokenKeySetConfiguration(t *testing.T) {
 			}
 			test.mutate(values)
 			if _, err := Load(func(key string) string { return values[key] }); err == nil {
-				t.Fatal("invalid access token key-set configuration must fail closed")
+				t.Fatal("invalid access token verification configuration must fail closed")
 			}
 		})
 	}
