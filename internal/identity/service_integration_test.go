@@ -78,6 +78,14 @@ func TestAccountDeletionRevokesIdentityAndReturnsReceiptStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	telemetryEventID, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.repository.pool.Exec(ctx, "INSERT INTO mobile_telemetry_events (event_id,user_id,device_id,sequence,event_type,occurred_at,app_version,platform,properties,payload_hash) VALUES ($1,$2,$3,1,'app_opened',now(),'1.2.3','ios','{\"launch_source\":\"launcher\"}'::jsonb,$4)",
+		telemetryEventID, principal.UserID, principal.DeviceID, bytes.Repeat([]byte{0x41}, 32)); err != nil {
+		t.Fatal(err)
+	}
 	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x5a}, 32))
 	status, err := service.RequestAccountDeletion(ctx, principal.UserID, receipt)
 	if err != nil {
@@ -96,6 +104,13 @@ func TestAccountDeletionRevokesIdentityAndReturnsReceiptStatus(t *testing.T) {
 	}
 	if phone != nil || deletionState != "completed" {
 		t.Fatalf("account PII/state after local completion: phone=%v state=%s", phone, deletionState)
+	}
+	var remainingTelemetry int
+	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM mobile_telemetry_events WHERE user_id=$1", principal.UserID).Scan(&remainingTelemetry); err != nil {
+		t.Fatal(err)
+	}
+	if remainingTelemetry != 0 {
+		t.Fatalf("account deletion retained %d mobile telemetry events", remainingTelemetry)
 	}
 	var revokedDevices, retainedSessions, otpChallenges int
 	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM devices WHERE user_id=$1 AND revoked_at IS NOT NULL AND display_name=''", principal.UserID).Scan(&revokedDevices); err != nil {
