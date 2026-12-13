@@ -154,9 +154,16 @@ func TestKPIReportUsesSevenDayFailureWindowAndExactRetentionCohorts(t *testing.T
 	if _, err = pool.Exec(ctx, `INSERT INTO mobile_telemetry_account_activations(user_id,activated_at,platform,app_version) VALUES($1,$2,'ios','1.2.3')`, userID, activation); err != nil {
 		t.Fatal(err)
 	}
+	for _, activeAt := range activity {
+		if _, err = pool.Exec(ctx, `INSERT INTO mobile_telemetry_daily_contributions
+			(user_id,device_id,activity_date,platform,app_version,app_opened_at)
+			VALUES($1,$2,$3,'ios','1.2.3',$4)`, userID, deviceID, utcDate(activeAt), []time.Time{activeAt}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err = pool.Exec(ctx, `INSERT INTO mobile_telemetry_daily_contributions
-		(user_id,device_id,activity_date,platform,app_version,app_opened_at,recording_attempt_started_at,recording_failed_started_at)
-		VALUES($1,$2,$3,'ios','1.2.3',$4,$5,$6)`, userID, deviceID, utcDate(now), activity, []time.Time{start}, []time.Time{start}); err != nil {
+		(user_id,device_id,activity_date,platform,app_version,recording_failed_started_at)
+		VALUES($1,$2,$3,'ios','1.2.3',$4)`, userID, deviceID, utcDate(start), []time.Time{start}); err != nil {
 		t.Fatal(err)
 	}
 
