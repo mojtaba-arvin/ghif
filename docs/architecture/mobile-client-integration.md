@@ -1,6 +1,6 @@
 # Ghif mobile client integration architecture
 
-- Status: Accepted by product direction; implementation tracked by [#174](https://github.com/mojtaba-arvin/ghif/issues/174) and [#175](https://github.com/mojtaba-arvin/ghif/issues/175).
+- Status: Accepted architecture; stable auth/device and telemetry server contracts are tracked under [#174](https://github.com/mojtaba-arvin/ghif/issues/174) and [#175](https://github.com/mojtaba-arvin/ghif/issues/175); platform consumer acceptance remains independently tracked.
 - Owners: Ghif owns server identity, device, event and KPI contracts; Android/iOS repositories own branded build configurations and client adapters.
 - Contract boundary: Remote Vault remains independent and optional.
 
@@ -41,10 +41,10 @@ Reuse the current identity/device domain services and authorization boundaries. 
 
 Mobile clients may emit an allowlisted, versioned event envelope with authenticated account/device ownership, event ID/idempotency, bounded client time metadata and a constrained property set. Ghif validates, deduplicates, retains and aggregates events.
 
-The initial draft is published in [`docs/contracts/MOBILE_TELEMETRY_V1.yaml`](../contracts/MOBILE_TELEMETRY_V1.yaml), with the canonical strict event schema in [`MOBILE_TELEMETRY_EVENT_V1.schema.json`](../contracts/MOBILE_TELEMETRY_EVENT_V1.schema.json) and source/limitation-aware formulas in [`docs/analytics/KPI_DEFINITIONS.md`](../analytics/KPI_DEFINITIONS.md). It starts with five allowlisted events: `app_opened`, `recording_started`, `recording_saved`, `recording_failed` and `push_permission_changed`. The client cannot send account/device ownership, and event-specific property objects reject unknown keys.
+The versioned contract is published in [`docs/contracts/MOBILE_TELEMETRY_V1.yaml`](../contracts/MOBILE_TELEMETRY_V1.yaml), with the canonical strict event schema in [`MOBILE_TELEMETRY_EVENT_V1.schema.json`](../contracts/MOBILE_TELEMETRY_EVENT_V1.schema.json) and source/limitation-aware formulas in [`docs/analytics/KPI_DEFINITIONS.md`](../analytics/KPI_DEFINITIONS.md). It starts with five allowlisted events: `app_opened`, `recording_started`, `recording_saved`, `recording_failed` and `push_permission_changed`. The client cannot send account/device ownership, and event-specific property objects reject unknown keys.
 
-The draft transport bounds are 50 events and 64 KiB per request; client offline queues are bounded to 500 events / 1 MiB / seven days and are never reattributed after account switching. The draft retention model is 90 days for raw events and 400 days for account-linked daily KPI contributions; account deletion removes both, and reporting derives totals from deletable contributions rather than irreversible counters. These values remain a draft contract until ingestion implementation and client acceptance pass.
-The draft aggregate read endpoint is `GET /v1/telemetry/kpis`, protected by a separate operator-provisioned `GHIF_TELEMETRY_OPERATOR_KEY`. It exposes only bounded date/platform/app-version aggregates, never account or device dimensions; unavailable external/provider sources are omitted rather than represented as zero.
+The stable v1 telemetry transport bounds are 50 events and 64 KiB per request; client offline queues are bounded to 500 events / 1 MiB / seven days and are never reattributed after account switching. The stable v1 retention model is 90 days for raw events and 400 days for account-linked daily KPI contributions; account deletion removes both, and reporting derives totals from deletable contributions rather than irreversible counters. These values are normative for the stable v1 server contract; client-side queue implementation and acceptance remain separate consumer deliverables.
+The stable aggregate read endpoint is `GET /v1/telemetry/kpis`, protected by a separate operator-provisioned `GHIF_TELEMETRY_OPERATOR_KEY`. It exposes only bounded date/platform/app-version aggregates, never account or device dimensions; unavailable external/provider sources are omitted rather than represented as zero.
 
 The initial KPI vocabulary must distinguish:
 - Store-reported installs/downloads (external store source).
@@ -94,3 +94,11 @@ Remote Vault remains a separate public contract for optional backup/restore. It 
 ## Revisit conditions
 
 Revisit when platform clients establish a required API operation not covered here, a privacy/legal review changes event collection, or Remote Vault publishes a stable version requiring a separately reviewed client adoption decision.
+
+### Stable mobile auth/device contract
+
+The stable OpenAPI v1 contract is `docs/contracts/MOBILE_CLIENT_API_V1.yaml`. The server contract is published independently of Android/iOS adapter completion so clients can implement against a fixed, backward-compatible surface rather than waiting on one another. Within `/v1`, changes are additive; incompatible semantics require a new major path.
+
+Identity remains disabled by default. An operator must enable `GHIF_AUTH_ENABLED`, configure PostgreSQL, independent 32-byte OTP/refresh peppers, an Ed25519 signing key and key ID, issuer/audience, and owner-managed Kavenegar provider credentials/template. CI uses deterministic fake OTP delivery and never sends SMS. Mobile apps receive only the HTTPS API origin and public client configuration; they never receive server secrets. Access tokens last 15 minutes; refresh sessions last 30 days and rotate one-time opaque refresh tokens. OTP challenges expire after five minutes, allow at most five attempts and enforce a 60-second resend cooldown. The public JWKS endpoint is `/.well-known/jwks.json`.
+
+A stable server contract does not claim that both platform clients have completed conformance. Android/iOS adapter implementation, queue behavior, packaging and release acceptance remain owned by their respective repositories.

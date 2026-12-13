@@ -1,12 +1,14 @@
 openapi: 3.1.0
 info:
   title: Ghif Mobile Telemetry API
-  version: 1.0.0-draft.1
+  version: 1.0.0
   description: |
-    Optional, privacy-minimized first-party mobile telemetry. The authenticated
-    account and registered device are derived from the access token; clients
-    cannot choose an owner. Telemetry is never required for recording, upload,
-    playback, account deletion, or other core APIs.
+    Stable v1 contract for optional, privacy-minimized first-party mobile
+    telemetry. The authenticated account and registered device are derived
+    from the access token; clients cannot choose an owner. Telemetry is never
+    required for recording, upload, playback, account deletion, or other core
+    APIs. Within /v1, changes are additive; breaking semantics require a new
+    major path version. Client queue adoption is tracked independently.
 servers:
   - url: /
     description: Relative to the operator-configured Ghif API origin.
@@ -120,6 +122,11 @@ x-ghif-telemetry-policy:
   feature_flag:
     name: GHIF_MOBILE_TELEMETRY_ENABLED
     default: false
+    requires_auth_enabled: true
+    required_environment:
+      - GHIF_AUTH_ENABLED
+      - GHIF_MOBILE_TELEMETRY_ENABLED
+      - GHIF_TELEMETRY_OPERATOR_KEY
     required_operator_key:
       name: GHIF_TELEMETRY_OPERATOR_KEY
       encoding: unpadded base64url
@@ -194,3 +201,9 @@ x-ghif-telemetry-policy:
     unavailable_source: Omit the metric and identify the missing source; never substitute zero.
     daily_contribution_projection: Store only app_opened and recording lifecycle timestamps plus aggregate push-permission state; do not retain event IDs, operation IDs, account IDs or device IDs in report output.
     operation_failure_window: P7D after the start-event cohort; only completed saved/failed operations enter the denominator.
+
+  compatibility:
+    path_prefix: /v1
+    policy: additive-only changes within v1; breaking changes require a new major path
+    event_schema_version: 1
+    client_release: client queue implementation and store publication are separate from server contract publication
