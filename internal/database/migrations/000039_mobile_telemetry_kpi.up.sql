@@ -36,12 +36,14 @@ CREATE TABLE mobile_telemetry_recording_operations (
     device_id UUID NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
     operation_id UUID NOT NULL,
     started_at TIMESTAMPTZ,
+    started_received_at TIMESTAMPTZ,
     terminal_at TIMESTAMPTZ,
     outcome TEXT CHECK (outcome IN ('saved', 'failed')),
     platform TEXT CHECK (platform IN ('android', 'ios')),
     app_version TEXT,
     last_event_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (user_id, device_id, operation_id),
+    CHECK ((started_at IS NULL) = (started_received_at IS NULL)),
     CHECK ((started_at IS NULL) OR (platform IS NOT NULL AND app_version IS NOT NULL)),
     CHECK ((terminal_at IS NULL) = (outcome IS NULL))
 );
