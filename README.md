@@ -33,7 +33,7 @@ The canonical, continuously reconciled task list and evidence are in [the delive
 - **Provider retention/deletion (#68):** obtain verifiable provider erasure receipts, historical/off-host backup expiry and legal-hold evidence. Local deletion, cancellation or provider retention opt-out is not a deletion receipt.
 - **Real provider acceptance (#91):** run the synthetic-WAV dispatch/retrieval/restart/revocation smoke against an operator-controlled deployment with owner-managed credentials and a dedicated test tenant. No deployment or paid provider call is fabricated.
 - **Optional Remote Vault contract (#99/#109):** finish the pinned draft's live conformance, cursor/deletion lifecycle and security acceptance. Identity (#192), receipt security (#193) and durability (#194) remain independent gates; the public contract is still a draft, not stable v1. This optional adapter must not block the self-hosted core.
-- **Production operations (#194):** independently establish production RPO/RTO, provider erasure and backup-expiry evidence. Disposable CI drills do not establish these operational guarantees.
+- **Production operations (#194):** execute and record the complete DUR-001..015 shared live-vector matrix with exact Ghif source SHA, Remote Vault contract pin, service-image digests and case counts; complete independent Remote Vault Contract #19 acceptance; and establish production RPO/RTO, provider erasure and backup-expiry evidence. Disposable CI drills do not establish these operational guarantees.
 
 Identity, telemetry, push and Remote Vault remain independently optional. None may gate offline/local recording, playback, export or deletion.
 
