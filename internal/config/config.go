@@ -519,9 +519,6 @@ func decodeSecret(value string, minimum int) ([]byte, error) {
 func decodeBase64URLSecret(value string, expected int) ([]byte, error) {
 	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(value))
 	if err != nil {
-		decoded, err = base64.URLEncoding.DecodeString(strings.TrimSpace(value))
-	}
-	if err != nil {
 		return nil, fmt.Errorf("must be base64url encoded")
 	}
 	if len(decoded) != expected {
