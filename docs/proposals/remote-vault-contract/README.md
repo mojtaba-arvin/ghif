@@ -1,8 +1,10 @@
 # Remote Vault Contract integration
 
 **Status:** opt-in GHIF adapter in progress; full contract conformance is not claimed.  
-**Current implementation baseline:** Ghif `main` at `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e` (2026-12-13); the adapter routes, identity, upload/finalize, deletion projections and security slices are merged. PR #254 is a documentation-only successor to source-tested SHA `e27d86066af6ee774d094bef44f69a72dec32880`.  
-**Historical vendored snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.7`, exact merge commit `a38ebb1007091a7406fea547dfaa8468f66e6d89`.  
+**Current implementation baseline:** Ghif `main` at `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e` (2026-12-13); the adapter routes, identity, upload/finalize, deletion projections and security slices are merged. PR #254 is a documentation-only successor to source-tested SHA `e27d86066af6ee774d094bef44f69a72dec32880`.
+
+**Historical vendored snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.7`, exact merge commit `a38ebb1007091a7406fea547dfaa8468f66e6d89`.
+
 **Current live-conformance workflow pin:** `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` (`1.0.0-draft.7`); current upstream contract main is `f85f7e4f68b06c2f7be650a2b17c3de7fcd473dc`. The difference from the workflow pin is evidence documentation and the adapter matrix only; normative OpenAPI/spec/fixtures/adapters are unchanged.
 
 ## Contract source and versioning
