@@ -231,7 +231,7 @@ func remoteVaultAdaptiveRetryAfter(ctx context.Context, tx pgx.Tx, ipKey, networ
 func extendRemoteVaultAdaptiveBlock(ctx context.Context, tx pgx.Tx, ipKey, networkKey []byte, now time.Time) (time.Duration, error) {
 	_, err := tx.Exec(ctx, `UPDATE remote_vault_receipt_rate_limits
 		SET failure_streak=LEAST(failure_streak+1, $4),
-		    blocked_until=$3 + make_interval(secs => LEAST(900, (60 * power(2, LEAST(failure_streak, 4)))::int)),
+		    blocked_until=$3::timestamptz + make_interval(secs => LEAST(900, (60 * power(2, LEAST(failure_streak, 4)))::int)),
 		    updated_at=$3
 		WHERE (bucket_type='invalid_ip' AND bucket_key=$1)
 		   OR (bucket_type='invalid_network' AND bucket_key=$2)`, ipKey, networkKey, now, remoteVaultAdaptiveMaxStreak)
@@ -254,8 +254,9 @@ func recordRemoteVaultSecurityEventTx(ctx context.Context, tx pgx.Tx, requestID,
 func countRecentRemoteVaultInvalidNetworks(ctx context.Context, tx pgx.Tx, now time.Time) (int, error) {
 	var count int
 	err := tx.QueryRow(ctx, `SELECT count(*) FROM remote_vault_receipt_rate_limits
-		WHERE bucket_type='invalid_network' AND request_count >= 10 AND updated_at > $1`,
-		now.Add(-5*time.Minute)).Scan(&count)
+		WHERE bucket_type='invalid_network' AND request_count >= 10
+		  AND updated_at > $1 - interval '5 minutes' AND updated_at <= $1`,
+		now).Scan(&count)
 	return count, err
 }
 
