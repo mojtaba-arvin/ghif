@@ -150,10 +150,10 @@ func operationIDString(raw json.RawMessage) (string, error) {
 
 func appendDailyTimestamp(ctx context.Context, tx pgx.Tx, userID, deviceID string, cohortAt time.Time, platform, appVersion, column string, value time.Time) error {
 	columns := map[string]bool{
-		"app_opened_at": true,
+		"app_opened_at":                true,
 		"recording_attempt_started_at": true,
-		"recording_saved_started_at": true,
-		"recording_failed_started_at": true,
+		"recording_saved_started_at":   true,
+		"recording_failed_started_at":  true,
 	}
 	if !columns[column] {
 		return errors.New("unsupported telemetry contribution column")
