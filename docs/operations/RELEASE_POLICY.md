@@ -46,9 +46,9 @@ Do not create a `vMAJOR.MINOR.PATCH` tag until a release decision has:
 
 If a future product release needs human-readable announcement notes, add an explicit GitHub Release step only after the product owner approves that destination. Do not treat OCI publication as a GitHub Release or a deployment.
 
-## Current main snapshot after PR #264
+## Latest published image snapshot (PR #264)
 
-- Source: `a25762e7616a03d93437b8b7c3df794f5d84f317` (PR #264 merged to protected `main`).
+- Image source: `a25762e7616a03d93437b8b7c3df794f5d84f317` (PR #264 merged to protected `main`); documentation-only PR #265 subsequently merged at `6dafdc09277a3113d17d87020a310a9633404eaf`.
 - Publication workflow: [run #49124634485](https://github.com/mojtaba-arvin/ghif/actions/runs/49124634485), successful multi-architecture build, push and attestation jobs.
 - API image: `ghcr.io/mojtaba-arvin/ghif-api@sha256:8821040f0598718bb2082ab917644fbed5d1bf01ca92d5f504d6d403b1f7610b`.
 - Worker image: `ghcr.io/mojtaba-arvin/ghif-worker@sha256:b17744afe76969ce1cfe42aa8ed42848191abf23149927372a8430647a85edd9`.

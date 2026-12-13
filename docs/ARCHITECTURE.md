@@ -1,6 +1,6 @@
 # Ghif architecture
 
-**Status:** live implementation boundary, 2026-12-13. Protected `main` is `a25762e7616a03d93437b8b7c3df794f5d84f317` after telemetry backend PR #261 and outage-isolation test PR #264 merged. The backend KPI projection/operator-reporting slice and failure-injected proof that analytics outages do not block recording are merged; exact-head policy and post-merge image publication passed. Android/iOS offline queue adapters, stable-contract promotion and consumer acceptance remain open. This is implementation evidence, not production certification.
+**Status:** live implementation boundary, 2026-12-13. The implementation/image source commit is `a25762e7616a03d93437b8b7c3df794f5d84f317` (PR #264); documentation-only PR #265 subsequently merged at protected `main` SHA `6dafdc09277a3113d17d87020a310a9633404eaf`. The backend KPI projection/operator-reporting slice and failure-injected proof that analytics outages do not block recording are merged; exact-head policy and post-merge image publication passed. Android/iOS offline queue adapters, stable-contract promotion and consumer acceptance remain open. This is implementation evidence, not production certification.
 
 ## Product and ownership boundaries
 
