@@ -149,7 +149,7 @@ func TestRemoteVaultIdentityAuthorizationMatrix(t *testing.T) {
 	overrideBody := `{"client_device_id":"identity-matrix-override","display_name":"Verified subject wins","platform":"web"}`
 	overrideResponse := call(http.MethodPost, "/v1/devices?subject="+secondPrincipal.UserID, firstTokens.AccessToken,
 		map[string]string{"X-Subject-ID": secondPrincipal.UserID, "Idempotency-Key": "identity-matrix-override-0001"}, overrideBody)
-	if overrideResponse.Code != http.StatusOK {
+	if overrideResponse.Code != http.StatusCreated {
 		t.Fatalf("client subject override request status=%d body=%s", overrideResponse.Code, overrideResponse.Body.String())
 	}
 	firstDevices, err := service.ListDevices(ctx, firstPrincipal.UserID)
