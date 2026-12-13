@@ -1,6 +1,6 @@
 # Ghif architecture
 
-**Status:** live implementation boundary, 2026-12-13. Current protected `main`: `e27d86066af6ee774d094bef44f69a72dec32880`. This is implementation evidence, not production certification.
+**Status:** live implementation boundary, 2026-12-13. Reviewed pre-documentation `main` baseline: `e27d86066af6ee774d094bef44f69a72dec32880` (PR #254 updates status documentation only). This is implementation evidence, not production certification.
 
 ## Product and ownership boundaries
 
@@ -65,7 +65,7 @@ Restore-time privacy reconciliation is implemented: the PostgreSQL/MinIO snapsho
 VoxPipe provider-side erasure and retention receipts remain an external dependency tracked by Ghif #68 and VoxPipe #312/#327/#328. Never report end-to-end deletion while those receipts are absent.
 ## Remote Vault contract status
 
-[`docs/contracts/REMOTE_VAULT_V1_DRAFT.md`](contracts/REMOTE_VAULT_V1_DRAFT.md) is explicitly **NOT STABLE / NOT IMPLEMENTED**. It is an internal design aid only. There is no separately versioned public contract repository, conformance guarantee or published stable v1. Do not claim Android/iOS v1 compatibility.
+The optional Remote Vault contract is maintained in the separate public [remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract) repository. Its reviewed main baseline is `f85f7e4f68b06c2f7be650a2b17c3de7fcd473dc` and its OpenAPI remains `1.0.0-draft.7`; it is not stable v1 and does not provide a stable conformance guarantee. The Ghif-local `REMOTE_VAULT_V1_DRAFT.md` is not a substitute for that independent source of truth. Do not claim stable Android/iOS v1 compatibility.
 
 ## Mobile client contracts and branding
 
