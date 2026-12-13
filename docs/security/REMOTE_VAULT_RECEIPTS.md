@@ -5,11 +5,13 @@ Ghif stores only a digest of a deletion receipt. It never stores the raw receipt
 ## New records
 
 When the Remote Vault adapter is enabled, new account-deletion requests store
-`HMAC-SHA-256` over a domain-separated receipt value using the dedicated
-`GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY`. The receipt key is independent from
+`HMAC-SHA-256` over a domain-separated receipt value using the active key
+selected by `GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID` from the dedicated
+`GHIF_REMOTE_VAULT_RECEIPT_KEYS` keyring. The receipt key is independent from
 access-token, refresh-token, OTP, cursor, tombstone and provider keys. The row
 records `receipt_hash_version=hmac-sha256-v1` and the configured key ID.
-Comparisons use constant-time digest comparison.
+Comparisons use constant-time digest comparison. The legacy
+`GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY` is a single-key compatibility input only.
 
 Configure the bounded keyring (preferred):
 - `GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID`: the non-secret ID used for newly
@@ -47,21 +49,26 @@ The keyring is bounded to four entries (one active plus up to three verify-only 
 
 ## Receipt polling and invalid-attempt controls
 
-- Receipt status polling is limited to 60 requests per client IP per minute and
-  30 requests per canonical receipt per minute.
+- Receipt status polling is limited to 60 requests per client IP, 30 requests
+  per canonical receipt, 300 requests per network and 6,000 requests globally
+  per minute. Network buckets use IPv4 `/24` and IPv6 `/64` prefixes.
 - Malformed, non-canonical and unknown receipt attempts share the same external
-  `401 UNAUTHENTICATED` response and are limited to 10 attempts per client IP
-  per minute.
+  `401 UNAUTHENTICATED` response and are limited to 10 attempts per client IP,
+  50 per network and 1,000 globally per minute.
 - Unauthenticated replay requests share the status-polling limits. Authenticated
   deletion requests are not blocked by the replay limiter.
-- Rate-limited requests return `429 RATE_LIMITED` with `Retry-After: 60`.
+- Ordinary bucket limits return `429 RATE_LIMITED` with `Retry-After: 60`.
+  Repeated invalid attempts trigger an adaptive per-IP/per-network block that
+  doubles from 60 seconds up to 900 seconds, with a bounded failure streak.
 - Rate-limit identifiers are HMAC-derived with the OTP pepper and a
   domain-separated purpose. The database stores only the bucket type, a
   32-byte keyed digest, a one-minute count and timestamps; raw IP addresses,
   receipts, tokens and account identifiers are not stored or logged.
 - Counters saturate at the configured threshold plus one, so continued limited traffic cannot overflow the integer counter.
-- Buckets older than 24 hours are pruned during rate-limit updates. Operators
-  can inspect recent activity without exposing identifiers:
+- Rate-limit buckets older than 24 hours are pruned during rate-limit updates
+  and by the cancellable hourly security-retention worker. Pseudonymous
+  security-event rows are retained for 30 days. Operators can inspect recent
+  activity without exposing identifiers:
 
   ```sql
   SELECT bucket_type, request_count, window_started_at, updated_at
