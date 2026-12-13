@@ -76,9 +76,6 @@ func matchesOperatorBearer(header string, expected []byte) bool {
 		return false
 	}
 	presented, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		presented, err = base64.URLEncoding.DecodeString(parts[1])
-	}
 	if err != nil || len(presented) != len(expected) {
 		return false
 	}
