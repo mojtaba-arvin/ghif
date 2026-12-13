@@ -49,6 +49,10 @@ func NewKPIHTTPHandler(repository *Repository, operatorKey []byte) http.Handler 
 			writeError(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
+		if repository == nil {
+			writeError(w, http.StatusServiceUnavailable, "telemetry_unavailable")
+			return
+		}
 		report, err := repository.BuildKPIReport(r.Context(), from, to, groupBy, now)
 		if err != nil {
 			if errors.Is(err, ErrInvalidKPIQuery) || errors.Is(err, ErrTooManyKPIResults) {
