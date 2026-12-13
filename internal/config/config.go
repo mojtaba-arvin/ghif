@@ -28,6 +28,7 @@ type Config struct {
 	AuthEnabled                   bool
 	RemoteVaultAPIEnabled         bool
 	MobileTelemetryEnabled        bool
+	TelemetryOperatorKey          []byte
 	RemoteVaultCursorActiveKeyID  string
 	RemoteVaultCursorKeys         map[string][]byte
 	RemoteVaultReceiptActiveKeyID string
@@ -289,6 +290,15 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.MobileTelemetryEnabled && !cfg.AuthEnabled {
 		return Config{}, fmt.Errorf("GHIF_MOBILE_TELEMETRY_ENABLED requires GHIF_AUTH_ENABLED=true")
 	}
+	if raw := strings.TrimSpace(getenv("GHIF_TELEMETRY_OPERATOR_KEY")); raw != "" {
+		cfg.TelemetryOperatorKey, err = decodeBase64URLSecret(raw, 32)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_TELEMETRY_OPERATOR_KEY: %w", err)
+		}
+	}
+	if cfg.MobileTelemetryEnabled && len(cfg.TelemetryOperatorKey) != 32 {
+		return Config{}, fmt.Errorf("GHIF_MOBILE_TELEMETRY_ENABLED requires a 32-byte GHIF_TELEMETRY_OPERATOR_KEY")
+	}
 	cfg.OTPProvider = strings.ToLower(strings.TrimSpace(valueOr(getenv("GHIF_OTP_PROVIDER"), "disabled")))
 	cfg.KavenegarAPIKey = strings.TrimSpace(getenv("GHIF_KAVENEGAR_API_KEY"))
 	cfg.KavenegarTemplate = strings.TrimSpace(getenv("GHIF_KAVENEGAR_TEMPLATE"))
@@ -502,6 +512,17 @@ func decodeSecret(value string, minimum int) ([]byte, error) {
 	}
 	if len(decoded) < minimum {
 		return nil, fmt.Errorf("decoded value must contain at least %d bytes", minimum)
+	}
+	return decoded, nil
+}
+
+func decodeBase64URLSecret(value string, expected int) ([]byte, error) {
+	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(value))
+	if err != nil {
+		return nil, fmt.Errorf("must be base64url encoded")
+	}
+	if len(decoded) != expected {
+		return nil, fmt.Errorf("decoded value must contain exactly %d bytes", expected)
 	}
 	return decoded, nil
 }

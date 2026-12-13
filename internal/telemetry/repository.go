@@ -213,6 +213,12 @@ func (r *Repository) Ingest(ctx context.Context, userID, deviceID string, events
 		if err != nil {
 			return BatchReceipt{}, fmt.Errorf("persist telemetry event: %w", err)
 		}
+		if err = projectEvent(ctx, tx, userID, deviceID, it.event, now); err != nil {
+			if errors.Is(err, ErrConflict) {
+				return BatchReceipt{}, ErrConflict
+			}
+			return BatchReceipt{}, fmt.Errorf("project telemetry event: %w", err)
+		}
 		receipt.AcceptedCount++
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -241,12 +247,33 @@ func (r *Repository) DeleteExpired(ctx context.Context, now time.Time) (int64, e
 	return tag.RowsAffected(), nil
 }
 
-// RunRetention periodically enforces raw-event expiry without coupling it to API availability.
+// DeleteExpiredOperations removes operation identifiers after the raw-event correlation window.
+func (r *Repository) DeleteExpiredOperations(ctx context.Context, now time.Time) (int64, error) {
+	tag, err := r.pool.Exec(ctx, "DELETE FROM mobile_telemetry_recording_operations WHERE last_event_at < $1", now.Add(-90*24*time.Hour))
+	if err != nil {
+		return 0, fmt.Errorf("delete expired telemetry operation correlations: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+// DeleteExpiredContributions removes account-linked daily KPI rows after their 400-day window.
+// The one-row-per-account activation watermark remains until account deletion to prevent reactivation
+// from being incorrectly counted as a first activation.
+func (r *Repository) DeleteExpiredContributions(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := utcDate(now.Add(-400 * 24 * time.Hour))
+	tag, err := r.pool.Exec(ctx, "DELETE FROM mobile_telemetry_daily_contributions WHERE activity_date < $1", cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("delete expired telemetry KPI contributions: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+// RunRetention enforces raw-event, operation-correlation and account-linked KPI retention.
 func (r *Repository) RunRetention(ctx context.Context, interval time.Duration) error {
 	if interval <= 0 {
 		return errors.New("telemetry retention interval must be positive")
 	}
-	if _, err := r.DeleteExpired(ctx, time.Now().UTC()); err != nil {
+	if err := r.runRetentionAt(ctx, time.Now().UTC()); err != nil {
 		return err
 	}
 	ticker := time.NewTicker(interval)
@@ -256,9 +283,22 @@ func (r *Repository) RunRetention(ctx context.Context, interval time.Duration) e
 		case <-ctx.Done():
 			return ctx.Err()
 		case now := <-ticker.C:
-			if _, err := r.DeleteExpired(ctx, now.UTC()); err != nil {
+			if err := r.runRetentionAt(ctx, now.UTC()); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+func (r *Repository) runRetentionAt(ctx context.Context, now time.Time) error {
+	if _, err := r.DeleteExpired(ctx, now); err != nil {
+		return err
+	}
+	if _, err := r.DeleteExpiredOperations(ctx, now); err != nil {
+		return err
+	}
+	if _, err := r.DeleteExpiredContributions(ctx, now); err != nil {
+		return err
+	}
+	return nil
 }

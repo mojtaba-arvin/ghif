@@ -47,7 +47,18 @@ func insertTelemetrySubject(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = pool.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", userID)
+		if _, cleanupErr := pool.Exec(cleanupCtx, "DELETE FROM upload_sessions WHERE user_id=$1", userID); cleanupErr != nil {
+			t.Errorf("clean up telemetry test upload sessions: %v", cleanupErr)
+		}
+		if _, cleanupErr := pool.Exec(cleanupCtx, "DELETE FROM recordings WHERE user_id=$1", userID); cleanupErr != nil {
+			t.Errorf("clean up telemetry test recordings: %v", cleanupErr)
+		}
+		if _, cleanupErr := pool.Exec(cleanupCtx, "DELETE FROM account_deletion_requests WHERE user_id=$1", userID); cleanupErr != nil {
+			t.Errorf("clean up telemetry test account deletion requests: %v", cleanupErr)
+		}
+		if _, cleanupErr := pool.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", userID); cleanupErr != nil {
+			t.Errorf("clean up telemetry test user: %v", cleanupErr)
+		}
 	})
 	return userID, deviceID
 }

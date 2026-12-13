@@ -320,6 +320,15 @@ func (r *Repository) requestAccountDeletionWithReceipt(ctx context.Context, user
 	if _, err = tx.Exec(ctx, "DELETE FROM mobile_telemetry_events WHERE user_id=$1", userID); err != nil {
 		return fmt.Errorf("purge account telemetry: %w", err)
 	}
+	if _, err = tx.Exec(ctx, "DELETE FROM mobile_telemetry_recording_operations WHERE user_id=$1", userID); err != nil {
+		return fmt.Errorf("purge account telemetry operation correlations: %w", err)
+	}
+	if _, err = tx.Exec(ctx, "DELETE FROM mobile_telemetry_daily_contributions WHERE user_id=$1", userID); err != nil {
+		return fmt.Errorf("purge account telemetry KPI contributions: %w", err)
+	}
+	if _, err = tx.Exec(ctx, "DELETE FROM mobile_telemetry_account_activations WHERE user_id=$1", userID); err != nil {
+		return fmt.Errorf("purge account telemetry activation watermark: %w", err)
+	}
 	if _, err = tx.Exec(ctx, `UPDATE devices SET revoked_at=COALESCE(revoked_at,now()),
 		client_device_id='deleted:'||id::text,display_name='',platform='other'
 		WHERE user_id=$1`, userID); err != nil {
