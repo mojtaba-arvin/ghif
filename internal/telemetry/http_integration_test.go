@@ -314,6 +314,7 @@ func TestTelemetryDatabaseOutageDoesNotBlockRecordingCreation(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/v1/recordings/uploads", bytes.NewReader(recordingBody))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+	request.Header.Set("Idempotency-Key", "telemetry-outage-recording-create-001")
 	recordingResponse := httptest.NewRecorder()
 	recordings.NewHTTPHandler(recordingService, identityService).ServeHTTP(recordingResponse, request)
 	if recordingResponse.Code != http.StatusCreated {
