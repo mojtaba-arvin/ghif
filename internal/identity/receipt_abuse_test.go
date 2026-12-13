@@ -27,7 +27,7 @@ func TestRemoteNetwork(t *testing.T) {
 func TestRemoteVaultRateLimitRetryAfter(t *testing.T) {
 	tests := []struct {
 		name string
-		err error
+		err  error
 		want int
 	}{
 		{name: "nil defaults", err: nil, want: 60},
