@@ -58,7 +58,9 @@ func TestRemoteVaultIdentityAuthorizationMatrix(t *testing.T) {
 	makeToken := func(claims jwt.MapClaims, typ, keyID string, signer ed25519.PrivateKey) string {
 		t.Helper()
 		token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims)
-		token.Header["kid"] = keyID
+		if keyID != "" {
+			token.Header["kid"] = keyID
+		}
 		token.Header["typ"] = typ
 		encoded, err := token.SignedString(signer)
 		if err != nil {
@@ -111,6 +113,22 @@ func TestRemoteVaultIdentityAuthorizationMatrix(t *testing.T) {
 	invalidSignature := makeToken(validClaims(), "at+jwt", "test-key", otherPrivate)
 	unknownKey := sign(validClaims(), "at+jwt", "unknown-key")
 	idToken := sign(validClaims(), "JWT", "test-key")
+	missingKeyID := makeToken(validClaims(), "at+jwt", "", service.tokens.signingPrivateKey)
+	disallowedAlgorithmObject := jwt.NewWithClaims(jwt.SigningMethodHS256, validClaims())
+	disallowedAlgorithmObject.Header["kid"] = "test-key"
+	disallowedAlgorithmObject.Header["typ"] = "at+jwt"
+	disallowedAlgorithm, err := disallowedAlgorithmObject.SignedString([]byte("synthetic-only-secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	noneAlgorithmObject := jwt.NewWithClaims(jwt.SigningMethodNone, validClaims())
+	noneAlgorithmObject.Header["kid"] = "test-key"
+	noneAlgorithmObject.Header["typ"] = "at+jwt"
+	noneAlgorithm, err := noneAlgorithmObject.SignedString(jwt.UnsafeAllowNoneSignatureType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validToken := sign(validClaims(), "at+jwt", "test-key")
 	invalidCases := []struct {
 		name    string
 		token   string
@@ -123,6 +141,9 @@ func TestRemoteVaultIdentityAuthorizationMatrix(t *testing.T) {
 		{name: "expired token", token: sign(expiredClaims, "at+jwt", "test-key")},
 		{name: "invalid signature", token: invalidSignature},
 		{name: "unknown key id", token: unknownKey},
+		{name: "missing key id", token: missingKeyID},
+		{name: "disallowed symmetric algorithm", token: disallowedAlgorithm},
+		{name: "none algorithm", token: noneAlgorithm},
 		{name: "ID token type", token: idToken},
 	}
 	for _, test := range invalidCases {
@@ -132,7 +153,13 @@ func TestRemoteVaultIdentityAuthorizationMatrix(t *testing.T) {
 		})
 	}
 
-	validToken := sign(validClaims(), "at+jwt", "test-key")
+	duplicateAuthorizationRequest := httptest.NewRequest(http.MethodGet, "/v1/session", nil)
+	duplicateAuthorizationRequest.Header.Add("Authorization", "Bearer "+validToken)
+	duplicateAuthorizationRequest.Header.Add("Authorization", "Bearer "+validToken)
+	duplicateAuthorizationResponse := httptest.NewRecorder()
+	handler.ServeHTTP(duplicateAuthorizationResponse, duplicateAuthorizationRequest)
+	assertError(duplicateAuthorizationResponse, http.StatusUnauthorized, "UNAUTHENTICATED")
+
 	if response := call(http.MethodGet, "/v1/session", validToken, nil, ""); response.Code != http.StatusOK {
 		t.Fatalf("valid synthetic access token status=%d body=%s", response.Code, response.Body.String())
 	}
