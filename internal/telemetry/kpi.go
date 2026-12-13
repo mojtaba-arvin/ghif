@@ -104,9 +104,9 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 			FROM mobile_telemetry_daily_contributions d
 			CROSS JOIN LATERAL unnest(d.app_opened_at) AS activity(active_at)
 			JOIN devices device ON device.id=d.device_id AND device.user_id=d.user_id AND device.revoked_at IS NULL
-			WHERE d.activity_date >= ($1::date - 31)
-			AND d.activity_date <= ($1::date + 7)
-			AND activity.active_at >= $1 - interval '30 days' AND activity.active_at < $1
+			WHERE d.activity_date >= (($1::timestamptz AT TIME ZONE 'UTC')::date - 31)
+			AND d.activity_date <= (($1::timestamptz AT TIME ZONE 'UTC')::date + 7)
+			AND activity.active_at >= $1::timestamptz - interval '30 days' AND activity.active_at < $1::timestamptz
 			GROUP BY d.user_id,d.device_id
 		), latest_permission AS (
 			SELECT DISTINCT ON (user_id,device_id) user_id,device_id,platform,app_version,push_permission_state,push_permission_occurred_at,push_permission_received_at
@@ -156,12 +156,12 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 			SELECT d.platform,d.app_version,activity.started_at,false AS failed
 			FROM mobile_telemetry_daily_contributions d
 			CROSS JOIN LATERAL unnest(d.recording_saved_started_at) AS activity(started_at)
-			WHERE d.activity_date >= ($1::date - 1) AND d.activity_date <= ($2::date + 7)
+			WHERE d.activity_date >= (($1::timestamptz AT TIME ZONE 'UTC')::date - 1) AND d.activity_date <= (($2::timestamptz AT TIME ZONE 'UTC')::date + 7)
 			UNION ALL
 			SELECT d.platform,d.app_version,activity.started_at,true AS failed
 			FROM mobile_telemetry_daily_contributions d
 			CROSS JOIN LATERAL unnest(d.recording_failed_started_at) AS activity(started_at)
-			WHERE d.activity_date >= ($1::date - 1) AND d.activity_date <= ($2::date + 7)
+			WHERE d.activity_date >= (($1::timestamptz AT TIME ZONE 'UTC')::date - 1) AND d.activity_date <= (($2::timestamptz AT TIME ZONE 'UTC')::date + 7)
 		)
 		SELECT %s,
 			(COUNT(*) FILTER (WHERE terminal.failed))::double precision / NULLIF(COUNT(*),0)::double precision,
@@ -193,7 +193,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 						AND activity.active_at < a.activated_at + interval '%s'
 					) AS retained
 				FROM mobile_telemetry_account_activations a
-				WHERE a.activated_at >= $1 AND a.activated_at < $2
+				WHERE a.activated_at >= $1::timestamptz AND a.activated_at < $2::timestamptz
 				AND a.activated_at + interval '%s' <= $3::timestamptz
 			)
 			SELECT %s,
