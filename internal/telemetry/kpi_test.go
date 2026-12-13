@@ -41,6 +41,7 @@ func TestKPIHTTPHandlerRequiresDedicatedOperatorBearerKey(t *testing.T) {
 		"missing": "",
 		"user_jwt": "Bearer user-token",
 		"wrong_key": "Bearer " + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x72}, 32)),
+		"padded_key": "Bearer " + base64.URLEncoding.EncodeToString(key),
 		"wrong_scheme": base64.RawURLEncoding.EncodeToString(key),
 	} {
 		t.Run(name, func(t *testing.T) {
