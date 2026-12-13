@@ -96,3 +96,6 @@ custody, overlap/retirement and emergency-compromise drills. Provider erasure
 and backup expiry require separate authoritative evidence. Keep contract gate
 #20 and Ghif issue #193 open; these implementation slices are not Production
 Acceptance or stable-v1 approval.
+
+
+The current Ghif main SHA is `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`. Exact-current-main disposable adapter run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed 50/50 applicable cases in Kotlin and 50/50 in Swift, but did not execute CRY-001..016 or verify production alert delivery, log redaction or operational key custody. This run is not receipt-cryptography Production Acceptance.
