@@ -1,6 +1,6 @@
 # Ghif mobile client integration architecture
 
-- Status: Accepted architecture; stable server contracts are published under [#174](https://github.com/mojtaba-arvin/ghif/issues/174) and [#175](https://github.com/mojtaba-arvin/ghif/issues/175), while platform consumer acceptance remains independently tracked.
+- Status: Accepted architecture; stable auth/device server contract publication is tracked under [#174](https://github.com/mojtaba-arvin/ghif/issues/174). Telemetry server-contract promotion is tracked separately under [#175](https://github.com/mojtaba-arvin/ghif/issues/175); platform consumer acceptance remains independently tracked.
 - Owners: Ghif owns server identity, device, event and KPI contracts; Android/iOS repositories own branded build configurations and client adapters.
 - Contract boundary: Remote Vault remains independent and optional.
 
@@ -43,8 +43,8 @@ Mobile clients may emit an allowlisted, versioned event envelope with authentica
 
 The versioned contract is published in [`docs/contracts/MOBILE_TELEMETRY_V1.yaml`](../contracts/MOBILE_TELEMETRY_V1.yaml), with the canonical strict event schema in [`MOBILE_TELEMETRY_EVENT_V1.schema.json`](../contracts/MOBILE_TELEMETRY_EVENT_V1.schema.json) and source/limitation-aware formulas in [`docs/analytics/KPI_DEFINITIONS.md`](../analytics/KPI_DEFINITIONS.md). It starts with five allowlisted events: `app_opened`, `recording_started`, `recording_saved`, `recording_failed` and `push_permission_changed`. The client cannot send account/device ownership, and event-specific property objects reject unknown keys.
 
-The draft transport bounds are 50 events and 64 KiB per request; client offline queues are bounded to 500 events / 1 MiB / seven days and are never reattributed after account switching. The draft retention model is 90 days for raw events and 400 days for account-linked daily KPI contributions; account deletion removes both, and reporting derives totals from deletable contributions rather than irreversible counters. These values are normative for the published v1 contract; client-side queue implementation and acceptance remain separate consumer deliverables.
-The aggregate read endpoint is `GET /v1/telemetry/kpis`, protected by a separate operator-provisioned `GHIF_TELEMETRY_OPERATOR_KEY`. It exposes only bounded date/platform/app-version aggregates, never account or device dimensions; unavailable external/provider sources are omitted rather than represented as zero.
+The telemetry draft transport bounds are 50 events and 64 KiB per request; client offline queues are bounded to 500 events / 1 MiB / seven days and are never reattributed after account switching. The draft retention model is 90 days for raw events and 400 days for account-linked daily KPI contributions; account deletion removes both, and reporting derives totals from deletable contributions rather than irreversible counters. These values remain the current draft until the telemetry contract is promoted; client-side queue implementation and acceptance remain separate consumer deliverables.
+The draft aggregate read endpoint is `GET /v1/telemetry/kpis`, protected by a separate operator-provisioned `GHIF_TELEMETRY_OPERATOR_KEY`. It exposes only bounded date/platform/app-version aggregates, never account or device dimensions; unavailable external/provider sources are omitted rather than represented as zero.
 
 The initial KPI vocabulary must distinguish:
 - Store-reported installs/downloads (external store source).
