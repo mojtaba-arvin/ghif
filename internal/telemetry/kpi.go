@@ -72,7 +72,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 	activationDims, activationGroup := kpiDimensions(groupBy, "a.activated_at AT TIME ZONE 'UTC'", "a.platform", "a.app_version")
 	activationSQL := fmt.Sprintf(`SELECT %s, COUNT(*)::double precision, NULL::bigint, NULL::bigint
 		FROM mobile_telemetry_account_activations a
-		WHERE a.activated_at >= $1 AND a.activated_at < $2
+		WHERE a.activated_at >= $1::timestamptz AND a.activated_at < $2::timestamptz
 		%s HAVING COUNT(*) > 0`, activationDims, groupClause(activationGroup))
 	if err := r.appendKPIQuery(ctx, &report, "telemetry_observed_activation", "client_reported", "count", from, to, asOf, activationSQL, from, to); err != nil {
 		return KPIReport{}, err
@@ -84,9 +84,9 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 			FROM mobile_telemetry_daily_contributions d
 			CROSS JOIN LATERAL unnest(d.app_opened_at) AS activity(active_at)
 			JOIN devices device ON device.id=d.device_id AND device.user_id=d.user_id AND device.revoked_at IS NULL
-			WHERE d.activity_date >= ($1::date - 31)
-			AND d.activity_date <= ($1::date + 7)
-			AND activity.active_at >= $1 - interval '30 days' AND activity.active_at < $1
+			WHERE d.activity_date >= (($1::timestamptz AT TIME ZONE 'UTC')::date - 31)
+			AND d.activity_date <= (($1::timestamptz AT TIME ZONE 'UTC')::date + 7)
+			AND activity.active_at >= $1::timestamptz - interval '30 days' AND activity.active_at < $1::timestamptz
 			GROUP BY d.user_id,d.device_id,d.platform,d.app_version
 		), latest_active AS (
 			SELECT DISTINCT ON (user_id,device_id) user_id,device_id,platform,app_version,last_active_at
@@ -111,8 +111,8 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 		), latest_permission AS (
 			SELECT DISTINCT ON (user_id,device_id) user_id,device_id,platform,app_version,push_permission_state,push_permission_occurred_at,push_permission_received_at
 			FROM mobile_telemetry_daily_contributions
-			WHERE push_permission_state IS NOT NULL AND push_permission_occurred_at <= $1
-			AND activity_date >= ($1::date - 400) AND activity_date <= ($1::date + 7)
+			WHERE push_permission_state IS NOT NULL AND push_permission_occurred_at <= $1::timestamptz
+			AND activity_date >= (($1::timestamptz AT TIME ZONE 'UTC')::date - 400) AND activity_date <= (($1::timestamptz AT TIME ZONE 'UTC')::date + 7)
 			ORDER BY user_id,device_id,push_permission_occurred_at DESC,push_permission_received_at DESC
 		)
 		SELECT %s,COUNT(*)::double precision,NULL::bigint,NULL::bigint
@@ -130,8 +130,8 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 		query := fmt.Sprintf(`SELECT %s,COUNT(*)::double precision,NULL::bigint,NULL::bigint
 			FROM mobile_telemetry_daily_contributions d
 			CROSS JOIN LATERAL unnest(d.%s) AS activity(started_at)
-			WHERE d.activity_date >= ($1::date - 1) AND d.activity_date <= ($2::date + 7)
-			AND activity.started_at >= $1 AND activity.started_at < $2
+			WHERE d.activity_date >= (($1::timestamptz AT TIME ZONE 'UTC')::date - 1) AND d.activity_date <= (($2::timestamptz AT TIME ZONE 'UTC')::date + 7)
+			AND activity.started_at >= $1::timestamptz AND activity.started_at < $2::timestamptz
 			%s HAVING COUNT(*) > 0`, startDims, metric.column, groupClause(startGroup))
 		if err := r.appendKPIQuery(ctx, &report, metric.name, "client_reported", "count", from, to, asOf, query, from, to); err != nil {
 			return KPIReport{}, err
@@ -167,7 +167,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 			(COUNT(*) FILTER (WHERE terminal.failed))::double precision / NULLIF(COUNT(*),0)::double precision,
 			COUNT(*) FILTER (WHERE terminal.failed)::bigint,COUNT(*)::bigint
 		FROM terminal
-		WHERE terminal.started_at >= $1 AND terminal.started_at < $2 AND terminal.started_at <= $3::timestamptz - interval '7 days'
+		WHERE terminal.started_at >= $1::timestamptz AND terminal.started_at < $2::timestamptz AND terminal.started_at <= $3::timestamptz - interval '7 days'
 		%s HAVING COUNT(*) > 0`, failureDims, groupClause(failureGroup))
 	if err := r.appendKPIQuery(ctx, &report, "recording_failure_rate", "client_reported", "ratio", from, to, asOf, failureSQL, from, to, asOf); err != nil {
 		return KPIReport{}, err
@@ -187,14 +187,14 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 						SELECT 1 FROM mobile_telemetry_daily_contributions d
 						CROSS JOIN LATERAL unnest(d.app_opened_at) AS activity(active_at)
 						WHERE d.user_id=a.user_id
-						AND d.activity_date >= (a.activated_at + interval '%s')::date - 1
-						AND d.activity_date <= (a.activated_at + interval '%s')::date + 7
+						AND d.activity_date >= ((a.activated_at + interval '%s') AT TIME ZONE 'UTC')::date - 1
+						AND d.activity_date <= ((a.activated_at + interval '%s') AT TIME ZONE 'UTC')::date + 7
 						AND activity.active_at >= a.activated_at + interval '%s'
 						AND activity.active_at < a.activated_at + interval '%s'
 					) AS retained
 				FROM mobile_telemetry_account_activations a
 				WHERE a.activated_at >= $1 AND a.activated_at < $2
-				AND a.activated_at + interval '%s' <= $3
+				AND a.activated_at + interval '%s' <= $3::timestamptz
 			)
 			SELECT %s,
 				(COUNT(*) FILTER (WHERE cohort.retained))::double precision / NULLIF(COUNT(*),0)::double precision,
