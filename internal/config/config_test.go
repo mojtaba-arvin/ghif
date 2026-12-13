@@ -222,6 +222,11 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	if _, err = Load(func(key string) string { return values[key] }); err == nil {
 		t.Fatal("Remote Vault must reject startup without a dedicated receipt HMAC keyring")
 	}
+	values["GHIF_REMOTE_VAULT_RECEIPT_KEYS"] = "receipt-2026:" + base64.StdEncoding.EncodeToString(make([]byte, 32))
+	delete(values, "GHIF_TELEMETRY_OPERATOR_KEY")
+	if _, err = Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("mobile telemetry must reject startup without its dedicated operator KPI key")
+	}
 }
 
 func TestRecordingLimitsDefaultsAndValidation(t *testing.T) {
