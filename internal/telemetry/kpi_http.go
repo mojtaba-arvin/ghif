@@ -13,7 +13,8 @@ import (
 func NewKPIHTTPHandler(repository *Repository, operatorKey []byte) http.Handler {
 	key := append([]byte(nil), operatorKey...)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if len(key) != 32 || !matchesOperatorBearer(r.Header.Get("Authorization"), key) {
+		authorization := r.Header.Values("Authorization")
+		if len(key) != 32 || len(authorization) != 1 || !matchesOperatorBearer(authorization[0], key) {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
