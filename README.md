@@ -6,28 +6,36 @@ Android and iOS remain independent clients. VoxPipe remains an independently dep
 
 ## Current implementation status
 
-Merged on `main`:
+Merged on protected `main`:
+
 - Go modular-monolith HTTP API, structured logging, health/readiness endpoints and graceful shutdown.
 - PostgreSQL connection pooling, ordered migrations and MinIO/S3-compatible object storage.
 - Phone identity, OTP challenges, sessions/refresh-token rotation and device registry.
 - Authenticated, bounded, resumable recording uploads, SHA-256 verification, lifecycle state and cleanup ledger (#18).
-- Independent RIFF/WAVE PCM validation and verified media metadata (#35).
-- Authenticated owner/device-scoped streaming media retrieval (#34).
-- Durable processing jobs/outbox, lease-fenced worker scaffold, storage-backed verified media and atomic enqueue (#19, PRs #44/#62).
-- Authenticated owner/device-scoped processing status API (PR #70).
-- Tenant-scoped VoxPipe OIDC service authentication, separate optional worker process, bounded concurrency and processing Compose profile (PR #73).
-- Receipt-based account deletion, immediate session/device revocation and truthful `provider_pending` state (PR #78).
-- Non-root API/worker images, default local Compose stack, multi-architecture `linux/amd64` and `linux/arm64` GHCR publication, SBOM and provenance attestations (PRs #75/#85; publish workflow #47000160336 succeeded).
-- Paired disposable PostgreSQL/object-store backup/restore drill and operator runbook (#49/#47).
+- Independent RIFF/WAVE PCM validation, verified media metadata and authenticated owner/device-scoped streaming retrieval (#34/#35).
+- Durable processing jobs/outbox, lease-fenced worker, storage-backed verified media and atomic enqueue; tenant-scoped VoxPipe OIDC and optional worker runtime (#19, #45, #67).
+- Receipt-based account deletion, immediate session/device revocation, retention holds and truthful `provider_pending` / `retention_exception` states (#46/#68).
+- Signed append-only deletion tombstone register, verification CLI, restore-time reconciliation/apply, signed receipt, API/worker startup fence and disposable PostgreSQL/MinIO restore drill (#88/#194). The drill proves local recovery behavior, not production RPO/RTO or provider-side erasure.
+- Non-root API/worker images, default local Compose stack, multi-architecture `linux/amd64` and `linux/arm64` GHCR publication, SBOM, provenance and GitHub attestations (#71).
+- Versioned mobile auth/device draft contract with route-to-handler validation, deterministic fixtures and HTTP coverage for OTP, refresh, sessions, devices and account deletion (#174).
+- Privacy-minimized mobile telemetry contract, authenticated device-bound ingestion, idempotency, rate limits, raw-event retention, account-deletion purge, account-linked KPI projections and operator-protected aggregate reporting (#175). Failure-injection tests prove a telemetry-ingestion outage does not block recording upload-session creation.
+- `ghif.brand-profile/v1` schema, immutable ZIP digest semantics, safe archive validation and publication-readiness checks. Android consumes the profile/archive with synthetic CI evidence (#208).
 
-Outstanding acceptance gates (tracked on GitHub):
-- **Deletion recovery (#88):** the signed append-only tombstone register and read-only verification CLI are merged. Write-before-delete integration, restore-time replay, legal-hold preservation, signed reconciliation outcomes and disposable PostgreSQL/MinIO restore tests are still required. A verified register is not proof that restore replay is complete.
-- **Provider retention/deletion (#68):** Ghif preserves provider references and reports `provider_pending` / `retention_exception`. VoxPipe local erasure and Deepgram retention opt-out are not provider deletion receipts; backup expiry and legal-hold evidence remain unverified.
-- **Real provider acceptance (#91):** the secret-safe credential preflight and operator runbook are merged. A real synthetic-WAV dispatch/retrieval/restart/revocation smoke still requires an operator-controlled Ghif/VoxPipe deployment, owner-managed credentials and a dedicated test-tenant mapping. No deployment or paid provider call is fabricated.
-- **Remote Vault contract (#2):** the draft package has moved to the independent [remote-vault-contract repository](https://github.com/mojtaba-arvin/remote-vault-contract). Its draft status and conformance/security work are tracked there; Ghif does not depend on adopting it.
+These are implementation and CI results, not claims of production deployment, external provider acceptance, mobile-store publication or production certification.
 
-The deterministic fake-provider Compose path, result persistence/API, optional worker runtime, non-root multi-architecture images, SBOM/provenance publication and paired disposable backup/restore drill are merged. These prove local reproducible capabilities, not a production deployment or measured production RPO/RTO.
-The legacy `recordings.duration_ms` remains a client-declared hint. Only `recording_media_validations.verified_duration_ms` is independently derived from accepted media. `uploaded` means object bytes are durably stored, integrity-verified and accepted by the configured media validator; it never means processing succeeded.
+## Outstanding acceptance gates
+
+The canonical, continuously reconciled task list and evidence are in [the delivery roadmap](docs/ROADMAP.md). The principal remaining gates are:
+
+- **Mobile brand profile (#208):** implement iOS profile/archive ingestion and digest verification to match Android. Publication also requires owner-approved Android/iOS identifiers, display name, palette, logo/icon assets and real immutable platform archives. Do not invent production values or publish placeholders.
+- **Mobile auth/device API (#174):** complete Android and iOS consumer acceptance and stable-contract promotion. The current OpenAPI contract remains `1.0.0-draft.1`; iOS adapter implementation is still outstanding. Draft conformance is not stable-v1 approval.
+- **Mobile telemetry (#175):** Android/iOS bounded offline queues, retry/backoff, logout/account-switch clearing, overflow handling and proof that recording never waits for analytics. Store installs and provider-receipted APNs/FCM delivery remain separate authoritative sources.
+- **Provider retention/deletion (#68):** obtain verifiable provider erasure receipts, historical/off-host backup expiry and legal-hold evidence. Local deletion, cancellation or provider retention opt-out is not a deletion receipt.
+- **Real provider acceptance (#91):** run the synthetic-WAV dispatch/retrieval/restart/revocation smoke against an operator-controlled deployment with owner-managed credentials and a dedicated test tenant. No deployment or paid provider call is fabricated.
+- **Optional Remote Vault contract (#99/#109):** finish the pinned draft's live conformance, cursor/deletion lifecycle and security acceptance. Identity (#192), receipt security (#193) and durability (#194) remain independent gates; the public contract is still a draft, not stable v1. This optional adapter must not block the self-hosted core.
+- **Production operations (#194):** independently establish production RPO/RTO, provider erasure and backup-expiry evidence. Disposable CI drills do not establish these operational guarantees.
+
+Identity, telemetry, push and Remote Vault remain independently optional. None may gate offline/local recording, playback, export or deletion.
 
 ## Local self-hosted development
 
@@ -76,6 +84,8 @@ PostgreSQL/MinIO integration tests use disposable local services. They do not re
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Delivery roadmap](docs/ROADMAP.md)
+- [Release policy and immutable image references](docs/operations/RELEASE_POLICY.md)
+- [Restore reconciliation runbook](docs/operations/RESTORE_RECONCILIATION.md)
 - [Local development](docs/LOCAL_DEVELOPMENT.md)
 - [Container deployment, image verification, upgrade and rollback](docs/CONTAINERS.md)
 - [Recording ingestion state machine and contract](docs/design/RECORDING_INGESTION_DESIGN.md)
@@ -97,10 +107,14 @@ PostgreSQL/MinIO integration tests use disposable local services. They do not re
 - [Issue #67 — tenant-safe processing result retrieval](https://github.com/mojtaba-arvin/ghif/issues/67)
 - [Issue #68 — provider-side erasure and retention](https://github.com/mojtaba-arvin/ghif/issues/68)
 - [Issue #71 — production Docker images and full Compose deployment](https://github.com/mojtaba-arvin/ghif/issues/71)
+- [Issue #174 — mobile auth/device API](https://github.com/mojtaba-arvin/ghif/issues/174)
+- [Issue #175 — privacy-safe mobile telemetry and KPI](https://github.com/mojtaba-arvin/ghif/issues/175)
+- [Issue #194 — durability and recovery acceptance](https://github.com/mojtaba-arvin/ghif/issues/194)
+- [Issue #208 — shared mobile brand profile](https://github.com/mojtaba-arvin/ghif/issues/208)
 
 ## Governance and license
 
-The repository remains MIT. Issue #3 is an owner decision; no license change is implied. Issue #2's Remote Vault contract remains provisional and is not a prerequisite for the local backend.
+The repository remains MIT. Issue #3 is an owner decision; no license change is implied. The Remote Vault contract is maintained independently and remains optional.
 
 - [Branch naming policy](docs/governance/branch-naming.md)
 - [Commit message policy](docs/governance/commit-messages.md)
