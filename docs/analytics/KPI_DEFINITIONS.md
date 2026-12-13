@@ -38,9 +38,11 @@ The cohort key is the account's first accepted `app_opened` timestamp, using the
 ## Retention and deletion
 
 - Raw event rows are retained for 90 days from server receipt.
-- Per-account daily KPI contribution rows are retained for 400 days. They remain account-linked so account deletion can remove them.
-- KPI values are calculated from the contribution rows; do not maintain irreversible global counters that cannot be corrected after deletion.
-- Account deletion immediately removes raw event rows and contribution rows for that account. Subsequent aggregate queries must reflect that deletion.
+- Per-account daily KPI contribution rows are retained for 400 days. They contain only app-open and recording-cohort timestamps plus the latest push-permission state; event IDs and operation IDs are not copied into these rows.
+- Recording `operation_id` correlation state is retained for 90 days, matching raw-event retention, then deleted. Daily recording contribution timestamps remain for the 400-day KPI window.
+- One minimal first-accepted activation watermark per account is retained until account deletion so an account returning after 400 days is not misclassified as a first activation.
+- KPI values are calculated from account-linked contribution rows; do not maintain irreversible global counters that cannot be corrected after deletion.
+- Account deletion immediately removes raw event rows, operation correlations, activation watermark and contribution rows for that account. Subsequent aggregate queries must reflect that deletion.
 - Store-reported installs remain in a separately sourced external report and must not be joined to user-level Ghif events.
 
 ## Aggregate reporting API
