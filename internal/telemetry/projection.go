@@ -13,7 +13,7 @@ import (
 func projectEvent(ctx context.Context, tx pgx.Tx, userID, deviceID string, event Event, receivedAt time.Time) error {
 	switch event.EventType {
 	case "app_opened":
-		if err := appendDailyTimestamp(ctx, tx, userID, deviceID, receivedAt, event.Platform, event.AppVersion, "app_opened_at", receivedAt); err != nil {
+		if err := appendDailyTimestamp(ctx, tx, userID, deviceID, receivedAt, event.Platform, event.AppVersion, "app_opened_at", event.OccurredAt); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO mobile_telemetry_account_activations(user_id, activated_at, platform, app_version)
@@ -55,14 +55,14 @@ func projectRecordingStarted(ctx context.Context, tx pgx.Tx, userID, deviceID st
 	}
 	var outcome string
 	err = tx.QueryRow(ctx, `INSERT INTO mobile_telemetry_recording_operations
-		(user_id,device_id,operation_id,started_at,platform,app_version,last_event_at)
-		VALUES($1,$2,$3,$4,$5,$6,$4) ON CONFLICT(user_id,device_id,operation_id) DO NOTHING
-		RETURNING COALESCE(outcome,'')`, userID, deviceID, operationID, receivedAt, event.Platform, event.AppVersion).Scan(&outcome)
+		(user_id,device_id,operation_id,started_at,started_received_at,platform,app_version,last_event_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$5) ON CONFLICT(user_id,device_id,operation_id) DO NOTHING
+		RETURNING COALESCE(outcome,'')`, userID, deviceID, operationID, event.OccurredAt, receivedAt, event.Platform, event.AppVersion).Scan(&outcome)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = tx.QueryRow(ctx, `UPDATE mobile_telemetry_recording_operations
-			SET started_at=$4,platform=$5,app_version=$6,last_event_at=GREATEST(last_event_at,$4)
+			SET started_at=$4,started_received_at=$5,platform=$6,app_version=$7,last_event_at=GREATEST(last_event_at,$5)
 			WHERE user_id=$1 AND device_id=$2 AND operation_id=$3 AND started_at IS NULL
-			RETURNING COALESCE(outcome,'')`, userID, deviceID, operationID, receivedAt, event.Platform, event.AppVersion).Scan(&outcome)
+			RETURNING COALESCE(outcome,'')`, userID, deviceID, operationID, event.OccurredAt, receivedAt, event.Platform, event.AppVersion).Scan(&outcome)
 		if errors.Is(err, pgx.ErrNoRows) {
 			_, err = tx.Exec(ctx, `UPDATE mobile_telemetry_recording_operations SET last_event_at=GREATEST(last_event_at,$4)
 				WHERE user_id=$1 AND device_id=$2 AND operation_id=$3`, userID, deviceID, operationID, receivedAt)
@@ -75,7 +75,7 @@ func projectRecordingStarted(ctx context.Context, tx pgx.Tx, userID, deviceID st
 	if err != nil {
 		return fmt.Errorf("record telemetry recording start: %w", err)
 	}
-	if err = appendDailyTimestamp(ctx, tx, userID, deviceID, receivedAt, event.Platform, event.AppVersion, "recording_attempt_started_at", receivedAt); err != nil {
+	if err = appendDailyTimestamp(ctx, tx, userID, deviceID, receivedAt, event.Platform, event.AppVersion, "recording_attempt_started_at", event.OccurredAt); err != nil {
 		return err
 	}
 	if outcome == "saved" || outcome == "failed" {
@@ -83,7 +83,7 @@ func projectRecordingStarted(ctx context.Context, tx pgx.Tx, userID, deviceID st
 		if outcome == "failed" {
 			column = "recording_failed_started_at"
 		}
-		if err = appendDailyTimestamp(ctx, tx, userID, deviceID, receivedAt, event.Platform, event.AppVersion, column, receivedAt); err != nil {
+		if err = appendDailyTimestamp(ctx, tx, userID, deviceID, receivedAt, event.Platform, event.AppVersion, column, event.OccurredAt); err != nil {
 			return err
 		}
 	}
@@ -101,19 +101,19 @@ func projectRecordingTerminal(ctx context.Context, tx pgx.Tx, userID, deviceID s
 		outcome = "failed"
 		column = "recording_failed_started_at"
 	}
-	var startedAt *time.Time
+	var startedAt, startedReceivedAt *time.Time
 	var platform, appVersion string
 	err = tx.QueryRow(ctx, `INSERT INTO mobile_telemetry_recording_operations
 		(user_id,device_id,operation_id,terminal_at,outcome,platform,app_version,last_event_at)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$4) ON CONFLICT(user_id,device_id,operation_id) DO NOTHING
-		RETURNING started_at,COALESCE(platform,''),COALESCE(app_version,'')`,
-		userID, deviceID, operationID, receivedAt, outcome, event.Platform, event.AppVersion).Scan(&startedAt, &platform, &appVersion)
+		RETURNING started_at,started_received_at,COALESCE(platform,''),COALESCE(app_version,'')`,
+		userID, deviceID, operationID, receivedAt, outcome, event.Platform, event.AppVersion).Scan(&startedAt, &startedReceivedAt, &platform, &appVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = tx.QueryRow(ctx, `UPDATE mobile_telemetry_recording_operations
 			SET terminal_at=$4,outcome=$5,last_event_at=GREATEST(last_event_at,$4)
 			WHERE user_id=$1 AND device_id=$2 AND operation_id=$3 AND outcome IS NULL
-			RETURNING started_at,COALESCE(platform,''),COALESCE(app_version,'')`,
-			userID, deviceID, operationID, receivedAt, outcome).Scan(&startedAt, &platform, &appVersion)
+			RETURNING started_at,started_received_at,COALESCE(platform,''),COALESCE(app_version,'')`,
+			userID, deviceID, operationID, receivedAt, outcome).Scan(&startedAt, &startedReceivedAt, &platform, &appVersion)
 		if errors.Is(err, pgx.ErrNoRows) {
 			var existingOutcome string
 			if err = tx.QueryRow(ctx, `SELECT COALESCE(outcome,'') FROM mobile_telemetry_recording_operations
@@ -134,7 +134,10 @@ func projectRecordingTerminal(ctx context.Context, tx pgx.Tx, userID, deviceID s
 	if startedAt == nil {
 		return nil
 	}
-	return appendDailyTimestamp(ctx, tx, userID, deviceID, *startedAt, platform, appVersion, column, *startedAt)
+	if startedReceivedAt == nil {
+		return errors.New("telemetry operation start receive time is missing")
+	}
+	return appendDailyTimestamp(ctx, tx, userID, deviceID, *startedReceivedAt, platform, appVersion, column, *startedAt)
 }
 
 func operationIDString(raw json.RawMessage) (string, error) {
