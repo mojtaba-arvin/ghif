@@ -1,6 +1,6 @@
 # Ghif architecture
 
-**Status:** live implementation boundary, 2026-12-13. Reviewed pre-documentation `main` baseline: `e27d86066af6ee774d094bef44f69a72dec32880` (PR #254 updates status documentation only). This is implementation evidence, not production certification.
+**Status:** live implementation boundary, 2026-12-13. Protected `main` after documentation PR #254: `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`. PR #255 contains the in-progress telemetry KPI implementation and is not yet merged. This is implementation evidence, not production certification.
 
 ## Product and ownership boundaries
 
@@ -77,6 +77,6 @@ The optional Remote Vault contract is maintained in the separate public [remote-
 ## Operational evidence and limitations
 
 - API and worker images are published to GHCR as multi-architecture `linux/amd64` and `linux/arm64` manifests. The workflow attaches BuildKit SBOM/provenance and GitHub build-provenance attestations.
-- Current `main` image publication for source `e27d86066af6ee774d094bef44f69a72dec32880` passed in run [#49057065676](https://github.com/mojtaba-arvin/ghif/actions/runs/49057065676). API digest: `sha256:10f78f675c189759c8b68cabc99c0e352c239215e617d985b191dc08cfd2e5f6`; worker digest: `sha256:71a163a99c81287ceb6e4f5993cfe06840ce83d3a9fad4f48577c20cbc8f41b6`. GitHub attestations: [API #80450701](https://github.com/mojtaba-arvin/ghif/attestations/80450701), [worker #80450761](https://github.com/mojtaba-arvin/ghif/attestations/80450761).
+- Current `main` image publication for source `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e` passed in run [#49062409887](https://github.com/mojtaba-arvin/ghif/actions/runs/49062409887). API digest: `sha256:8f4ff4ee7f5c239d36ee2cd9f370bd0007d7f0a96a56c3ba9bef58391f091a75`; worker digest: `sha256:1d665e39331606653f050ab9da9c21a319c00f6c18c461ce1ab79cb55414ae25`. GitHub attestations: [API #80460836](https://github.com/mojtaba-arvin/ghif/attestations/80460836), [worker #80460875](https://github.com/mojtaba-arvin/ghif/attestations/80460875). PR #255 fixes the summary step's unescaped Markdown backticks; the next main push must verify the corrected summary.
 - No GitHub Releases are currently published. The existing release surface is the `publish-containers.yml` GHCR workflow: `main` and immutable `sha-<full-commit>` tags on main pushes, plus SemVer OCI tags when an explicit `v*` tag is published. [RELEASE_POLICY.md](operations/RELEASE_POLICY.md) records the current unreleased snapshot and release decision gate; no product version or release tag is inferred from API/schema versions or image labels.
 - The paired backup/restore and tombstone replay CI drill is verified, but production RPO/RTO, live provider dispatch, provider-side erasure, off-host backup expiry, real SMS/APNs/FCM delivery, and production traffic remain unverified.
