@@ -1,7 +1,6 @@
 package identity
 
 import (
-	"bytes"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -21,9 +20,9 @@ func remoteVaultAbuseTestKey(t *testing.T) []byte {
 func TestRemoteVaultStatusRateLimitEnforcesNetworkBucket(t *testing.T) {
 	service, _, ctx := newIntegrationIdentity(t)
 	now := time.Now().UTC()
-	networkKey := bytes.Repeat([]byte{0x11}, 32)
-	globalKey := bytes.Repeat([]byte{0x22}, 32)
-	adaptiveNetworkKey := bytes.Repeat([]byte{0x44}, 32)
+	networkKey := remoteVaultAbuseTestKey(t)
+	globalKey := remoteVaultAbuseTestKey(t)
+	adaptiveNetworkKey := remoteVaultAbuseTestKey(t)
 
 	for i := 0; i <= remoteVaultStatusNetworkLimit; i++ {
 		err := service.repository.ConsumeRemoteVaultReceiptStatusRateLimitWithBuckets(
@@ -61,9 +60,9 @@ func TestRemoteVaultStatusRateLimitEnforcesNetworkBucket(t *testing.T) {
 func TestRemoteVaultInvalidReceiptDetectsDistributedGuessing(t *testing.T) {
 	service, _, ctx := newIntegrationIdentity(t)
 	now := time.Now().UTC()
-	globalKey := bytes.Repeat([]byte{0x71}, 32)
+	globalKey := remoteVaultAbuseTestKey(t)
 
-	for network := uint32(0); network < 5; network++ {
+	for network := 0; network < 5; network++ {
 		ipKey := remoteVaultAbuseTestKey(t)
 		networkKey := remoteVaultAbuseTestKey(t)
 		for attempt := 0; attempt < 10; attempt++ {
@@ -90,9 +89,9 @@ func TestRemoteVaultInvalidReceiptDetectsDistributedGuessing(t *testing.T) {
 func TestRemoteVaultInvalidReceiptAdaptiveThrottleEscalates(t *testing.T) {
 	service, _, ctx := newIntegrationIdentity(t)
 	now := time.Now().UTC()
-	ipKey := bytes.Repeat([]byte{0x81}, 32)
-	networkKey := bytes.Repeat([]byte{0x82}, 32)
-	globalKey := bytes.Repeat([]byte{0x83}, 32)
+	ipKey := remoteVaultAbuseTestKey(t)
+	networkKey := remoteVaultAbuseTestKey(t)
+	globalKey := remoteVaultAbuseTestKey(t)
 
 	for i := 0; i < remoteVaultInvalidIPLimit; i++ {
 		if err := service.repository.ConsumeRemoteVaultInvalidReceiptRateLimitWithBuckets(
@@ -122,6 +121,8 @@ func TestRemoteVaultSecurityRetentionPrunesOnlyExpiredData(t *testing.T) {
 	service, _, ctx := newIntegrationIdentity(t)
 	now := time.Now().UTC()
 	old := now.Add(-31 * 24 * time.Hour)
+	oldBucketKey := remoteVaultAbuseTestKey(t)
+	newBucketKey := remoteVaultAbuseTestKey(t)
 
 	if err := service.repository.RecordRemoteVaultSecurityEvent(ctx, "old-security-event", "invalid_receipt", "rejected", "invalid_receipt", old); err != nil {
 		t.Fatal(err)
@@ -130,14 +131,12 @@ func TestRemoteVaultSecurityRetentionPrunesOnlyExpiredData(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := service.repository.ConsumeRemoteVaultInvalidReceiptRateLimitWithBuckets(
-		ctx, oldBucketKey, remoteVaultAbuseTestKey(t),
-		remoteVaultAbuseTestKey(t), "old-rate-limit", old,
+		ctx, oldBucketKey, remoteVaultAbuseTestKey(t), remoteVaultAbuseTestKey(t), "old-rate-limit", old,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.repository.ConsumeRemoteVaultInvalidReceiptRateLimitWithBuckets(
-		ctx, newBucketKey, remoteVaultAbuseTestKey(t),
-		remoteVaultAbuseTestKey(t), "new-rate-limit", now,
+		ctx, newBucketKey, remoteVaultAbuseTestKey(t), remoteVaultAbuseTestKey(t), "new-rate-limit", now,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -145,8 +144,6 @@ func TestRemoteVaultSecurityRetentionPrunesOnlyExpiredData(t *testing.T) {
 	if err := service.repository.PruneRemoteVaultSecurityData(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	oldBucketKey := remoteVaultAbuseTestKey(t)
-	newBucketKey := remoteVaultAbuseTestKey(t)
 	var oldEvents, newEvents, oldBuckets, newBuckets int
 	if err := service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM remote_vault_security_events WHERE request_id='old-security-event'").Scan(&oldEvents); err != nil {
 		t.Fatal(err)
@@ -154,14 +151,13 @@ func TestRemoteVaultSecurityRetentionPrunesOnlyExpiredData(t *testing.T) {
 	if err := service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM remote_vault_security_events WHERE request_id='new-security-event'").Scan(&newEvents); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM remote_vault_receipt_rate_limits WHERE bucket_key=$1", remoteVaultAbuseTestKey(0x91, 1)).Scan(&oldBuckets); err != nil {
+	if err := service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM remote_vault_receipt_rate_limits WHERE bucket_key=$1", oldBucketKey).Scan(&oldBuckets); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM remote_vault_receipt_rate_limits WHERE bucket_key=$1", remoteVaultAbuseTestKey(0x91, 2)).Scan(&newBuckets); err != nil {
+	if err := service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM remote_vault_receipt_rate_limits WHERE bucket_key=$1", newBucketKey).Scan(&newBuckets); err != nil {
 		t.Fatal(err)
 	}
 	if oldEvents != 0 || newEvents != 1 || oldBuckets != 0 || newBuckets != 1 {
 		t.Fatalf("retention results old_events=%d new_events=%d old_buckets=%d new_buckets=%d", oldEvents, newEvents, oldBuckets, newBuckets)
 	}
 }
-
