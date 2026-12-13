@@ -93,7 +93,7 @@ func TestRemoteVaultInvalidReceiptRateLimitEnforcesNetworkAndGlobalBuckets(t *te
 
 func TestRemoteVaultInvalidReceiptDetectsDistributedGuessing(t *testing.T) {
 	service, _, ctx := newIntegrationIdentity(t)
-	now := time.Now().UTC()
+	now := time.Now().UTC().Add(time.Hour)
 	globalKey := remoteVaultAbuseTestKey(t)
 
 	for network := 0; network < 5; network++ {
@@ -112,7 +112,7 @@ func TestRemoteVaultInvalidReceiptDetectsDistributedGuessing(t *testing.T) {
 
 	var alerts int
 	if err := service.repository.pool.QueryRow(ctx, `SELECT count(*) FROM remote_vault_security_events
-		WHERE event_type='invalid_receipt' AND outcome='alert' AND abuse_signal='distributed_guessing'`).Scan(&alerts); err != nil {
+		WHERE request_id='distributed-4-9' AND event_type='invalid_receipt' AND outcome='alert' AND abuse_signal='distributed_guessing'`).Scan(&alerts); err != nil {
 		t.Fatal(err)
 	}
 	if alerts != 1 {
