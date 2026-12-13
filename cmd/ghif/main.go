@@ -210,6 +210,16 @@ func main() {
 	defer stop()
 	var workerDone chan struct{}
 	var telemetryDone chan struct{}
+	var securityRetentionDone chan struct{}
+	if identityService != nil {
+		securityRetentionDone = make(chan struct{})
+		go func() {
+			defer close(securityRetentionDone)
+			if retentionErr := identityService.RunRemoteVaultSecurityRetention(signalCtx, time.Hour, logger); retentionErr != nil && !errors.Is(retentionErr, context.Canceled) {
+				logger.Error("remote vault security retention worker stopped", "error", retentionErr)
+			}
+		}()
+	}
 	if telemetryRepository != nil {
 		telemetryDone = make(chan struct{})
 		go func() {
@@ -236,6 +246,9 @@ func main() {
 	}
 	if telemetryDone != nil {
 		<-telemetryDone
+	}
+	if securityRetentionDone != nil {
+		<-securityRetentionDone
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		logger.Error("ghif api stopped with error", "error", err)
