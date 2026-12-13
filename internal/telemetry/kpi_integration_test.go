@@ -31,6 +31,32 @@ func kpiEvent(t *testing.T, sequence int64, eventType string, occurredAt time.Ti
 	}
 }
 
+func insertKPIUploadSession(t *testing.T, ctx context.Context, pool *pgxpool.Pool, userID, deviceID, status string, createdAt time.Time) {
+	t.Helper()
+	recordingID := telemetryTestUUID(t)
+	sessionID := telemetryTestUUID(t)
+	recordingStatus := "uploading"
+	var uploadedAt any
+	if status == "completed" {
+		recordingStatus = "uploaded"
+		uploadedAt = createdAt
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO recordings(
+		id,user_id,device_id,status,content_type,expected_size,expected_sha256,uploaded_at,created_at,updated_at
+	) VALUES($1,$2,$3,$4,'audio/wav',100,repeat('a',64),$5,$6,$6)`,
+		recordingID, userID, deviceID, recordingStatus, uploadedAt, createdAt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO upload_sessions(
+		id,recording_id,user_id,device_id,idempotency_key,request_fingerprint,status,
+		expected_size,expected_sha256,content_type,part_size,expected_parts,expires_at,created_at,updated_at
+	) VALUES($1,$2,$3,$4,$5,$6,$7,100,repeat('a',64),'audio/wav',100,1,$8,$9,$9)`,
+		sessionID, recordingID, userID, deviceID, sessionID, []byte("kpi-test-fingerprint"), status,
+		createdAt.Add(24*time.Hour), createdAt); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func kpiResult(t *testing.T, report KPIReport, metric string) KPIResult {
 	t.Helper()
 	for _, result := range report.Results {
@@ -57,6 +83,9 @@ func TestKPIReportProjectsOutOfOrderLifecycleAndOmitsUnknownSources(t *testing.T
 	saved := kpiEvent(t, 3, "recording_saved", now.Add(-10*time.Minute), operationID, map[string]string{"duration_bucket": "1_5m"})
 	started := kpiEvent(t, 4, "recording_started", now.Add(-15*time.Minute), operationID, map[string]string{"capture_mode": "manual"})
 
+	insertKPIUploadSession(t, ctx, pool, userID, deviceID, "completed", now.Add(-2*time.Hour))
+	insertKPIUploadSession(t, ctx, pool, userID, deviceID, "open", now.Add(-90*time.Minute))
+
 	for i, event := range []Event{appOpened, permission, saved, started} {
 		if _, err = repository.Ingest(ctx, userID, deviceID, []Event{event}, now.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatalf("ingest %s: %v", event.EventType, err)
@@ -77,7 +106,18 @@ func TestKPIReportProjectsOutOfOrderLifecycleAndOmitsUnknownSources(t *testing.T
 			t.Fatalf("unexpected dimensions for %s: %+v", metric, result.Dimensions)
 		}
 	}
-	for _, metric := range []string{"recording_failure_rate", "retention_d1", "retention_d7", "retention_d30", "server_upload_success_rate", "push_delivery_success", "store_reported_installs"} {
+	serverUpload := kpiResult(t, report, "server_upload_success_rate")
+	if serverUpload.Value != 0.5 || serverUpload.Source != "ghif_server_observed" || serverUpload.Unit != "ratio" ||
+		serverUpload.Numerator == nil || serverUpload.Denominator == nil || *serverUpload.Numerator != 1 || *serverUpload.Denominator != 2 {
+		t.Fatalf("unexpected server upload success rate: %+v", serverUpload)
+	}
+	if serverUpload.Dimensions["platform"] != "ios" {
+		t.Fatalf("server upload metric lost its platform dimension: %+v", serverUpload.Dimensions)
+	}
+	if _, hasAppVersion := serverUpload.Dimensions["app_version"]; hasAppVersion {
+		t.Fatalf("server upload metric invented an unavailable app_version dimension: %+v", serverUpload.Dimensions)
+	}
+	for _, metric := range []string{"recording_failure_rate", "retention_d1", "retention_d7", "retention_d30", "push_delivery_success", "store_reported_installs"} {
 		for _, result := range report.Results {
 			if result.Metric == metric {
 				t.Fatalf("metric %s must be omitted when its source/window is unavailable: %+v", metric, result)
