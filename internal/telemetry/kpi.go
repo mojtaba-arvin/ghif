@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	ErrInvalidKPIQuery = errors.New("invalid telemetry KPI query")
+	ErrInvalidKPIQuery   = errors.New("invalid telemetry KPI query")
 	ErrTooManyKPIResults = errors.New("telemetry KPI result limit exceeded")
 )
 
