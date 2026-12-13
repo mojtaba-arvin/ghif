@@ -1,7 +1,6 @@
 package identity
 
 import (
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -176,5 +175,4 @@ func TestRemoteVaultIdentityAuthorizationMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertError(call(http.MethodGet, "/v1/session", validToken, nil, ""), http.StatusUnauthorized, "UNAUTHENTICATED")
-	_ = context.Background()
 }
