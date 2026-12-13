@@ -164,7 +164,6 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 				SELECT a.user_id,a.activated_at,a.platform,a.app_version,
 					EXISTS (
 						SELECT 1 FROM mobile_telemetry_daily_contributions d
-						JOIN devices device ON device.id=d.device_id AND device.user_id=d.user_id AND device.revoked_at IS NULL
 						CROSS JOIN LATERAL unnest(d.app_opened_at) AS activity(active_at)
 						WHERE d.user_id=a.user_id
 						AND activity.active_at >= a.activated_at + interval '%s'
