@@ -24,7 +24,7 @@ For the current unreleased `main` delivery channel, the authoritative identity i
 
 ## Existing publication workflow
 
-`/.github/workflows/publish-containers.yml` runs on pushes to `main` and on `v*` tags. For `main` pushes it publishes multi-architecture (`linux/amd64`, `linux/arm64`) API and worker images with:
+`/.github/workflows/publish-containers.yml` runs on non-documentation pushes to `main`, on `v*` tags, and on explicit `workflow_dispatch`. Documentation-only pushes (Markdown/README, `docs/**`, license and issue/PR templates) are ignored so a docs-only roadmap/evidence update does not republish unchanged runtime images. Any push that includes a non-ignored path still publishes multi-architecture (`linux/amd64`, `linux/arm64`) API and worker images with:
 
 - mutable `main` tags for discovery only;
 - immutable full-source-SHA tags (`sha-<40-character-commit>`);
