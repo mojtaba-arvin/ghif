@@ -77,6 +77,26 @@ func newTelemetryHTTPTestIdentity(t *testing.T, ctx context.Context, pool *pgxpo
 	if err != nil {
 		t.Fatal(err)
 	}
+	principal, err := service.Authenticate(ctx, issued.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, cleanupErr := pool.Exec(cleanupCtx, "DELETE FROM upload_sessions WHERE user_id=$1", principal.UserID); cleanupErr != nil {
+			t.Errorf("clean up telemetry HTTP test upload sessions: %v", cleanupErr)
+		}
+		if _, cleanupErr := pool.Exec(cleanupCtx, "DELETE FROM recordings WHERE user_id=$1", principal.UserID); cleanupErr != nil {
+			t.Errorf("clean up telemetry HTTP test recordings: %v", cleanupErr)
+		}
+		if _, cleanupErr := pool.Exec(cleanupCtx, "DELETE FROM account_deletion_requests WHERE user_id=$1", principal.UserID); cleanupErr != nil {
+			t.Errorf("clean up telemetry test account deletion requests: %v", cleanupErr)
+		}
+		if _, cleanupErr := pool.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", principal.UserID); cleanupErr != nil {
+			t.Errorf("clean up telemetry HTTP test user: %v", cleanupErr)
+		}
+	})
 	return service, issued
 }
 
