@@ -64,6 +64,6 @@ These checks do not prove an external JWKS refresh protocol, production key cust
 
 ## Current-main evidence overlay — 2026-12-13
 
-Ghif current main is `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`. The most recent exact-main disposable adapter run before the documentation-only main update was [#49062202229](https://github.com/mojtaba-arvin/ghif/actions/runs/49062202229) on parent SHA `e27d86066af6ee774d094bef44f69a72dec32880`; Kotlin and Swift each passed 50/50 applicable cases, including AUTH-001..003, SESS-001..002 and DEV-001..010. The current main commit adds documentation only; a fresh exact-main run is queued through Gateway request [#4771](https://github.com/mojtaba-arvin/github-agent-gateway/issues/4771).
+Ghif current main is `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`. Exact-current-main disposable adapter run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed Kotlin 50/50 and Swift 50/50 applicable cases, including AUTH-001..003, SESS-001..002 and DEV-001..010.
 
 Neither run executes IDN-001..014. The local-key-set trust profile remains subject to independent contract gate #18 acceptance, and production rollout/cache freshness, revocation propagation, key retirement and emergency invalidation timing remain operator evidence requirements.
