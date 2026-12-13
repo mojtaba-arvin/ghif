@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"io"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -17,6 +19,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mojtaba-arvin/ghif/internal/identity"
+	"github.com/mojtaba-arvin/ghif/internal/objectstore"
+	"github.com/mojtaba-arvin/ghif/internal/recordings"
 )
 
 type telemetryCaptureDelivery struct {
@@ -251,5 +255,68 @@ func TestDeleteExpiredOnlyRemovesEventsPastRetentionWindow(t *testing.T) {
 	}
 	if oldCount != 0 || recentCount != 1 {
 		t.Fatalf("retention result old=%d recent=%d, want 0 and 1", oldCount, recentCount)
+	}
+}
+
+type unavailableTelemetryIngestor struct{}
+
+func (unavailableTelemetryIngestor) Ingest(context.Context, string, string, []Event, time.Time) (BatchReceipt, error) {
+	return BatchReceipt{}, errors.New("telemetry database unavailable")
+}
+
+type telemetryOutageTestStore struct{}
+
+func (telemetryOutageTestStore) Put(context.Context, string, io.Reader, int64, string, map[string]string) (objectstore.ObjectInfo, error) {
+	return objectstore.ObjectInfo{}, errors.New("unexpected object write")
+}
+
+func (telemetryOutageTestStore) Get(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("unexpected object read")
+}
+
+func (telemetryOutageTestStore) Head(context.Context, string) (objectstore.ObjectInfo, error) {
+	return objectstore.ObjectInfo{}, errors.New("unexpected object head")
+}
+
+func (telemetryOutageTestStore) Delete(context.Context, string) error {
+	return errors.New("unexpected object delete")
+}
+
+func TestTelemetryDatabaseOutageDoesNotBlockRecordingCreation(t *testing.T) {
+	ctx, pool := telemetryTestDB(t)
+	identityService, tokens := newTelemetryHTTPTestIdentity(t, ctx, pool, true)
+
+	telemetryHandler := NewHTTPHandler(unavailableTelemetryIngestor{}, identityService)
+	event := telemetryTestEvent(t, 1, time.Now().UTC())
+	body, err := json.Marshal(BatchRequest{SchemaVersion: 1, Events: []Event{event}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	telemetryResponse := sendTelemetryHTTPRequest(telemetryHandler, tokens.AccessToken, body)
+	if telemetryResponse.Code != http.StatusServiceUnavailable || telemetryResponse.Header().Get("Retry-After") != "60" {
+		t.Fatalf("telemetry outage response: status=%d headers=%v body=%s", telemetryResponse.Code, telemetryResponse.Header(), telemetryResponse.Body.String())
+	}
+
+	recordingService, err := recordings.NewService(pool, telemetryOutageTestStore{}, recordings.Limits{
+		MaxBytes: 1024, PartBytes: 16, MaxParts: 64,
+		SessionTTL: time.Hour, Retention: 24 * time.Hour, MaxDuration: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordingBody, err := json.Marshal(recordings.CreateRequest{
+		ContentType: "audio/wav", ExpectedSize: 16,
+		ExpectedSHA256: strings.Repeat("a", 64), DurationMS: 1000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/v1/recordings/uploads", bytes.NewReader(recordingBody))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+	recordingResponse := httptest.NewRecorder()
+	recordings.NewHTTPHandler(recordingService, identityService).ServeHTTP(recordingResponse, request)
+	if recordingResponse.Code != http.StatusCreated {
+		t.Fatalf("recording creation during telemetry outage: status=%d body=%s", recordingResponse.Code, recordingResponse.Body.String())
 	}
 }
