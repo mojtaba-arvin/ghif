@@ -122,7 +122,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 		return KPIReport{}, err
 	}
 
-	startDims, startGroup := kpiDimensions(groupBy, "activity.started_at AT TIME ZONE 'UTC'", "activity.platform", "activity.app_version")
+	startDims, startGroup := kpiDimensions(groupBy, "activity.started_at AT TIME ZONE 'UTC'", "d.platform", "d.app_version")
 	for _, metric := range []struct{ name, column string }{
 		{name: "recording_attempts", column: "recording_attempt_started_at"},
 		{name: "local_recordings_saved", column: "recording_saved_started_at"},
@@ -167,7 +167,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 			(COUNT(*) FILTER (WHERE terminal.failed))::double precision / NULLIF(COUNT(*),0)::double precision,
 			COUNT(*) FILTER (WHERE terminal.failed)::bigint,COUNT(*)::bigint
 		FROM terminal
-		WHERE terminal.started_at >= $1 AND terminal.started_at < $2 AND terminal.started_at <= $3 - interval '7 days'
+		WHERE terminal.started_at >= $1 AND terminal.started_at < $2 AND terminal.started_at <= $3::timestamptz - interval '7 days'
 		%s HAVING COUNT(*) > 0`, failureDims, groupClause(failureGroup))
 	if err := r.appendKPIQuery(ctx, &report, "recording_failure_rate", "client_reported", "ratio", from, to, asOf, failureSQL, from, to, asOf); err != nil {
 		return KPIReport{}, err
