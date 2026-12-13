@@ -135,7 +135,7 @@ func TestTelemetryOperatorKeyRequiresCanonicalBase64URL32Bytes(t *testing.T) {
 		t.Fatalf("valid operator key was not loaded: len=%d err=%v", len(cfg.TelemetryOperatorKey), err)
 	}
 
-	for _, invalid := range []string{"not-base64url", base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x61}, 31))} {
+	for _, invalid := range []string{"not-base64url", base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x61}, 31)), base64.URLEncoding.EncodeToString(bytes.Repeat([]byte{0x61}, 32))} {
 		t.Run(fmt.Sprintf("invalid_%d", len(invalid)), func(t *testing.T) {
 			_, loadErr := Load(func(key string) string {
 				if key == "GHIF_TELEMETRY_OPERATOR_KEY" {
