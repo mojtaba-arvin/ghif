@@ -817,6 +817,10 @@ func TestRemoteVaultReceiptRateLimitsUseHMACBuckets(t *testing.T) {
 	assertCounter("status_ip", statusIPKey, 61)
 
 	invalidIPKey := keyedDigest(service.otpPepper, "remote-vault:invalid-receipt:ip:"+remoteIP(invalidRemoteAddr))
+	invalidNetworkKey := keyedDigest(service.otpPepper, "remote-vault:invalid-receipt:network:"+remoteNetwork(invalidRemoteAddr))
+	if err := service.repository.ResetRemoteVaultAdaptiveRateLimit(ctx, invalidIPKey, invalidNetworkKey); err != nil {
+		t.Fatalf("reset adaptive block before counter saturation check: %v", err)
+	}
 	forceCounter("invalid_ip", invalidIPKey)
 	if err := service.RecordRemoteVaultInvalidReceiptAttempt(ctx, invalidRemoteAddr); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("saturated invalid IP counter should stay rate limited, got %v", err)
