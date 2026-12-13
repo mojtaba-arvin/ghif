@@ -104,7 +104,9 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 			FROM mobile_telemetry_daily_contributions d
 			CROSS JOIN LATERAL unnest(d.app_opened_at) AS activity(active_at)
 			JOIN devices device ON device.id=d.device_id AND device.user_id=d.user_id AND device.revoked_at IS NULL
-			WHERE activity.active_at >= $1 - interval '30 days' AND activity.active_at < $1
+			WHERE d.activity_date >= ($1 - interval '30 days' - interval '5 minutes')::date
+			AND d.activity_date <= ($1 + interval '7 days')::date
+			AND activity.active_at >= $1 - interval '30 days' AND activity.active_at < $1
 			GROUP BY d.user_id,d.device_id
 		), latest_permission AS (
 			SELECT DISTINCT ON (user_id,device_id) user_id,device_id,platform,app_version,push_permission_state,push_permission_occurred_at,push_permission_received_at
