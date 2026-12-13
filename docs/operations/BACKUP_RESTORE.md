@@ -1,6 +1,6 @@
 # Backup and restore runbook
 
-This is an operator procedure for a self-hosted Ghif deployment using PostgreSQL and an S3-compatible object store. It is not a measured recovery guarantee. RPO/RTO remain unspecified until the automated restore drill in Issue #49 has passed and its elapsed times are recorded.
+This is the paired PostgreSQL/object-store backup procedure for a self-hosted Ghif deployment. The disposable PostgreSQL/MinIO restore and signed tombstone-replay drill in #49 has passed (workflow [#48817501877](https://github.com/mojtaba-arvin/ghif/actions/runs/48817501877)). This is CI recovery evidence only: production RPO/RTO, off-host backup expiry and provider-side erasure remain unmeasured/unverified. For the mandatory restore-time deletion reconciliation sequence, [RESTORE_RECONCILIATION.md](RESTORE_RECONCILIATION.md) is authoritative.
 
 ## Recovery invariants
 
@@ -114,21 +114,13 @@ The preserve flag is required: Ghif verifies the stored SHA-256 user metadata on
 
 ## Privacy reconciliation after restore
 
-For the current fail-closed operator sequence and implementation status, see [RESTORE_RECONCILIATION.md](RESTORE_RECONCILIATION.md).
+A paired backup is a point-in-time snapshot, not a deletion-propagation mechanism. Restoring an older database/object-store pair can resurrect data deleted after its checkpoint.
 
-A paired backup is a point-in-time snapshot, not a deletion-propagation mechanism. If an account or recording was deleted after the backup timestamp, restoring that older database/object-store pair can resurrect its identity metadata, audio and transcript result. The current restore drill does not have an independent, external deletion-tombstone replay service.
+**Do not expose a restored API, ingress or worker until the independent signed deletion register has been replayed against the selected paired backup, a signed receipt covers the current register head, and both API and worker startup fences verify successfully.**
 
-Until that capability exists:
+The implementation is merged: snapshot exporter, deterministic plan, explicit apply, signed receipt ledger, restore verification and API/worker startup gate. The disposable drill passed in workflow [#48817501877](https://github.com/mojtaba-arvin/ghif/actions/runs/48817501877), including six signed events, nine actions, partial-failure retry, repeated replay, tenant isolation and active/released/expired hold behavior.
 
-- Keep an encrypted, access-controlled operator deletion register outside the Ghif database/object-store backup failure domain. Record only the minimum opaque account/recording reference, deletion-request time and completion/pending state; never put phone numbers, transcripts, audio or raw receipts in the register.
-- Before a restored instance is exposed to users or workers, reconcile every deletion request newer than the backup timestamp against the restored identities, recordings, processing results, cleanup jobs and provider references. Reapply the deletion workflow in the isolated restore environment.
-- Keep processing disabled and ingress closed until reconciliation is complete. If the operator cannot establish the post-backup deletion set, do not expose the restored instance as privacy-safe.
-- Provider erasure and retention exceptions must be reconciled separately; a local restore or cleanup receipt is not evidence of provider-side erasure.
-
-When the runtime tombstone writer is configured, account deletion, direct recording deletion and scheduled retention append signed, HMAC-pseudonymized events to `GHIF_TOMBSTONE_REGISTER_PATH` before their database mutations. The register and its signing/HMAC keys must be stored outside the paired database/object-store backup failure domain. Configure `GHIF_TOMBSTONE_REGISTER_PATH`, `GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY` and `GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY` together; a missing or unsynced register causes the destructive database transaction to fail closed. Verify the register with `GHIF_TOMBSTONE_REGISTER_PATH=/secure/recovery/tombstones.jsonl GHIF_TOMBSTONE_PUBLIC_KEY="$TOMBSTONE_PUBLIC_KEY" go run ./cmd/ghif-tombstones verify` and the operator-held Ed25519 public key before recovery. This is only the write-before-delete half of #88. The signed hold event format and operator hold create/release integration (#111/#121) are merged. The read-only plan engine (#115), signed receipt ledger and receipt-verification CLI are also merged. The #116 core apply coordinator and current-register-head receipt verifier are being added, but the concrete PostgreSQL/MinIO target, operator apply command and API/worker startup gate are not yet complete. Automatic snapshot extraction and the before-deletion restore harness (#117) remain outstanding. Do not treat a hand-written or incomplete snapshot as recovery evidence. Do not expose the restored instance based on register or receipt-chain verification alone.
-
-This is a documented operational limitation tracked by Ghif #88. The paired restore drill in #49 proves database/object-store consistency for its fixture; it does not prove deletion tombstone replay, backup cryptographic erasure, or production RPO/RTO.
-
+Follow [RESTORE_RECONCILIATION.md](RESTORE_RECONCILIATION.md) for the exact commands, environment variables, key separation, review/approval binding, retry behavior and fail-closed recovery procedure. Do not use manual SQL or bypass the startup fence. CI success does not establish production RPO/RTO or provider-side erasure.
 ## Upgrade and rollback policy
 
 - Take and verify a fresh paired backup before every schema-changing upgrade.
@@ -139,7 +131,7 @@ This is a documented operational limitation tracked by Ghif #88. The paired rest
 
 ## Drill evidence and release gate
 
-Issue #49 delivers an automated disposable PostgreSQL/MinIO restore drill. The manual steps above are operator guidance only and do not satisfy that acceptance criterion. Record the exact commit, workflow run, fixture counts, object hashes, restore duration and any failure injection in the issue/PR. Never upload production backups or secrets as CI artifacts.
+Issue #49's disposable PostgreSQL/MinIO restore and signed tombstone-replay drill is implemented and passed in workflow [#48817501877](https://github.com/mojtaba-arvin/ghif/actions/runs/48817501877). The run covers six signed events and nine planned actions, pre-replay resurrection detection, replayed deletion, partial-failure retry without premature receipt, repeated replay, tenant isolation, legal-hold preservation/release/expiry, and signed receipt verification. This is not a production RPO/RTO measurement. Never upload production backups or secrets as CI artifacts.
 
 Related: local development (../LOCAL_DEVELOPMENT.md), roadmap (../ROADMAP.md), Issue #49.
 
@@ -165,6 +157,6 @@ Before publishing or upgrading a self-hosted release:
 
 ## Tombstone pre-replay fixture
 
-The pull-request restore drill now creates a separate ephemeral signed register, captures the paired PostgreSQL/MinIO backup, appends recording/account deletion events after that checkpoint, deletes the source rows and object, and restores the older paired backup into isolated resources. It verifies that the register remains outside the backup and that the pre-replay restore would resurrect the deleted fixture. The command labels this explicitly as `pre_replay_resurrection=confirmed` and `replay=not_yet_available`.
+The disposable restore drill includes both the negative control and successful reconciliation: it confirms that the older paired backup would resurrect post-checkpoint deletions, then replays the independent signed register, applies scoped cleanup, verifies object/database state, preserves active holds, retries safely after injected partial failure, and writes/verifies the receipt only after successful application. The drill passed in workflow [#48817501877](https://github.com/mojtaba-arvin/ghif/actions/runs/48817501877).
 
-This is a negative-control fixture, **not** successful deletion reconciliation and not permission to expose the restored service. The read-only plan (#115), explicit apply and signed receipt (#116), and final restore harness assertions (#117) must prove that replay removes the resurrected data and preserves active holds before #88 can close.
+The fixture is CI evidence for implementation behavior, not permission to expose a production restore without the operator procedure. Every real restore must follow [RESTORE_RECONCILIATION.md](RESTORE_RECONCILIATION.md) and keep API/worker startup fences enabled until receipt verification succeeds.
