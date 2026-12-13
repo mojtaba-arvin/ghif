@@ -1,6 +1,6 @@
 # Ghif architecture
 
-**Status:** current implementation boundary, 2026-12-03. This document distinguishes merged `main` behavior from the pending changes in PR #84. It is not a production certification.
+**Status:** live implementation boundary, 2026-12-13. Current protected `main`: `e27d86066af6ee774d094bef44f69a72dec32880`. This is implementation evidence, not production certification.
 
 ## Product and ownership boundaries
 
@@ -47,10 +47,7 @@ These are in-process module boundaries, not independently deployed services. The
 
 ### Result retrieval status
 
-The versioned VoxPipe Consumer API for tenant-scoped transcript retrieval is merged in VoxPipe PR #305.
-
-Ghif's complete result integration is in PR #84 and is not yet merged. It adds bounded pagination, immutable revision pinning, canonical hash verification, provenance persistence and an owner/device-scoped result endpoint. On the current branch, the result and job/outbox success transition are committed atomically. Until PR #84 passes exact-head checks and merges, do not describe the result API as released on `main`.
-
+The versioned VoxPipe Consumer API for tenant-scoped transcript retrieval and Ghif's result integration are merged. Ghif persists immutable result revisions, verifies canonical hashes/provenance, exposes owner/device-scoped retrieval, and only marks processing successful after durable persistence. API/worker readiness and fail-closed processing-profile checks are also merged. Real credentialed provider dispatch remains a separate operator-controlled acceptance gate in #91.
 ## Security and tenant isolation
 
 - User-facing recording, job and result reads are authorized against the authenticated user and device ownership.
@@ -61,21 +58,29 @@ Ghif's complete result integration is in PR #84 and is not yet merged. It adds b
 
 ## Privacy and deletion
 
-Merged `main` includes receipt-based account deletion, immediate session/device revocation and asynchronous local cleanup. A local deletion receipt is not evidence that VoxPipe or historical backups have erased their copies. Accounts with unresolved provider references remain `provider_pending`.
+Merged `main` includes receipt-based account deletion, immediate session/device revocation, fenced local cleanup, legal-hold exceptions, provider-reference tracking, and the independent signed tombstone register. Accounts with unresolved provider references remain `provider_pending` or `retention_exception`; local cleanup and VoxPipe local erasure are not provider-side deletion receipts.
 
-PR #84 adds operator-managed recording legal holds, explicit `retention_exception` state, held-result preservation and provider-reference fencing. These changes remain pending until the PR passes exact-head checks and merges. A hold is recorded through operator database access; there is no public legal-hold API or dashboard.
+Restore-time privacy reconciliation is implemented: the PostgreSQL/MinIO snapshot exporter, deterministic plan, explicit apply coordinator, signed receipt ledger, current-register-head verification, and API/worker startup fence are merged. The disposable pre-deletion restore drill passed in workflow [#48817501877](https://github.com/mojtaba-arvin/ghif/actions/runs/48817501877), including partial-failure retry, repeated replay, tenant isolation, and active/released/expired hold behavior. This does not establish production RPO/RTO, off-host backup expiry, or provider-side erasure. Follow [RESTORE_RECONCILIATION.md](operations/RESTORE_RECONCILIATION.md) for every real restore.
 
-VoxPipe provider-side erasure and retention receipts remain an external dependency tracked by Ghif #68, VoxPipe #304 and VoxPipe #312. Never report end-to-end deletion while those receipts are absent.
-
-The paired PostgreSQL/MinIO restore drill in Ghif #49 passes its CI fixture. Restoring a backup taken before a deletion can still resurrect older data: independent deletion-tombstone replay is not automated. See [the backup/restore runbook](operations/BACKUP_RESTORE.md) and [account-deletion runbook](operations/ACCOUNT_DELETION.md).
-
+VoxPipe provider-side erasure and retention receipts remain an external dependency tracked by Ghif #68 and VoxPipe #312/#327/#328. Never report end-to-end deletion while those receipts are absent.
 ## Remote Vault contract status
 
 [`docs/contracts/REMOTE_VAULT_V1_DRAFT.md`](contracts/REMOTE_VAULT_V1_DRAFT.md) is explicitly **NOT STABLE / NOT IMPLEMENTED**. It is an internal design aid only. There is no separately versioned public contract repository, conformance guarantee or published stable v1. Do not claim Android/iOS v1 compatibility.
 
+## Mobile client contracts and branding
+
+- `docs/contracts/MOBILE_CLIENT_API_V1.yaml` publishes the auth/device contract at `1.0.0-draft.1`. Route-to-handler validation, deterministic Android/Swift fixtures, and HTTP coverage for OTP, refresh, session, device and account-deletion routes are merged. It is not a stable API yet; Ghif #174 remains open for consumer acceptance and stable promotion.
+- `docs/contracts/MOBILE_TELEMETRY_V1.yaml` and `MOBILE_TELEMETRY_EVENT_V1.schema.json` define the five-event draft contract. Authenticated device-bound ingestion, idempotency, rate limits, 90-day raw-event retention and account-deletion purge are implemented and covered by PR #253. The 400-day account-linked KPI contribution store, operator-only KPI query, and Android/iOS offline queue adapters remain open under #175.
+- `ghif.brand-profile/v1` schema, immutable ZIP-byte SHA-256 semantics, same-commit asset pinning, safe archive validation and synthetic readiness tests are merged. Android consumes the full profile/archive in PR #268 with synthetic CI evidence. iOS currently links the canonical profile documentation and has separate Ghif build configuration, but the inspected iOS main does not yet contain equivalent profile/archive ingestion and verification. #208 remains open for that consumer gap and for owner-approved production identifiers, palette, display name, logo/icon assets and real archives. No production values are fabricated.
+- Identity, telemetry, push and Remote Vault remain independently optional. None may gate offline/local recording, playback, export or deletion.
+
+## Remote Vault contract status
+
+`docs/contracts/REMOTE_VAULT_V1_DRAFT.md` remains a draft contract, not stable/published v1 conformance. The optional adapter and its security/durability acceptance remain separate from Ghif's core self-hosted product. Keep the feature default-off and do not claim stable v1.
+
 ## Operational evidence and limitations
 
-- The API/worker images, non-root runtime and multi-architecture publication are merged. The publication workflow generates SBOM and provenance and publishes immutable digests.
-- The paired backup/restore drill is CI fixture evidence, not a production RPO/RTO guarantee.
-- PR #84 adds API/worker readiness checks, Compose profile validation and worker fail-closed tests; these remain pending exact-head CI.
-- No live provider credentials, SMS delivery, provider erasure, production deployment or production traffic have been verified by this repository state.
+- API and worker images are published to GHCR as multi-architecture `linux/amd64` and `linux/arm64` manifests. The workflow attaches BuildKit SBOM/provenance and GitHub build-provenance attestations.
+- Current `main` image publication for source `e27d86066af6ee774d094bef44f69a72dec32880` passed in run [#49057065676](https://github.com/mojtaba-arvin/ghif/actions/runs/49057065676). API digest: `sha256:10f78f675c189759c8b68cabc99c0e352c239215e617d985b191dc08cfd2e5f6`; worker digest: `sha256:71a163a99c81287ceb6e4f5993cfe06840ce83d3a9fad4f48577c20cbc8f41b6`. GitHub attestations: [API #80450701](https://github.com/mojtaba-arvin/ghif/attestations/80450701), [worker #80450761](https://github.com/mojtaba-arvin/ghif/attestations/80450761).
+- No GitHub Releases are currently published. The existing release surface is the `publish-containers.yml` GHCR workflow: `main` and immutable `sha-<full-commit>` tags on main pushes, plus SemVer OCI tags when an explicit `v*` tag is published. Do not invent a GitHub Release, product version, or release tag without a canonical version/changelog/release policy and an approved version decision.
+- The paired backup/restore and tombstone replay CI drill is verified, but production RPO/RTO, live provider dispatch, provider-side erasure, off-host backup expiry, real SMS/APNs/FCM delivery, and production traffic remain unverified.
