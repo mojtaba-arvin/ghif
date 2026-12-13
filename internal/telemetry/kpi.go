@@ -84,7 +84,9 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 			FROM mobile_telemetry_daily_contributions d
 			CROSS JOIN LATERAL unnest(d.app_opened_at) AS activity(active_at)
 			JOIN devices device ON device.id=d.device_id AND device.user_id=d.user_id AND device.revoked_at IS NULL
-			WHERE activity.active_at >= $1 - interval '30 days' AND activity.active_at < $1
+			WHERE d.activity_date >= ($1 - interval '30 days' - interval '5 minutes')::date
+			AND d.activity_date <= ($1 + interval '7 days')::date
+			AND activity.active_at >= $1 - interval '30 days' AND activity.active_at < $1
 			GROUP BY d.user_id,d.device_id,d.platform,d.app_version
 		), latest_active AS (
 			SELECT DISTINCT ON (user_id,device_id) user_id,device_id,platform,app_version,last_active_at
@@ -108,6 +110,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 			SELECT DISTINCT ON (user_id,device_id) user_id,device_id,platform,app_version,push_permission_state,push_permission_occurred_at,push_permission_received_at
 			FROM mobile_telemetry_daily_contributions
 			WHERE push_permission_state IS NOT NULL AND push_permission_occurred_at <= $1
+			AND activity_date >= ($1 - interval '400 days')::date AND activity_date <= ($1 + interval '7 days')::date
 			ORDER BY user_id,device_id,push_permission_occurred_at DESC,push_permission_received_at DESC
 		)
 		SELECT %s,COUNT(*)::double precision,NULL::bigint,NULL::bigint
@@ -125,7 +128,8 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 		query := fmt.Sprintf(`SELECT %s,COUNT(*)::double precision,NULL::bigint,NULL::bigint
 			FROM mobile_telemetry_daily_contributions d
 			CROSS JOIN LATERAL unnest(d.%s) AS activity(started_at)
-			WHERE activity.started_at >= $1 AND activity.started_at < $2
+			WHERE d.activity_date >= ($1 - interval '5 minutes')::date AND d.activity_date <= ($2 + interval '7 days')::date
+			AND activity.started_at >= $1 AND activity.started_at < $2
 			%s HAVING COUNT(*) > 0`, startDims, metric.column, groupClause(startGroup))
 		if err := r.appendKPIQuery(ctx, &report, metric.name, "count", from, to, asOf, query, from, to); err != nil {
 			return KPIReport{}, err
@@ -137,10 +141,12 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 			SELECT d.platform,d.app_version,activity.started_at,false AS failed
 			FROM mobile_telemetry_daily_contributions d
 			CROSS JOIN LATERAL unnest(d.recording_saved_started_at) AS activity(started_at)
+			WHERE d.activity_date >= ($1 - interval '5 minutes')::date AND d.activity_date <= ($2 + interval '7 days')::date
 			UNION ALL
 			SELECT d.platform,d.app_version,activity.started_at,true AS failed
 			FROM mobile_telemetry_daily_contributions d
 			CROSS JOIN LATERAL unnest(d.recording_failed_started_at) AS activity(started_at)
+			WHERE d.activity_date >= ($1 - interval '5 minutes')::date AND d.activity_date <= ($2 + interval '7 days')::date
 		)
 		SELECT %s,
 			(COUNT(*) FILTER (WHERE terminal.failed))::double precision / NULLIF(COUNT(*),0)::double precision,
@@ -166,6 +172,8 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 						SELECT 1 FROM mobile_telemetry_daily_contributions d
 						CROSS JOIN LATERAL unnest(d.app_opened_at) AS activity(active_at)
 						WHERE d.user_id=a.user_id
+						AND d.activity_date >= (a.activated_at + interval '%s' - interval '5 minutes')::date
+						AND d.activity_date <= (a.activated_at + interval '%s' + interval '7 days')::date
 						AND activity.active_at >= a.activated_at + interval '%s'
 						AND activity.active_at < a.activated_at + interval '%s'
 					) AS retained
@@ -176,7 +184,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 			SELECT %s,
 				(COUNT(*) FILTER (WHERE cohort.retained))::double precision / NULLIF(COUNT(*),0)::double precision,
 				COUNT(*) FILTER (WHERE cohort.retained)::bigint,COUNT(*)::bigint
-			FROM cohort %s HAVING COUNT(*) > 0`, retention.lower, retention.upper, retention.upper, retentionDims, groupClause(retentionGroup))
+			FROM cohort %s HAVING COUNT(*) > 0`, retention.lower, retention.upper, retention.lower, retention.upper, retention.upper, retentionDims, groupClause(retentionGroup))
 		if err := r.appendKPIQuery(ctx, &report, retention.name, "ratio", from, to, asOf, query, from, to, asOf); err != nil {
 			return KPIReport{}, err
 		}
