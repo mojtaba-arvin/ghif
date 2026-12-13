@@ -177,7 +177,7 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 		"GHIF_AUTH_ENABLED":                       "true",
 		"GHIF_REMOTE_VAULT_API_ENABLED":           "true",
 		"GHIF_MOBILE_TELEMETRY_ENABLED":           "true",
-		"GHIF_TELEMETRY_OPERATOR_KEY":              base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x51}, 32)),
+		"GHIF_TELEMETRY_OPERATOR_KEY":             base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x51}, 32)),
 		"GHIF_REMOTE_VAULT_CURSOR_KEYS":           "cursor-2026:" + base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"GHIF_REMOTE_VAULT_CURSOR_ACTIVE_KEY_ID":  "cursor-2026",
 		"GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID": "receipt-2026",
