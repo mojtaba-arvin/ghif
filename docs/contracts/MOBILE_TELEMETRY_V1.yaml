@@ -122,6 +122,11 @@ x-ghif-telemetry-policy:
   feature_flag:
     name: GHIF_MOBILE_TELEMETRY_ENABLED
     default: false
+    requires_auth_enabled: true
+    required_environment:
+      - GHIF_AUTH_ENABLED
+      - GHIF_MOBILE_TELEMETRY_ENABLED
+      - GHIF_TELEMETRY_OPERATOR_KEY
     required_operator_key:
       name: GHIF_TELEMETRY_OPERATOR_KEY
       encoding: unpadded base64url
