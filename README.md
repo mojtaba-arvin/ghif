@@ -17,7 +17,7 @@ Merged on protected `main`:
 - Receipt-based account deletion, immediate session/device revocation, retention holds and truthful `provider_pending` / `retention_exception` states (#46/#68).
 - Signed append-only deletion tombstone register, verification CLI, restore-time reconciliation/apply, signed receipt, API/worker startup fence and disposable PostgreSQL/MinIO restore drill (#88/#194). The drill proves local recovery behavior, not production RPO/RTO or provider-side erasure.
 - Non-root API/worker images, default local Compose stack, multi-architecture `linux/amd64` and `linux/arm64` GHCR publication, SBOM, provenance and GitHub attestations (#71).
-- Versioned mobile auth/device draft contract with route-to-handler validation, deterministic fixtures and HTTP coverage for OTP, refresh, sessions, devices and account deletion (#174).
+- Stable mobile auth/device API v1 with route-to-handler validation, deterministic fixtures and HTTP coverage for OTP, refresh, sessions, devices and account deletion (#174).
 - Privacy-minimized mobile telemetry contract, authenticated device-bound ingestion, idempotency, rate limits, raw-event retention, account-deletion purge, account-linked KPI projections and operator-protected aggregate reporting (#175). Failure-injection tests prove a telemetry-ingestion outage does not block recording upload-session creation.
 - `ghif.brand-profile/v1` schema, immutable ZIP digest semantics, safe archive validation and publication-readiness checks. Android consumes the profile/archive with synthetic CI evidence (#208).
 
@@ -28,7 +28,7 @@ These are implementation and CI results, not claims of production deployment, ex
 The canonical, continuously reconciled task list and evidence are in [the delivery roadmap](docs/ROADMAP.md). The principal remaining gates are:
 
 - **Mobile brand profile (#208):** implement iOS profile/archive ingestion and digest verification to match Android. Publication also requires owner-approved Android/iOS identifiers, display name, palette, logo/icon assets and real immutable platform archives. Do not invent production values or publish placeholders.
-- **Mobile auth/device API (#174):** complete Android and iOS consumer acceptance and stable-contract promotion. The current OpenAPI contract remains `1.0.0-draft.1`; iOS adapter implementation is still outstanding. Draft conformance is not stable-v1 approval.
+- **Mobile auth/device API (#174):** stable server contract `1.0.0` and backend HTTP/fixture validation are published. Android/iOS consumer acceptance remains open; the iOS adapter implementation is still outstanding. Stable server publication does not imply client conformance or production SMS readiness.
 - **Mobile telemetry (#175):** Android/iOS bounded offline queues, retry/backoff, logout/account-switch clearing, overflow handling and proof that recording never waits for analytics. Store installs and provider-receipted APNs/FCM delivery remain separate authoritative sources.
 - **Provider retention/deletion (#68):** obtain verifiable provider erasure receipts, historical/off-host backup expiry and legal-hold evidence. Local deletion, cancellation or provider retention opt-out is not a deletion receipt.
 - **Real provider acceptance (#91):** run the synthetic-WAV dispatch/retrieval/restart/revocation smoke against an operator-controlled deployment with owner-managed credentials and a dedicated test tenant. No deployment or paid provider call is fabricated.
