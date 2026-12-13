@@ -1,0 +1,178 @@
+package identity
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+func TestRemoteVaultIdentityAuthorizationMatrix(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	handler := NewRemoteVaultProjectionHandler(service)
+
+	newPhone := func() string {
+		t.Helper()
+		suffix, err := rand.Int(rand.Reader, big.NewInt(9000))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("+1202555%04d", 1000+suffix.Int64())
+	}
+	firstTokens := requestAndVerify(t, service, fake, ctx, newPhone(), "192.0.2.201", &DeviceInput{
+		ClientDeviceID: "identity-matrix-first", DisplayName: "First synthetic device", Platform: "ios",
+	})
+	firstPrincipal, err := service.Authenticate(ctx, firstTokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondTokens := requestAndVerify(t, service, fake, ctx, newPhone(), "192.0.2.202", &DeviceInput{
+		ClientDeviceID: "identity-matrix-second", DisplayName: "Second synthetic device", Platform: "android",
+	})
+	secondPrincipal, err := service.Authenticate(ctx, secondTokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC()
+	validClaims := func() jwt.MapClaims {
+		return jwt.MapClaims{
+			"iss": "ghif-test", "sub": firstPrincipal.UserID, "aud": []string{"ghif-api"},
+			"exp": now.Add(5 * time.Minute).Unix(), "iat": now.Add(-time.Minute).Unix(),
+			"nbf": now.Add(-time.Minute).Unix(), "jti": "identity-matrix-valid",
+			"sid": firstPrincipal.SessionID, "scope": "vault:read vault:write",
+		}
+	}
+	_, otherPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeToken := func(claims jwt.MapClaims, typ, keyID string, signer ed25519.PrivateKey) string {
+		t.Helper()
+		token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims)
+		token.Header["kid"] = keyID
+		token.Header["typ"] = typ
+		encoded, err := token.SignedString(signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encoded
+	}
+	sign := func(claims jwt.MapClaims, typ, keyID string) string {
+		return makeToken(claims, typ, keyID, service.tokens.signingPrivateKey)
+	}
+	call := func(method, path, token string, extraHeaders map[string]string, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		if token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
+		for key, value := range extraHeaders {
+			request.Header.Set(key, value)
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	assertError := func(response *httptest.ResponseRecorder, status int, code string) {
+		t.Helper()
+		if response.Code != status {
+			t.Fatalf("status=%d body=%s, want %d/%s", response.Code, response.Body.String(), status, code)
+		}
+		var envelope struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+			t.Fatal(err)
+		}
+		if envelope.Error.Code != code {
+			t.Fatalf("error code=%q, want %q; body=%s", envelope.Error.Code, code, response.Body.String())
+		}
+	}
+
+	expiredClaims := validClaims()
+	expiredClaims["iat"] = now.Add(-10 * time.Minute).Unix()
+	expiredClaims["nbf"] = now.Add(-10 * time.Minute).Unix()
+	expiredClaims["exp"] = now.Add(-2 * time.Minute).Unix()
+	wrongIssuer := validClaims()
+	wrongIssuer["iss"] = "https://untrusted.invalid"
+	wrongAudience := validClaims()
+	wrongAudience["aud"] = []string{"another-api"}
+	invalidSignature := makeToken(validClaims(), "at+jwt", "test-key", otherPrivate)
+	unknownKey := sign(validClaims(), "at+jwt", "unknown-key")
+	idToken := sign(validClaims(), "JWT", "test-key")
+	invalidCases := []struct {
+		name    string
+		token   string
+		headers map[string]string
+	}{
+		{name: "missing bearer"},
+		{name: "malformed bearer", headers: map[string]string{"Authorization": "Bearer"}},
+		{name: "wrong issuer", token: sign(wrongIssuer, "at+jwt", "test-key")},
+		{name: "wrong audience", token: sign(wrongAudience, "at+jwt", "test-key")},
+		{name: "expired token", token: sign(expiredClaims, "at+jwt", "test-key")},
+		{name: "invalid signature", token: invalidSignature},
+		{name: "unknown key id", token: unknownKey},
+		{name: "ID token type", token: idToken},
+	}
+	for _, test := range invalidCases {
+		t.Run(test.name, func(t *testing.T) {
+			response := call(http.MethodGet, "/v1/session", test.token, test.headers, "")
+			assertError(response, http.StatusUnauthorized, "UNAUTHENTICATED")
+		})
+	}
+
+	validToken := sign(validClaims(), "at+jwt", "test-key")
+	if response := call(http.MethodGet, "/v1/session", validToken, nil, ""); response.Code != http.StatusOK {
+		t.Fatalf("valid synthetic access token status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	readOnlyClaims := validClaims()
+	readOnlyClaims["scope"] = "vault:read"
+	readOnlyToken := sign(readOnlyClaims, "at+jwt", "test-key")
+	assertError(call(http.MethodDelete, "/v1/session", readOnlyToken, nil, ""), http.StatusForbidden, "FORBIDDEN")
+	if response := call(http.MethodGet, "/v1/session", validToken, nil, ""); response.Code != http.StatusOK {
+		t.Fatalf("scope denial mutated the session: status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	assertError(call(http.MethodDelete, "/v1/devices/"+secondPrincipal.DeviceID, firstTokens.AccessToken, nil, ""), http.StatusNotFound, "NOT_FOUND")
+	overrideBody := `{"client_device_id":"identity-matrix-override","display_name":"Verified subject wins","platform":"web"}`
+	overrideResponse := call(http.MethodPost, "/v1/devices?subject="+secondPrincipal.UserID, firstTokens.AccessToken,
+		map[string]string{"X-Subject-ID": secondPrincipal.UserID, "Idempotency-Key": "identity-matrix-override-0001"}, overrideBody)
+	if overrideResponse.Code != http.StatusCreated {
+		t.Fatalf("client subject override request status=%d body=%s", overrideResponse.Code, overrideResponse.Body.String())
+	}
+	firstDevices, err := service.ListDevices(ctx, firstPrincipal.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondDevices, err := service.ListDevices(ctx, secondPrincipal.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstOwnsOverride, secondOwnsOverride := false, false
+	for _, device := range firstDevices {
+		firstOwnsOverride = firstOwnsOverride || device.ClientDeviceID == "identity-matrix-override"
+	}
+	for _, device := range secondDevices {
+		secondOwnsOverride = secondOwnsOverride || device.ClientDeviceID == "identity-matrix-override"
+	}
+	if !firstOwnsOverride || secondOwnsOverride {
+		t.Fatalf("subject override changed ownership: first_has=%v second_has=%v", firstOwnsOverride, secondOwnsOverride)
+	}
+
+	if err := service.Logout(ctx, firstPrincipal); err != nil {
+		t.Fatal(err)
+	}
+	assertError(call(http.MethodGet, "/v1/session", validToken, nil, ""), http.StatusUnauthorized, "UNAUTHENTICATED")
+}
