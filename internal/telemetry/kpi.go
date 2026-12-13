@@ -268,7 +268,7 @@ func kpiDimensions(groupBy []string, dateExpr, platformExpr, versionExpr string)
 		switch dimension {
 		case "date":
 			date = fmt.Sprintf("to_char((%s)::date,'YYYY-MM-DD')", dateExpr)
-			groups = append(groups, fmt.Sprintf("(%s)::date", dateExpr))
+			groups = append(groups, date)
 		case "platform":
 			platform = platformExpr
 			groups = append(groups, platformExpr)
