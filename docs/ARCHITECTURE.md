@@ -74,10 +74,6 @@ VoxPipe provider-side erasure and retention receipts remain an external dependen
 - `ghif.brand-profile/v1` schema, immutable ZIP-byte SHA-256 semantics, same-commit asset pinning, safe archive validation and synthetic readiness tests are merged. Android consumes the full profile/archive in PR #268 with synthetic CI evidence. iOS currently links the canonical profile documentation and has separate Ghif build configuration, but the inspected iOS main does not yet contain equivalent profile/archive ingestion and verification. #208 remains open for that consumer gap and for owner-approved production identifiers, palette, display name, logo/icon assets and real archives. No production values are fabricated.
 - Identity, telemetry, push and Remote Vault remain independently optional. None may gate offline/local recording, playback, export or deletion.
 
-## Remote Vault contract status
-
-`docs/contracts/REMOTE_VAULT_V1_DRAFT.md` remains a draft contract, not stable/published v1 conformance. The optional adapter and its security/durability acceptance remain separate from Ghif's core self-hosted product. Keep the feature default-off and do not claim stable v1.
-
 ## Operational evidence and limitations
 
 - API and worker images are published to GHCR as multi-architecture `linux/amd64` and `linux/arm64` manifests. The workflow attaches BuildKit SBOM/provenance and GitHub build-provenance attestations.
