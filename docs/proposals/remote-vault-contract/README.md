@@ -5,7 +5,7 @@
 
 **Historical vendored snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.7`, exact merge commit `a38ebb1007091a7406fea547dfaa8468f66e6d89`.
 
-**Current live-conformance workflow pin:** `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` (`1.0.0-draft.7`); current upstream contract main is `f85f7e4f68b06c2f7be650a2b17c3de7fcd473dc`. The difference from the workflow pin is evidence documentation and the adapter matrix only; normative OpenAPI/spec/fixtures/adapters are unchanged.
+**Current live-conformance workflow pin:** `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` (`1.0.0-draft.7`); upstream contract main after evidence-sync PRs #134/#135 is `ac124c56a31a6602ec4c7db9b0ad9b2cee98f749`. The difference from the workflow pin is documentation only (gate ledger, adapter matrix, security review, version policy and changelog); normative OpenAPI/spec/fixtures/adapters are unchanged.
 
 ## Contract source and versioning
 
