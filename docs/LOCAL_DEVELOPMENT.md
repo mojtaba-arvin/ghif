@@ -58,7 +58,7 @@ Compose uses named volumes `postgres-data` and `minio-data`. `docker compose dow
 
 ## Identity and OTP
 
-Identity endpoints are disabled by default (`GHIF_AUTH_ENABLED=false`). Optional mobile telemetry ingestion is also disabled by default and requires `GHIF_MOBILE_TELEMETRY_ENABLED=true` together with authenticated device sessions. When enabled, clients POST bounded batches to `/v1/telemetry/events`; raw events expire after 90 days and are purged immediately as part of account deletion. Telemetry remains optional and does not gate recording or upload.
+Identity endpoints are disabled by default (`GHIF_AUTH_ENABLED=false`). Optional mobile telemetry ingestion and operator KPI reporting are disabled by default. Enabling `GHIF_MOBILE_TELEMETRY_ENABLED=true` requires authenticated device sessions and a separate 32-byte `GHIF_TELEMETRY_OPERATOR_KEY` encoded as unpadded base64url. The operator key is never a mobile-user JWT and must not be reused for OTP, refresh, cursor or deletion-receipt keys. When enabled, clients POST bounded batches to `/v1/telemetry/events`; raw events expire after 90 days and are purged immediately as part of account deletion. Telemetry remains optional and does not gate recording or upload.
 
 Identity endpoints are disabled by default (`GHIF_AUTH_ENABLED=false`). To enable them, the deployment owner must provide:
 - PostgreSQL connection configuration.
@@ -143,4 +143,4 @@ curl --fail http://localhost:8080/readyz
 
 The API, PostgreSQL and MinIO run as containers. Authentication and processing remain disabled by default; health/readiness and infrastructure are available without paid services. To run the worker, supply the operator-owned VoxPipe client configuration in the untracked `.env` and explicitly select the `processing` profile. The worker image is separate and contains no source bind mount.
 
-CI builds both targets, verifies their non-root image configuration, validates Compose, starts the disposable API/PostgreSQL/MinIO stack and checks API health/readiness. The first release still needs a versioned tag, registry publication, SBOM/provenance attestation and digest-based upgrade/rollback evidence; a successful CI build alone is not a published production release.
+CI builds both targets, verifies their non-root image configuration, validates Compose, starts the disposable API/PostgreSQL/MinIO stack and checks API health/readiness. Main-branch container publication is configured in `.github/workflows/publish-containers.yml`: it publishes API and worker OCI images to GHCR with multi-architecture manifests, full-source-SHA tags, SBOM, provenance and GitHub attestations. No product SemVer release or GitHub Release is currently declared; deployments must pin the verified OCI digest. See [RELEASE_POLICY.md](operations/RELEASE_POLICY.md).
