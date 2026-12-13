@@ -21,7 +21,7 @@ Status: draft contract for issue #175. These definitions are intentionally conse
 | Recording attempts | Count of distinct `operation_id` values on accepted `recording_started` events | Accepted mobile telemetry | Client-reported; offline queue expiry or disabled telemetry can undercount |
 | Local recordings saved | Count of distinct `operation_id` values with a matching accepted `recording_started` and `recording_saved` event | Accepted mobile telemetry | Client-reported local save only; not proof of upload, server persistence, complete call capture or playback |
 | Recording failure rate | Distinct started `operation_id` values with a terminal `recording_failed` event divided by distinct started `operation_id` values with either terminal `recording_saved` or `recording_failed`, grouped by the start-event cohort and reported only after a 7-day observation window | Accepted mobile telemetry | Client-reported and subject to event loss; incomplete attempts remain unknown; do not compare with server upload failure rate |
-| Server upload success rate | Distinct server-accepted finalized uploads divided by server-observed upload attempts | Ghif recording/upload lifecycle tables | Must not be calculated from `recording_saved` or client-reported upload events |
+| Server upload success rate | Upload sessions with server status `completed` divided by all upload sessions created in the period, evaluated at report `as_of` | Ghif `upload_sessions` lifecycle table | Open/finalizing sessions remain in the denominator until completed; only active accounts are included. Platform comes from the registered device; app version is not recorded by this server source. Must not be calculated from `recording_saved` or client-reported upload events |
 | Push permission granted | Distinct active devices whose latest accepted `push_permission_changed` state is `granted` | Client permission event | Not proof that an APNs/FCM token is registered or that a notification was delivered |
 | Push delivery success | Provider-acknowledged deliveries divided by provider-submitted deliveries | APNs/FCM provider receipts | Unavailable until provider receipts are integrated; permission events are not a substitute |
 
@@ -53,7 +53,7 @@ The draft reporting endpoint is `GET /v1/telemetry/kpis`. It is available only w
 - Optional `group_by` accepts only `date`, `platform` and `app_version`.
 - Responses carry metric, source, unit, value, observation window and `as_of`; ratio metrics also carry numerator and denominator.
 - For `unit: ratio`, `denominator` MUST be greater than zero, `numerator` MUST NOT exceed `denominator`, and `value` MUST equal `numerator / denominator` within `1e-6`; omit a ratio with no eligible denominator rather than reporting zero.
-- No account-level/device-level dimensions or user-level event export are exposed.
+- No account-level/device-level dimensions or user-level event export are exposed. A requested dimension unavailable from a metric's authoritative source is omitted from that result (for example, server upload outcomes have no app-version field).
 - A metric whose authoritative external/provider source is not configured is omitted, not substituted with zero.
 
 ## Reporting constraints
