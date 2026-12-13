@@ -90,6 +90,9 @@ func newTelemetryHTTPTestIdentity(t *testing.T, ctx context.Context, pool *pgxpo
 		if _, cleanupErr := pool.Exec(cleanupCtx, "DELETE FROM recordings WHERE user_id=$1", principal.UserID); cleanupErr != nil {
 			t.Errorf("clean up telemetry HTTP test recordings: %v", cleanupErr)
 		}
+		if _, cleanupErr := pool.Exec(cleanupCtx, "DELETE FROM account_deletion_requests WHERE user_id=$1", principal.UserID); cleanupErr != nil {
+			t.Errorf("clean up telemetry test account deletion requests: %v", cleanupErr)
+		}
 		if _, cleanupErr := pool.Exec(cleanupCtx, "DELETE FROM users WHERE id=$1", principal.UserID); cleanupErr != nil {
 			t.Errorf("clean up telemetry HTTP test user: %v", cleanupErr)
 		}
