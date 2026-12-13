@@ -55,4 +55,3 @@ If a future product release needs human-readable announcement notes, add an expl
 - GitHub build attestations: [API #80450701](https://github.com/mojtaba-arvin/ghif/attestations/80450701), [worker #80450761](https://github.com/mojtaba-arvin/ghif/attestations/80450761).
 - GitHub Releases API returned an empty release list at the audit time; no GitHub Release is claimed.
 - PR #254 is documentation-only but its merge triggers the existing `main` container publication workflow; the resulting post-merge digests must be read back and recorded separately. Do not reuse these baseline digests as the post-merge deployment identity.
-
