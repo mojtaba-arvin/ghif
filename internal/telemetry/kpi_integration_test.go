@@ -108,7 +108,15 @@ func TestKPIReportProjectsOutOfOrderLifecycleAndOmitsUnknownSources(t *testing.T
 		t.Fatal(err)
 	}
 	if contributionRows != 1 || activeCandidates != 1 {
-		t.Fatalf("expected one active-device contribution, got rows=%d candidates=%d", contributionRows, activeCandidates)
+		var activityDate time.Time
+		var appOpenedAt []time.Time
+		var deviceActive bool
+		if err = pool.QueryRow(ctx, `SELECT d.activity_date,d.app_opened_at,device.revoked_at IS NULL
+			FROM mobile_telemetry_daily_contributions d JOIN devices device ON device.id=d.device_id
+			WHERE d.user_id=$1 AND d.device_id=$2`, userID, deviceID).Scan(&activityDate, &appOpenedAt, &deviceActive); err != nil {
+			t.Fatal(err)
+		}
+		t.Fatalf("expected one active-device contribution, got rows=%d candidates=%d activity_date=%s app_opened_at=%v device_active=%t to=%s", contributionRows, activeCandidates, activityDate.Format(time.RFC3339Nano), appOpenedAt, deviceActive, to.Format(time.RFC3339Nano))
 	}
 	report, err := repository.BuildKPIReport(ctx, from, to, []string{"platform", "app_version"}, asOf)
 	if err != nil {
