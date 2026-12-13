@@ -103,8 +103,8 @@ func TestKPIReportProjectsOutOfOrderLifecycleAndOmitsUnknownSources(t *testing.T
 		CROSS JOIN LATERAL unnest(d.app_opened_at) AS activity(active_at)
 		JOIN devices device ON device.id=d.device_id AND device.user_id=d.user_id AND device.revoked_at IS NULL
 		WHERE d.user_id=$1 AND d.device_id=$2
-		AND d.activity_date >= ($3::date - 31) AND d.activity_date <= ($3::date + 7)
-		AND activity.active_at >= $3 - interval '30 days' AND activity.active_at < $3`, userID, deviceID, to).Scan(&activeCandidates); err != nil {
+		AND d.activity_date >= (($3::timestamptz AT TIME ZONE 'UTC')::date - 31) AND d.activity_date <= (($3::timestamptz AT TIME ZONE 'UTC')::date + 7)
+		AND activity.active_at >= $3::timestamptz - interval '30 days' AND activity.active_at < $3::timestamptz`, userID, deviceID, to).Scan(&activeCandidates); err != nil {
 		t.Fatal(err)
 	}
 	if contributionRows != 1 || activeCandidates != 1 {
