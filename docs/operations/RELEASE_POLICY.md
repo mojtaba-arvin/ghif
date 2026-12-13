@@ -4,7 +4,7 @@ Status: **unreleased product; continuous container snapshots only** (reviewed 20
 
 ## Current version identity
 
-Ghif does not currently declare a canonical product `VERSION`, a `CHANGELOG.md`, or a published GitHub Release. Do not assign a product version or create a release tag by inference from commit prefixes, API schema versions, database migration numbers, or image labels.
+Ghif does not currently declare a canonical product `VERSION`, a `CHANGELOG.md`, a published GitHub Release, or a SemVer `vMAJOR.MINOR.PATCH` product tag. The live tag inventory at audit time contains only historical `archive-*`/`archive/...` provenance tags. Do not assign a product version or create a release tag by inference from commit prefixes, API schema versions, database migration numbers, or image labels.
 
 For the current unreleased `main` delivery channel, the authoritative identity is the exact source commit SHA plus the immutable OCI manifest digest. The `main` image tag is a moving convenience pointer and must not be used as a deployment pin.
 
