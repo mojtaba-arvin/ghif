@@ -5,8 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"math"
-	"net/netip"
 	"net/http"
+	"net/netip"
 	"time"
 )
 
@@ -20,7 +20,7 @@ const (
 	remoteVaultInvalidGlobalLimit  = 1000
 	remoteVaultAdaptiveMaxStreak   = 5
 	remoteVaultSecurityRetention   = 30 * 24 * time.Hour
-	remoteVaultRateLimitRetention = 24 * time.Hour
+	remoteVaultRateLimitRetention  = 24 * time.Hour
 )
 
 type remoteVaultRateLimitError struct {
