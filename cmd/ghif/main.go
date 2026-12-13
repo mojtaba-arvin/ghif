@@ -152,8 +152,9 @@ func main() {
 				os.Exit(2)
 			}
 			telemetryRepository = initializedTelemetryRepository
+			v1Routes.Handle("GET /v1/telemetry/kpis", telemetry.NewKPIHTTPHandler(telemetryRepository, cfg.TelemetryOperatorKey))
 			v1Routes.Handle("/v1/telemetry/", telemetry.NewHTTPHandler(telemetryRepository, identityService))
-			logger.Info("optional mobile telemetry ingestion enabled")
+			logger.Info("optional mobile telemetry ingestion and operator KPI reporting enabled")
 		}
 		if cfg.RemoteVaultAPIEnabled {
 			sessionProjection := identity.NewRemoteVaultVersionHandler(identity.NewRemoteVaultProjectionHandler(identityService))
