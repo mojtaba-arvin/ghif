@@ -46,12 +46,13 @@ Do not create a `vMAJOR.MINOR.PATCH` tag until a release decision has:
 
 If a future product release needs human-readable announcement notes, add an explicit GitHub Release step only after the product owner approves that destination. Do not treat OCI publication as a GitHub Release or a deployment.
 
-## Current verified snapshot
+## Audited pre-documentation snapshot
 
-- Source: `e27d86066af6ee774d094bef44f69a72dec32880`.
+- Source: `e27d86066af6ee774d094bef44f69a72dec32880` (the protected `main` baseline before documentation-only PR #254).
 - Publication workflow: [run #49057065676](https://github.com/mojtaba-arvin/ghif/actions/runs/49057065676), success.
 - API: `ghcr.io/mojtaba-arvin/ghif-api@sha256:10f78f675c189759c8b68cabc99c0e352c239215e617d985b191dc08cfd2e5f6`.
 - Worker: `ghcr.io/mojtaba-arvin/ghif-worker@sha256:71a163a99c81287ceb6e4f5993cfe06840ce83d3a9fad4f48577c20cbc8f41b6`.
 - GitHub build attestations: [API #80450701](https://github.com/mojtaba-arvin/ghif/attestations/80450701), [worker #80450761](https://github.com/mojtaba-arvin/ghif/attestations/80450761).
 - GitHub Releases API returned an empty release list at the audit time; no GitHub Release is claimed.
+- PR #254 is documentation-only but its merge triggers the existing `main` container publication workflow; the resulting post-merge digests must be read back and recorded separately. Do not reuse these baseline digests as the post-merge deployment identity.
 
