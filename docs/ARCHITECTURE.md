@@ -65,7 +65,7 @@ Restore-time privacy reconciliation is implemented: the PostgreSQL/MinIO snapsho
 VoxPipe provider-side erasure and retention receipts remain an external dependency tracked by Ghif #68 and VoxPipe #312/#327/#328. Never report end-to-end deletion while those receipts are absent.
 ## Remote Vault contract status
 
-The optional Remote Vault contract is maintained in the separate public [remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract) repository. Its reviewed main baseline is `f85f7e4f68b06c2f7be650a2b17c3de7fcd473dc` and its OpenAPI remains `1.0.0-draft.7`; it is not stable v1 and does not provide a stable conformance guarantee. The Ghif-local `REMOTE_VAULT_V1_DRAFT.md` is not a substitute for that independent source of truth. Do not claim stable Android/iOS v1 compatibility.
+The optional Remote Vault contract is maintained in the separate public [remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract) repository. Its main after evidence-sync PRs #134/#135 is `ac124c56a31a6602ec4c7db9b0ad9b2cee98f749` and its OpenAPI remains `1.0.0-draft.7`; those commits change documentation only, not the normative API. It is not stable v1 and does not provide a stable conformance guarantee. The Ghif-local `REMOTE_VAULT_V1_DRAFT.md` is not a substitute for that independent source of truth. Do not claim stable Android/iOS v1 compatibility.
 
 ## Mobile client contracts and branding
 

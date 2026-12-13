@@ -6,7 +6,7 @@ The `remote-vault-live-conformance` workflow runs the pinned Kotlin and Swift Co
 
 - Current Ghif `main`: `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`.
 - Current live workflow contract checkout: `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` (`1.0.0-draft.7`).
-- Current contract repository `main`: `f85f7e4f68b06c2f7be650a2b17c3de7fcd473dc`. Comparing the workflow pin to contract main shows only evidence-document and adapter-matrix changes; normative OpenAPI, spec, fixtures and adapter behavior are unchanged.
+- Contract repository `main` after evidence-sync PRs #134/#135: `ac124c56a31a6602ec4c7db9b0ad9b2cee98f749`. The workflow pin `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` remains `1.0.0-draft.7`; the difference is documentation only, with normative OpenAPI, spec, fixtures and adapter behavior unchanged.
 - Exact-current-main run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed on Ghif `main` SHA `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`: Kotlin 50/50 and Swift 50/50 applicable cases, four disposable identities, pinned PostgreSQL/MinIO/Swift/Kotlin inputs, and successful cleanup. The preceding run [#49062202229](https://github.com/mojtaba-arvin/ghif/actions/runs/49062202229) passed the same 50/50 cases on parent SHA `e27d86066af6ee774d094bef44f69a72dec32880`.
 - Update the contract checkout pin deliberately when the normative contract version or behavior changes. Do not silently replace the immutable SHA with a moving branch.
 

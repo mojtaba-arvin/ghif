@@ -5,7 +5,7 @@
 
 **Historical vendored snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.7`, exact merge commit `a38ebb1007091a7406fea547dfaa8468f66e6d89`.
 
-**Current live-conformance workflow pin:** `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` (`1.0.0-draft.7`); current upstream contract main is `f85f7e4f68b06c2f7be650a2b17c3de7fcd473dc`. The difference from the workflow pin is evidence documentation and the adapter matrix only; normative OpenAPI/spec/fixtures/adapters are unchanged.
+**Current live-conformance workflow pin:** `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` (`1.0.0-draft.7`); upstream contract main after evidence-sync PRs #134/#135 is `ac124c56a31a6602ec4c7db9b0ad9b2cee98f749`. The difference from the workflow pin is documentation only (gate ledger, adapter matrix, security review, version policy and changelog); normative OpenAPI/spec/fixtures/adapters are unchanged.
 
 ## Contract source and versioning
 
@@ -78,6 +78,6 @@ Ghif PR #147 merged as c96300b705e80df244ba75e17b2138f4c1badeff. The merged Comp
 
 ## Current exact-main evidence — 2026-12-13
 
-The workflow `remote-vault-live-conformance.yml` is pinned to contract commit `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` (`1.0.0-draft.7`). Current contract main `f85f7e4f68b06c2f7be650a2b17c3de7fcd473dc` differs from that pin only in evidence documentation and the adapter matrix.
+The workflow `remote-vault-live-conformance.yml` is pinned to contract commit `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` (`1.0.0-draft.7`). Contract main after evidence-sync PRs #134/#135 is `ac124c56a31a6602ec4c7db9b0ad9b2cee98f749`; it differs from that pin only in documentation, not normative OpenAPI/spec/fixtures/adapters.
 
 The latest exact-current-main live run is [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) on Ghif `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`, passing 50/50 applicable Kotlin and 50/50 Swift cases. The preceding source-equivalent parent run #49062202229 passed the same cases. The adapter remains opt-in and no production acceptance is claimed.
