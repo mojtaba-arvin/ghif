@@ -18,6 +18,9 @@ ALTER TABLE remote_vault_receipt_rate_limits
         CHECK (failure_streak BETWEEN 0 AND 5),
     ADD COLUMN blocked_until TIMESTAMPTZ;
 
+CREATE INDEX remote_vault_receipt_rate_limits_updated_at_idx
+    ON remote_vault_receipt_rate_limits(updated_at);
+
 CREATE TABLE remote_vault_security_events (
     request_id TEXT NOT NULL CHECK (length(btrim(request_id)) BETWEEN 1 AND 64),
     event_type TEXT NOT NULL CHECK (event_type IN ('receipt_status', 'invalid_receipt')),
