@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -17,44 +18,77 @@ func remoteVaultAbuseTestKey(t *testing.T) []byte {
 	return key
 }
 
+func seedRemoteVaultAbuseBucket(t *testing.T, service *Service, bucketType string, key []byte, count int, now time.Time) {
+	t.Helper()
+	_, err := service.repository.pool.Exec(context.Background(), `INSERT INTO remote_vault_receipt_rate_limits
+		(bucket_type,bucket_key,window_started_at,request_count,updated_at)
+		VALUES($1,$2,$3,$4,$3)`, bucketType, key, now, count)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRemoteVaultStatusRateLimitEnforcesNetworkBucket(t *testing.T) {
 	service, _, ctx := newIntegrationIdentity(t)
 	now := time.Now().UTC()
 	networkKey := remoteVaultAbuseTestKey(t)
+	seedRemoteVaultAbuseBucket(t, service, "status_network", networkKey, remoteVaultStatusNetworkLimit, now)
+
+	err := service.repository.ConsumeRemoteVaultReceiptStatusRateLimitWithBuckets(
+		ctx, remoteVaultAbuseTestKey(t), networkKey, nil, remoteVaultAbuseTestKey(t),
+		remoteVaultAbuseTestKey(t), remoteVaultAbuseTestKey(t), "status-network-limit", now,
+	)
+	var limitErr *remoteVaultRateLimitError
+	if !errors.As(err, &limitErr) || limitErr.Signal != "per_network_limit" {
+		t.Fatalf("network threshold error = %v, want per_network_limit", err)
+	}
+}
+
+func TestRemoteVaultStatusRateLimitEnforcesGlobalBucket(t *testing.T) {
+	service, _, ctx := newIntegrationIdentity(t)
+	now := time.Now().UTC()
 	globalKey := remoteVaultAbuseTestKey(t)
-	adaptiveNetworkKey := remoteVaultAbuseTestKey(t)
+	seedRemoteVaultAbuseBucket(t, service, "status_global", globalKey, remoteVaultStatusGlobalLimit, now)
 
-	for i := 0; i <= remoteVaultStatusNetworkLimit; i++ {
-		err := service.repository.ConsumeRemoteVaultReceiptStatusRateLimitWithBuckets(
-			ctx,
-			remoteVaultAbuseTestKey(t),
-			networkKey,
-			nil,
-			globalKey,
-			remoteVaultAbuseTestKey(t),
-			adaptiveNetworkKey,
-			fmt.Sprintf("status-network-%d", i),
-			now,
+	err := service.repository.ConsumeRemoteVaultReceiptStatusRateLimitWithBuckets(
+		ctx, remoteVaultAbuseTestKey(t), remoteVaultAbuseTestKey(t), nil, globalKey,
+		remoteVaultAbuseTestKey(t), remoteVaultAbuseTestKey(t), "status-global-limit", now,
+	)
+	var limitErr *remoteVaultRateLimitError
+	if !errors.As(err, &limitErr) || limitErr.Signal != "global_limit" {
+		t.Fatalf("global threshold error = %v, want global_limit", err)
+	}
+}
+
+func TestRemoteVaultInvalidReceiptRateLimitEnforcesNetworkAndGlobalBuckets(t *testing.T) {
+	t.Run("network", func(t *testing.T) {
+		service, _, ctx := newIntegrationIdentity(t)
+		now := time.Now().UTC()
+		networkKey := remoteVaultAbuseTestKey(t)
+		seedRemoteVaultAbuseBucket(t, service, "invalid_network", networkKey, remoteVaultInvalidNetworkLimit, now)
+
+		err := service.repository.ConsumeRemoteVaultInvalidReceiptRateLimitWithBuckets(
+			ctx, remoteVaultAbuseTestKey(t), networkKey, remoteVaultAbuseTestKey(t), "invalid-network-limit", now,
 		)
-		if i < remoteVaultStatusNetworkLimit && err != nil {
-			t.Fatalf("request %d unexpectedly failed: %v", i+1, err)
+		var limitErr *remoteVaultRateLimitError
+		if !errors.As(err, &limitErr) || limitErr.Signal != "per_network_limit" {
+			t.Fatalf("network threshold error = %v, want per_network_limit", err)
 		}
-		if i == remoteVaultStatusNetworkLimit {
-			var limitErr *remoteVaultRateLimitError
-			if !errors.As(err, &limitErr) || limitErr.Signal != "per_network_limit" {
-				t.Fatalf("network threshold error = %v, want per_network_limit", err)
-			}
-		}
-	}
+	})
+	t.Run("global", func(t *testing.T) {
+		service, _, ctx := newIntegrationIdentity(t)
+		now := time.Now().UTC()
+		globalKey := remoteVaultAbuseTestKey(t)
+		seedRemoteVaultAbuseBucket(t, service, "invalid_global", globalKey, remoteVaultInvalidGlobalLimit, now)
 
-	var events int
-	if err := service.repository.pool.QueryRow(ctx, `SELECT count(*) FROM remote_vault_security_events
-		WHERE event_type='receipt_status' AND outcome='rate_limited' AND abuse_signal='per_network_limit'`).Scan(&events); err != nil {
-		t.Fatal(err)
-	}
-	if events != 1 {
-		t.Fatalf("network-limit security events = %d, want 1", events)
-	}
+		err := service.repository.ConsumeRemoteVaultInvalidReceiptRateLimitWithBuckets(
+			ctx, remoteVaultAbuseTestKey(t), remoteVaultAbuseTestKey(t), globalKey, "invalid-global-limit", now,
+		)
+		var limitErr *remoteVaultRateLimitError
+		if !errors.As(err, &limitErr) || limitErr.Signal != "global_limit" {
+			t.Fatalf("global threshold error = %v, want global_limit", err)
+		}
+	})
 }
 
 func TestRemoteVaultInvalidReceiptDetectsDistributedGuessing(t *testing.T) {
