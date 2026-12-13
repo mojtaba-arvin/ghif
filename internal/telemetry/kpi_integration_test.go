@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -220,5 +221,41 @@ func TestAccountDeletionPurgesTelemetryKPIContributions(t *testing.T) {
 		if count != 0 {
 			t.Fatalf("account deletion left %d rows in %s", count, table)
 		}
+	}
+}
+
+func TestKPIHTTPHandlerReturnsOperatorOnlyAggregateReport(t *testing.T) {
+	ctx, pool := telemetryTestDB(t)
+	userID, deviceID := insertTelemetrySubject(t, ctx, pool)
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	event := telemetryTestEvent(t, 1, now.Add(-30*time.Minute))
+	if _, err = repository.Ingest(ctx, userID, deviceID, []Event{event}, now.Add(-5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	key := bytes.Repeat([]byte{0x71}, 32)
+	handler := NewKPIHTTPHandler(repository, key)
+	from := url.QueryEscape(now.Add(-24 * time.Hour).Format(time.RFC3339Nano))
+	to := url.QueryEscape(now.Format(time.RFC3339Nano))
+	request := httptest.NewRequest(http.MethodGet, "/v1/telemetry/kpis?from="+from+"&to="+to+"&group_by=platform%2Capp_version", nil)
+	request.Header.Set("Authorization", "Bearer "+base64.RawURLEncoding.EncodeToString(key))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("KPI report status=%d headers=%v body=%s", response.Code, response.Header(), response.Body.String())
+	}
+	var report KPIReport
+	if err = json.Unmarshal(response.Body.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	activation := kpiResult(t, report, "telemetry_observed_activation")
+	if activation.Value != 1 || activation.Dimensions["platform"] != "ios" || activation.Dimensions["app_version"] != "1.2.3" {
+		t.Fatalf("unexpected aggregate API result: %+v", activation)
+	}
+	if strings.Contains(response.Body.String(), userID) || strings.Contains(response.Body.String(), deviceID) {
+		t.Fatalf("operator API exposed an account/device identifier: %s", response.Body.String())
 	}
 }
