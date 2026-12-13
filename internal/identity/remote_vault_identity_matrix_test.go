@@ -21,11 +21,11 @@ func TestRemoteVaultIdentityAuthorizationMatrix(t *testing.T) {
 
 	newPhone := func() string {
 		t.Helper()
-		suffix, err := rand.Int(rand.Reader, big.NewInt(900000))
+		suffix, err := rand.Int(rand.Reader, big.NewInt(9000))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return fmt.Sprintf("+1202555%06d", 100000+suffix.Int64())
+		return fmt.Sprintf("+1202555%04d", 1000+suffix.Int64())
 	}
 	firstTokens := requestAndVerify(t, service, fake, ctx, newPhone(), "192.0.2.201", &DeviceInput{
 		ClientDeviceID: "identity-matrix-first", DisplayName: "First synthetic device", Platform: "ios",
@@ -51,7 +51,7 @@ func TestRemoteVaultIdentityAuthorizationMatrix(t *testing.T) {
 			"sid": firstPrincipal.SessionID, "scope": "vault:read vault:write",
 		}
 	}
-	otherPrivate, _, err := ed25519.GenerateKey(rand.Reader)
+	_, otherPrivate, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
