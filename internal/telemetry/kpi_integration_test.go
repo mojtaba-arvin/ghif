@@ -194,7 +194,10 @@ func TestKPIContributionAndOperationRetention(t *testing.T) {
 		}
 	}
 	oldOperationID, recentOperationID := telemetryTestUUID(t), telemetryTestUUID(t)
-	for _, item := range []struct { id string; last time.Time }{{oldOperationID, now.Add(-91 * 24 * time.Hour)}, {recentOperationID, now.Add(-89 * 24 * time.Hour)}} {
+	for _, item := range []struct {
+		id   string
+		last time.Time
+	}{{oldOperationID, now.Add(-91 * 24 * time.Hour)}, {recentOperationID, now.Add(-89 * 24 * time.Hour)}} {
 		if _, err = pool.Exec(ctx, `INSERT INTO mobile_telemetry_recording_operations(user_id,device_id,operation_id,last_event_at) VALUES($1,$2,$3,$4)`, userID, deviceID, item.id, item.last); err != nil {
 			t.Fatal(err)
 		}
