@@ -53,7 +53,7 @@ If a future product release needs human-readable announcement notes, add an expl
 - API image: `ghcr.io/mojtaba-arvin/ghif-api@sha256:8f4ff4ee7f5c239d36ee2cd9f370bd0007d7f0a96a56c3ba9bef58391f091a75`.
 - Worker image: `ghcr.io/mojtaba-arvin/ghif-worker@sha256:1d665e39331606653f050ab9da9c21a319c00f6c18c461ce1ab79cb55414ae25`.
 - Both manifests target `linux/amd64` and `linux/arm64`; BuildKit SBOM/provenance and GitHub build attestations were published: [API #80460836](https://github.com/mojtaba-arvin/ghif/attestations/80460836), [worker #80460875](https://github.com/mojtaba-arvin/ghif/attestations/80460875).
-- The run's digest-summary shell step had unescaped Markdown backticks, so shell command substitution suppressed the image-reference lines in the step summary even though the build/push/attestation steps succeeded. the current change fixes the escaping; the next main publication must verify the corrected summary.
+- The prior digest-summary shell step had unescaped Markdown backticks, so shell command substitution suppressed image-reference lines in the step summary even though build/push/attestation succeeded. PR #261 fixed the escaping; post-merge publication run #49113884222 verified the corrected summary and printed both immutable API and worker references.
 - No SemVer tag or GitHub Release was created. These remain unreleased `main` snapshots; deploy by digest, not by the moving `main` tag.
 
 ## Audited pre-documentation snapshot
