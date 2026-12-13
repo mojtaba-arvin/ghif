@@ -5,9 +5,26 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestKPIDateDimensionGroupsBySelectedExpression(t *testing.T) {
+	selectDimensions, groupDimensions := kpiDimensions(
+		[]string{"date", "platform"},
+		"activity.started_at AT TIME ZONE 'UTC'",
+		"d.platform",
+		"NULL::text",
+	)
+	dateExpression := "to_char((activity.started_at AT TIME ZONE 'UTC')::date,'YYYY-MM-DD')"
+	if !strings.HasPrefix(selectDimensions, dateExpression) {
+		t.Fatalf("selected date dimension does not use expected expression: %s", selectDimensions)
+	}
+	if !strings.HasPrefix(groupDimensions, dateExpression) {
+		t.Fatalf("grouped date dimension does not match selected expression: %s", groupDimensions)
+	}
+}
 
 func TestValidateKPIQueryBoundsAndDimensions(t *testing.T) {
 	now := time.Now().UTC()
