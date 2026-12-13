@@ -122,10 +122,10 @@ jobs:
           {
             echo "## Published multi-architecture images"
             echo
-            echo "- API: `ghcr.io/mojtaba-arvin/ghif-api@${API_DIGEST}`"
-            echo "- Worker: `ghcr.io/mojtaba-arvin/ghif-worker@${WORKER_DIGEST}`"
-            echo "- Source revision: `${GITHUB_SHA}`"
-            echo "- Platforms: `linux/amd64`, `linux/arm64`"
+            echo "- API: \`ghcr.io/mojtaba-arvin/ghif-api@${API_DIGEST}\`"
+            echo "- Worker: \`ghcr.io/mojtaba-arvin/ghif-worker@${WORKER_DIGEST}\`"
+            echo "- Source revision: \`${GITHUB_SHA}\`"
+            echo "- Platforms: \`linux/amd64\`, \`linux/arm64\`"
             echo "- SBOM and BuildKit provenance: attached to both image manifests"
             echo "- GitHub build provenance attestations: published for both image digests"
           } >> "${GITHUB_STEP_SUMMARY}"
