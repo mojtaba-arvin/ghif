@@ -46,7 +46,16 @@ Do not create a `vMAJOR.MINOR.PATCH` tag until a release decision has:
 
 If a future product release needs human-readable announcement notes, add an explicit GitHub Release step only after the product owner approves that destination. Do not treat OCI publication as a GitHub Release or a deployment.
 
-## Latest published image snapshot (identity-matrix PR #276)
+## Latest published image snapshot (JWT algorithm-rejection PR #278)
+
+- Image source: `46ae769c1adc4989aa5a2ab1fc2166f219ce3b06` (protected `main` after PR #278; the PR adds identity JWT rejection tests, not a product-version release).
+- Publication workflow: [run #49142765316](https://github.com/mojtaba-arvin/ghif/actions/runs/49142765316), successful multi-architecture build, push, immutable digest, SBOM/provenance and attestation jobs.
+- API image: `ghcr.io/mojtaba-arvin/ghif-api@sha256:f62605c33814dc0ac039a26ecf33e15c50657b25b98d19206fe3a3ad42d695cc`.
+- Worker image: `ghcr.io/mojtaba-arvin/ghif-worker@sha256:02e192a69d56086c7794fa7db283b3b70a74db19c08d035507cc322d08150454`.
+- Both manifests target `linux/amd64` and `linux/arm64`; BuildKit SBOM/provenance and GitHub build-provenance attestations were published: [API #80622793](https://github.com/mojtaba-arvin/ghif/attestations/80622793), [worker #80622845](https://github.com/mojtaba-arvin/ghif/attestations/80622845).
+- No SemVer tag or GitHub Release was created. This remains an unreleased `main` snapshot; deploy by digest, not by the moving `main` tag.
+
+## Previous published image snapshot (identity-matrix PR #276)
 
 - Image source: `587e0a4b39143d4ed99a2139991e4782762e6b2f` (protected `main` after PR #276; the PR adds identity-authorization integration tests, not a product-version release).
 - Publication workflow: [run #49140703654](https://github.com/mojtaba-arvin/ghif/actions/runs/49140703654), successful multi-architecture build, push, immutable digest, SBOM/provenance and attestation jobs.
