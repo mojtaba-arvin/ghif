@@ -18,6 +18,13 @@ class MobileTelemetryContractTests(unittest.TestCase):
         self.assertEqual(compatibility["path_prefix"], "/v1")
         self.assertEqual(compatibility["event_schema_version"], 1)
         self.assertIn("additive-only", compatibility["policy"])
+        feature = contract["x-ghif-telemetry-policy"]["feature_flag"]
+        self.assertFalse(feature["default"])
+        self.assertTrue(feature["requires_auth_enabled"])
+        self.assertEqual(
+            feature["required_environment"],
+            ["GHIF_AUTH_ENABLED", "GHIF_MOBILE_TELEMETRY_ENABLED", "GHIF_TELEMETRY_OPERATOR_KEY"],
+        )
 
     def test_valid_batch_matches_schema(self) -> None:
         self.assertEqual(validate_fixture("valid-batch.json"), [])
