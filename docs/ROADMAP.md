@@ -2,7 +2,7 @@
 
 ## Live audit correction — 2026-12-13
 
-Reviewed pre-documentation baseline `main` was `e27d86066af6ee774d094bef44f69a72dec32880`. The post-merge brand-profile publication workflow #48986100117 passed; the current main container publication #49057065676 also passed and published multi-architecture API/worker images with SBOM and provenance. No GitHub Release is currently published. [The release policy](operations/RELEASE_POLICY.md) records the current unreleased state: GHCR container publishing from `main`/full-SHA tags, with SemVer OCI tags available only when an explicit `v*` tag is created after a reviewed version decision.
+Reviewed pre-documentation baseline `main` was `e27d86066af6ee774d094bef44f69a72dec32880`. The post-merge brand-profile publication workflow #48986100117 passed; the current main container publication #49057065676 also passed and published multi-architecture API/worker images with SBOM and provenance. No GitHub Release or SemVer product tag is currently published; the tag inventory contains only historical archive provenance tags. [The release policy](operations/RELEASE_POLICY.md) records the current unreleased state: GHCR container publishing from `main`/full-SHA tags, with SemVer OCI tags available only when an explicit `v*` tag is created after a reviewed version decision.
 
 Branch and PR reconciliation: before this documentation pass, complete branch pagination returned only protected `main` and the open-PR inventory was empty. This pass created one documentation-only branch for PR #254; no pre-existing branch-only implementation is being carried forward or archived. Open Issues remain as the product's actual acceptance/backlog gates and are classified below.
 
