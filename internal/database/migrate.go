@@ -26,26 +26,74 @@ func MigrateDownOne(ctx context.Context, pool *pgxpool.Pool) error {
 	return migrateDownOne(ctx, pool, migrationFiles)
 }
 
+type migrationFile struct {
+	version int64
+	name    string
+}
+
+func migrationUpFiles(files fs.FS) ([]migrationFile, error) {
+	entries, err := fs.ReadDir(files, "migrations")
+	if err != nil {
+		return nil, fmt.Errorf("read migrations: %w", err)
+	}
+	migrations := make([]migrationFile, 0, len(entries))
+	seen := make(map[int64]string, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".up.sql") {
+			continue
+		}
+		version, err := migrationVersion(entry.Name())
+		if err != nil {
+			return nil, err
+		}
+		if previous, exists := seen[version]; exists {
+			return nil, fmt.Errorf("duplicate migration version %d: %s and %s", version, previous, entry.Name())
+		}
+		seen[version] = entry.Name()
+		migrations = append(migrations, migrationFile{version: version, name: entry.Name()})
+	}
+	sort.Slice(migrations, func(i, j int) bool { return migrations[i].version < migrations[j].version })
+	return migrations, nil
+}
+
+func migrationDownFile(files fs.FS, version int64) (string, error) {
+	entries, err := fs.ReadDir(files, "migrations")
+	if err != nil {
+		return "", fmt.Errorf("read migrations: %w", err)
+	}
+	var found string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".down.sql") {
+			continue
+		}
+		candidate, err := migrationVersion(entry.Name())
+		if err != nil {
+			return "", err
+		}
+		if candidate != version {
+			continue
+		}
+		if found != "" {
+			return "", fmt.Errorf("duplicate down migrations for version %d: %s and %s", version, found, entry.Name())
+		}
+		found = entry.Name()
+	}
+	if found == "" {
+		return "", fmt.Errorf("no down migration for version %d", version)
+	}
+	return found, nil
+}
+
 func migrateUp(ctx context.Context, pool *pgxpool.Pool, files fs.FS) error {
+	migrations, err := migrationUpFiles(files)
+	if err != nil {
+		return err
+	}
 	if _, err := pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
 		return fmt.Errorf("create migration ledger: %w", err)
 	}
-	entries, err := fs.ReadDir(files, "migrations")
-	if err != nil {
-		return fmt.Errorf("read migrations: %w", err)
-	}
-	var ups []string
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".up.sql") {
-			ups = append(ups, entry.Name())
-		}
-	}
-	sort.Strings(ups)
-	for _, name := range ups {
-		version, err := migrationVersion(name)
-		if err != nil {
-			return err
-		}
+	for _, migration := range migrations {
+		version, name := migration.version, migration.name
 		sql, err := fs.ReadFile(files, "migrations/"+name)
 		if err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
@@ -103,24 +151,10 @@ func migrateDownOne(ctx context.Context, pool *pgxpool.Pool, files fs.FS) error 
 		_ = tx.Rollback(ctx)
 		return fmt.Errorf("read latest migration: %w", err)
 	}
-	entries, err := fs.ReadDir(files, "migrations")
+	down, err := migrationDownFile(files, version)
 	if err != nil {
 		_ = tx.Rollback(ctx)
 		return err
-	}
-	var down string
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".down.sql") {
-			v, parseErr := migrationVersion(entry.Name())
-			if parseErr == nil && v == version {
-				down = entry.Name()
-				break
-			}
-		}
-	}
-	if down == "" {
-		_ = tx.Rollback(ctx)
-		return fmt.Errorf("no down migration for version %d", version)
 	}
 	sql, err := fs.ReadFile(files, "migrations/"+down)
 	if err != nil {
