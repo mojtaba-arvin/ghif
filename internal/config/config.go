@@ -28,7 +28,7 @@ type Config struct {
 	AuthEnabled                   bool
 	RemoteVaultAPIEnabled         bool
 	MobileTelemetryEnabled        bool
-	TelemetryOperatorKey           []byte
+	TelemetryOperatorKey          []byte
 	RemoteVaultCursorActiveKeyID  string
 	RemoteVaultCursorKeys         map[string][]byte
 	RemoteVaultReceiptActiveKeyID string
