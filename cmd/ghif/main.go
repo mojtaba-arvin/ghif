@@ -95,6 +95,7 @@ func main() {
 	var applicationRoutes http.Handler
 	var recordingService *recordings.Service
 	var telemetryRepository *telemetry.Repository
+	var identityService *identity.Service
 	if cfg.AuthEnabled {
 		tokenManager, tokenErr := identity.NewTokenManagerWithKeySet(cfg.AccessTokenPrivateKey, cfg.AccessTokenKeyID, cfg.AccessTokenVerifyPublicKeys, cfg.AuthIssuer, cfg.AuthAudience)
 		if tokenErr != nil {
@@ -110,7 +111,6 @@ func main() {
 		if deletionTombstoneWriter != nil {
 			identityRepository.SetAccountDeletionTombstoneWriter(deletionTombstoneWriter)
 		}
-		var identityService *identity.Service
 		var serviceErr error
 		if cfg.RemoteVaultAPIEnabled {
 			identityService, serviceErr = identity.NewServiceWithRemoteVaultReceiptKeySet(
@@ -211,7 +211,7 @@ func main() {
 	var workerDone chan struct{}
 	var telemetryDone chan struct{}
 	var securityRetentionDone chan struct{}
-	if identityService != nil {
+	if cfg.RemoteVaultAPIEnabled && identityService != nil {
 		securityRetentionDone = make(chan struct{})
 		go func() {
 			defer close(securityRetentionDone)
