@@ -60,3 +60,10 @@ Because trust is process configuration rather than a remote JWKS refresh, revoca
 Unit/config tests cover strict token typing and parsing, key-set validation, active/previous overlap, public-only JWKS publication, retired-key rejection, and scope denial before handler execution. The disposable live Kotlin/Swift adapter workflow exercises identities signed by both active and previous keys.
 
 These checks do not prove an external JWKS refresh protocol, production key custody, operator rollout timing, compromise response timing, or independent acceptance of this local-key-set profile. Keep Ghif issue #192 and Remote Vault contract gate #18 open until the complete IDN-001..014 matrix, exact-head live evidence, operational key-lifecycle review and upstream profile acceptance are recorded. Do not claim stable Remote Vault v1 conformance from this implementation slice.
+
+
+## Current-main evidence overlay — 2026-12-13
+
+Ghif current main is `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`. The most recent exact-main disposable adapter run before the documentation-only main update was [#49062202229](https://github.com/mojtaba-arvin/ghif/actions/runs/49062202229) on parent SHA `e27d86066af6ee774d094bef44f69a72dec32880`; Kotlin and Swift each passed 50/50 applicable cases, including AUTH-001..003, SESS-001..002 and DEV-001..010. The current main commit adds documentation only; a fresh exact-main run is queued through Gateway request [#4771](https://github.com/mojtaba-arvin/github-agent-gateway/issues/4771).
+
+Neither run executes IDN-001..014. The local-key-set trust profile remains subject to independent contract gate #18 acceptance, and production rollout/cache freshness, revocation propagation, key retirement and emergency invalidation timing remain operator evidence requirements.
