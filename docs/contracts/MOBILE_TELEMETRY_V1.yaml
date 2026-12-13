@@ -3,12 +3,12 @@ info:
   title: Ghif Mobile Telemetry API
   version: 1.0.0
   description: |
-    Stable v1 candidate for optional, privacy-minimized first-party mobile
+    Candidate stable v1 contract for optional, privacy-minimized first-party mobile
     telemetry. The authenticated account and registered device are derived
     from the access token; clients cannot choose an owner. Telemetry is never
     required for recording, upload, playback, account deletion, or other core
     APIs. Within /v1, changes are additive; breaking semantics require a new
-    major path version. Client queue acceptance remains a separate gate.
+    major path version. Client queue adoption is tracked independently.
 servers:
   - url: /
     description: Relative to the operator-configured Ghif API origin.
@@ -206,4 +206,4 @@ x-ghif-telemetry-policy:
     path_prefix: /v1
     policy: additive-only changes within v1; breaking changes require a new major path
     event_schema_version: 1
-    client_release: client queue implementation and store publication are separate from server contract publication
+    client_release: Android and iOS queue implementation and consumer conformance are required before stable promotion; store publication is a separate release decision
