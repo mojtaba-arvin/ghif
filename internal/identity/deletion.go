@@ -149,18 +149,50 @@ func (s *Service) receiptDigestCandidates(decoded []byte) map[string][]byte {
 }
 
 func (s *Service) CheckRemoteVaultReceiptStatusRateLimit(ctx context.Context, remoteAddr, receipt string) error {
+	requestID, err := newID()
+	if err != nil {
+		requestID = "request-id-unavailable"
+	}
+	return s.CheckRemoteVaultReceiptStatusRateLimitWithRequestID(ctx, remoteAddr, receipt, requestID)
+}
+
+func (s *Service) CheckRemoteVaultReceiptStatusRateLimitWithRequestID(ctx context.Context, remoteAddr, receipt, requestID string) error {
 	ipKey := keyedDigest(s.otpPepper, "remote-vault:receipt-status:ip:"+remoteIP(remoteAddr))
+	networkKey := keyedDigest(s.otpPepper, "remote-vault:receipt-status:network:"+remoteNetwork(remoteAddr))
+	globalKey := keyedDigest(s.otpPepper, "remote-vault:receipt-status:global")
+	adaptiveIPKey := keyedDigest(s.otpPepper, "remote-vault:invalid-receipt:ip:"+remoteIP(remoteAddr))
+	adaptiveNetworkKey := keyedDigest(s.otpPepper, "remote-vault:invalid-receipt:network:"+remoteNetwork(remoteAddr))
 	var receiptKey []byte
 	decoded, err := base64.RawURLEncoding.DecodeString(receipt)
 	if err == nil && len(decoded) == 32 && base64.RawURLEncoding.EncodeToString(decoded) == receipt {
 		receiptKey = keyedDigest(s.otpPepper, "remote-vault:receipt-status:receipt:"+string(decoded))
 	}
-	return s.repository.ConsumeRemoteVaultReceiptStatusRateLimit(ctx, ipKey, receiptKey, time.Now().UTC())
+	return s.repository.ConsumeRemoteVaultReceiptStatusRateLimitWithBuckets(ctx, ipKey, networkKey, receiptKey, globalKey, adaptiveIPKey, adaptiveNetworkKey, requestID, time.Now().UTC())
 }
 
 func (s *Service) RecordRemoteVaultInvalidReceiptAttempt(ctx context.Context, remoteAddr string) error {
+	requestID, err := newID()
+	if err != nil {
+		requestID = "request-id-unavailable"
+	}
+	return s.RecordRemoteVaultInvalidReceiptAttemptWithRequestID(ctx, remoteAddr, requestID)
+}
+
+func (s *Service) RecordRemoteVaultInvalidReceiptAttemptWithRequestID(ctx context.Context, remoteAddr, requestID string) error {
 	ipKey := keyedDigest(s.otpPepper, "remote-vault:invalid-receipt:ip:"+remoteIP(remoteAddr))
-	return s.repository.ConsumeRemoteVaultInvalidReceiptRateLimit(ctx, ipKey, time.Now().UTC())
+	networkKey := keyedDigest(s.otpPepper, "remote-vault:invalid-receipt:network:"+remoteNetwork(remoteAddr))
+	globalKey := keyedDigest(s.otpPepper, "remote-vault:invalid-receipt:global")
+	return s.repository.ConsumeRemoteVaultInvalidReceiptRateLimitWithBuckets(ctx, ipKey, networkKey, globalKey, requestID, time.Now().UTC())
+}
+
+func (s *Service) RecordRemoteVaultReceiptStatusOutcome(ctx context.Context, requestID, outcome string) error {
+	return s.repository.RecordRemoteVaultSecurityEvent(ctx, requestID, "receipt_status", outcome, "none", time.Now().UTC())
+}
+
+func (s *Service) ResetRemoteVaultAdaptiveRateLimit(ctx context.Context, remoteAddr string) error {
+	ipKey := keyedDigest(s.otpPepper, "remote-vault:invalid-receipt:ip:"+remoteIP(remoteAddr))
+	networkKey := keyedDigest(s.otpPepper, "remote-vault:invalid-receipt:network:"+remoteNetwork(remoteAddr))
+	return s.repository.ResetRemoteVaultAdaptiveRateLimit(ctx, ipKey, networkKey)
 }
 
 func nullableBytea(value []byte) any {
