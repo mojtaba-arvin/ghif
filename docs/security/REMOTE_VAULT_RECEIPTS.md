@@ -5,17 +5,24 @@ Ghif stores only a digest of a deletion receipt. It never stores the raw receipt
 ## New records
 
 When the Remote Vault adapter is enabled, new account-deletion requests store
-`HMAC-SHA-256` over a domain-separated receipt value using the dedicated
-`GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY`. The receipt key is independent from
+`HMAC-SHA-256` over a domain-separated receipt value using the active key
+selected by `GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID` from the dedicated
+`GHIF_REMOTE_VAULT_RECEIPT_KEYS` keyring. The receipt key is independent from
 access-token, refresh-token, OTP, cursor, tombstone and provider keys. The row
 records `receipt_hash_version=hmac-sha256-v1` and the configured key ID.
-Comparisons use constant-time digest comparison.
+Comparisons use constant-time digest comparison. The legacy
+`GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY` is a single-key compatibility input only.
 
-Configure:
-- `GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID`: a non-secret identifier (1–32
-  ASCII letters, digits, dot, underscore or hyphen).
-- `GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY`: base64 encoding of at least 32
-  cryptographically random bytes.
+Configure the bounded keyring (preferred):
+- `GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID`: the non-secret ID used for newly
+  issued receipts (1–32 ASCII letters, digits, dot, underscore or hyphen).
+- `GHIF_REMOTE_VAULT_RECEIPT_KEYS`: semicolon-separated `key-id:base64-key`
+  entries, with one active key plus up to three verify-only overlap keys. Each
+  key must decode to at least 32 cryptographically random bytes.
+
+The legacy `GHIF_REMOTE_VAULT_RECEIPT_HMAC_KEY` is accepted only as a
+single-key compatibility input. Do not configure it together with the keyring
+variable.
 
 Generate the key outside the repository and secret manager used for production
 deployment. Never commit it, put it in an Issue, or reuse another Ghif key.
@@ -38,25 +45,30 @@ Configure:
 
 The active key is used for every new receipt. All configured keys are verification-only candidates for existing records, selected by the immutable `receipt_hash_key_id` stored with each row. During planned rotation, add the new key and make it active while retaining every previous key. Remove an old key only after every receipt associated with it has expired or has been explicitly invalidated through an approved recovery process. Since raw receipts are never stored, old HMAC digests cannot be re-keyed.
 
-The keyring is bounded to four entries. Unknown/retired key IDs fail closed. Emergency compromise requires removing the compromised key from the keyring; receipts bound to it become unavailable and require the documented account-recovery path. Keep backups and disaster-recovery copies consistent with the key-retention policy. The Remote Vault adapter remains disabled by default and startup requires an explicit active key present in the owner-provided keyring.
+The keyring is bounded to four entries (one active plus up to three verify-only keys). The active key issues new receipts; the persisted key ID selects the verification key for existing rows. Unknown/retired key IDs fail closed. Emergency compromise requires removing the compromised key from the keyring; receipts bound to it become unavailable and require the documented account-recovery path. Keep backups and disaster-recovery copies consistent with the key-retention policy. The Remote Vault adapter remains disabled by default and startup requires an explicit active key present in the owner-provided keyring.
 
 ## Receipt polling and invalid-attempt controls
 
-- Receipt status polling is limited to 60 requests per client IP per minute and
-  30 requests per canonical receipt per minute.
+- Receipt status polling is limited to 60 requests per client IP, 30 requests
+  per canonical receipt, 300 requests per network and 6,000 requests globally
+  per minute. Network buckets use IPv4 `/24` and IPv6 `/64` prefixes.
 - Malformed, non-canonical and unknown receipt attempts share the same external
-  `401 UNAUTHENTICATED` response and are limited to 10 attempts per client IP
-  per minute.
+  `401 UNAUTHENTICATED` response and are limited to 10 attempts per client IP,
+  50 per network and 1,000 globally per minute.
 - Unauthenticated replay requests share the status-polling limits. Authenticated
   deletion requests are not blocked by the replay limiter.
-- Rate-limited requests return `429 RATE_LIMITED` with `Retry-After: 60`.
+- Ordinary bucket limits return `429 RATE_LIMITED` with `Retry-After: 60`.
+  Repeated invalid attempts trigger an adaptive per-IP/per-network block that
+  doubles from 60 seconds up to 900 seconds, with a bounded failure streak.
 - Rate-limit identifiers are HMAC-derived with the OTP pepper and a
   domain-separated purpose. The database stores only the bucket type, a
   32-byte keyed digest, a one-minute count and timestamps; raw IP addresses,
   receipts, tokens and account identifiers are not stored or logged.
 - Counters saturate at the configured threshold plus one, so continued limited traffic cannot overflow the integer counter.
-- Buckets older than 24 hours are pruned during rate-limit updates. Operators
-  can inspect recent activity without exposing identifiers:
+- Rate-limit buckets older than 24 hours are pruned during rate-limit updates
+  and by the cancellable hourly security-retention worker. Pseudonymous
+  security-event rows are retained for 30 days. Operators can inspect recent
+  activity without exposing identifiers:
 
   ```sql
   SELECT bucket_type, request_count, window_started_at, updated_at
@@ -65,14 +77,25 @@ The keyring is bounded to four entries. Unknown/retired key IDs fail closed. Eme
   ORDER BY updated_at DESC;
   ```
 
-## Remaining security work
+## Current implementation and remaining acceptance
 
-The current slice implements per-IP and per-canonical-receipt polling
-limits plus per-IP invalid-attempt limits. It does not yet implement the
-contract-required per-network and global limits, adaptive throttling, security
-telemetry or alerting. The full upstream CRY-001..016 live vector suite is also
-outstanding. The single-key receipt design does not support overlapping keys
-or rotation. Provider erasure and backup expiry require independent evidence.
-Keep contract gate #20 and Ghif issue #193 open until all of these controls,
-the complete vectors, reviewed key lifecycle and external retention evidence
-are independently verified.
+Ghif PR #252 merged at `0b16ca9ab95cae493e644a3453fd299fccb9787b` from exact
+head `0c20b343e2767921fed0f4d439589f7fc5dad151`. It adds per-network and global
+status/invalid-receipt limits, escalating adaptive throttling,
+distributed-guessing detection, pseudonymous security events, bounded
+event/counter retention and a cancellable retention worker. Exact-head policy
+run [#49055387305](https://github.com/mojtaba-arvin/ghif/actions/runs/49055387305)
+and disposable Kotlin/Swift adapter run
+[#49055387323](https://github.com/mojtaba-arvin/ghif/actions/runs/49055387323)
+passed.
+
+Remaining: CRY-001..016 live acceptance; canonical/wrong/cross-context receipt
+behavior, digest-at-rest and constant-time review; application/edge log
+redaction; external alert delivery and operator runbooks; and operational key
+custody, overlap/retirement and emergency-compromise drills. Provider erasure
+and backup expiry require separate authoritative evidence. Keep contract gate
+#20 and Ghif issue #193 open; these implementation slices are not Production
+Acceptance or stable-v1 approval.
+
+
+The current Ghif main SHA is `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`. Exact-current-main disposable adapter run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed 50/50 applicable cases in Kotlin and 50/50 in Swift, but did not execute CRY-001..016 or verify production alert delivery, log redaction or operational key custody. This run is not receipt-cryptography Production Acceptance.
