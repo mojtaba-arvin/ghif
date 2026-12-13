@@ -255,7 +255,7 @@ func countRecentRemoteVaultInvalidNetworks(ctx context.Context, tx pgx.Tx, now t
 	var count int
 	err := tx.QueryRow(ctx, `SELECT count(*) FROM remote_vault_receipt_rate_limits
 		WHERE bucket_type='invalid_network' AND request_count >= 10
-		  AND updated_at > $1 - interval '5 minutes' AND updated_at <= $1`,
+		  AND updated_at > $1::timestamptz - interval '5 minutes' AND updated_at <= $1::timestamptz`,
 		now).Scan(&count)
 	return count, err
 }
