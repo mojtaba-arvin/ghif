@@ -189,6 +189,7 @@ x-ghif-telemetry-policy:
     operator_key: GHIF_TELEMETRY_OPERATOR_KEY is a 32-byte high-entropy base64url secret; compare in constant time and never log or return it.
     maximum_window: P400D
     group_by: [date, platform, app_version]
+    server_upload_success_rate: upload_sessions with status completed divided by all sessions created in the period, evaluated at as_of; only active accounts are included; platform is available, app_version is not.
     privacy: No account-level or device-level dimensions or exports.
     unavailable_source: Omit the metric and identify the missing source; never substitute zero.
     daily_contribution_projection: Store only app_opened and recording lifecycle timestamps plus aggregate push-permission state; do not retain event IDs, operation IDs, account IDs or device IDs in report output.
