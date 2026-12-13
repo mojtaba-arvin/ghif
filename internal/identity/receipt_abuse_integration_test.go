@@ -2,17 +2,19 @@ package identity
 
 import (
 	"bytes"
-	"context"
-	"encoding/binary"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"testing"
 	"time"
 )
 
-func remoteVaultAbuseTestKey(prefix byte, value uint32) []byte {
-	key := bytes.Repeat([]byte{prefix}, 32)
-	binary.BigEndian.PutUint32(key[28:], value)
+func remoteVaultAbuseTestKey(t *testing.T) []byte {
+	t.Helper()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
 	return key
 }
 
@@ -26,11 +28,11 @@ func TestRemoteVaultStatusRateLimitEnforcesNetworkBucket(t *testing.T) {
 	for i := 0; i <= remoteVaultStatusNetworkLimit; i++ {
 		err := service.repository.ConsumeRemoteVaultReceiptStatusRateLimitWithBuckets(
 			ctx,
-			remoteVaultAbuseTestKey(0x31, uint32(i)),
+			remoteVaultAbuseTestKey(t),
 			networkKey,
 			nil,
 			globalKey,
-			remoteVaultAbuseTestKey(0x32, uint32(i)),
+			remoteVaultAbuseTestKey(t),
 			adaptiveNetworkKey,
 			fmt.Sprintf("status-network-%d", i),
 			now,
@@ -62,8 +64,8 @@ func TestRemoteVaultInvalidReceiptDetectsDistributedGuessing(t *testing.T) {
 	globalKey := bytes.Repeat([]byte{0x71}, 32)
 
 	for network := uint32(0); network < 5; network++ {
-		ipKey := remoteVaultAbuseTestKey(0x51, network)
-		networkKey := remoteVaultAbuseTestKey(0x61, network)
+		ipKey := remoteVaultAbuseTestKey(t)
+		networkKey := remoteVaultAbuseTestKey(t)
 		for attempt := 0; attempt < 10; attempt++ {
 			err := service.repository.ConsumeRemoteVaultInvalidReceiptRateLimitWithBuckets(
 				ctx, ipKey, networkKey, globalKey,
@@ -128,14 +130,14 @@ func TestRemoteVaultSecurityRetentionPrunesOnlyExpiredData(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := service.repository.ConsumeRemoteVaultInvalidReceiptRateLimitWithBuckets(
-		ctx, remoteVaultAbuseTestKey(0x91, 1), remoteVaultAbuseTestKey(0x92, 1),
-		remoteVaultAbuseTestKey(0x93, 1), "old-rate-limit", old,
+		ctx, oldBucketKey, remoteVaultAbuseTestKey(t),
+		remoteVaultAbuseTestKey(t), "old-rate-limit", old,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.repository.ConsumeRemoteVaultInvalidReceiptRateLimitWithBuckets(
-		ctx, remoteVaultAbuseTestKey(0x91, 2), remoteVaultAbuseTestKey(0x92, 2),
-		remoteVaultAbuseTestKey(0x93, 2), "new-rate-limit", now,
+		ctx, newBucketKey, remoteVaultAbuseTestKey(t),
+		remoteVaultAbuseTestKey(t), "new-rate-limit", now,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +145,8 @@ func TestRemoteVaultSecurityRetentionPrunesOnlyExpiredData(t *testing.T) {
 	if err := service.repository.PruneRemoteVaultSecurityData(ctx, now); err != nil {
 		t.Fatal(err)
 	}
+	oldBucketKey := remoteVaultAbuseTestKey(t)
+	newBucketKey := remoteVaultAbuseTestKey(t)
 	var oldEvents, newEvents, oldBuckets, newBuckets int
 	if err := service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM remote_vault_security_events WHERE request_id='old-security-event'").Scan(&oldEvents); err != nil {
 		t.Fatal(err)
@@ -161,4 +165,3 @@ func TestRemoteVaultSecurityRetentionPrunesOnlyExpiredData(t *testing.T) {
 	}
 }
 
-var _ context.Context
