@@ -14,7 +14,11 @@ type authenticator interface {
 	RequireAuth(http.Handler) http.Handler
 }
 
-func NewHTTPHandler(repository *Repository, authentication authenticator) http.Handler {
+type ingester interface {
+	Ingest(context.Context, string, string, []Event, time.Time) (BatchReceipt, error)
+}
+
+func NewHTTPHandler(repository ingester, authentication authenticator) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/telemetry/events", authentication.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
