@@ -20,7 +20,6 @@ $$;
 
 DROP INDEX IF EXISTS remote_vault_security_events_created_at_idx;
 DROP TABLE IF EXISTS remote_vault_security_events;
-DROP INDEX IF EXISTS remote_vault_receipt_rate_limits_updated_at_idx;
 
 ALTER TABLE remote_vault_receipt_rate_limits
     DROP COLUMN IF EXISTS blocked_until,
