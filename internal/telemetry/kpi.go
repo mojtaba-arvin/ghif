@@ -74,7 +74,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 		FROM mobile_telemetry_account_activations a
 		WHERE a.activated_at >= $1 AND a.activated_at < $2
 		%s HAVING COUNT(*) > 0`, activationDims, groupClause(activationGroup))
-	if err := r.appendKPIQuery(ctx, &report, "telemetry_observed_activation", "count", from, to, asOf, activationSQL, from, to); err != nil {
+	if err := r.appendKPIQuery(ctx, &report, "telemetry_observed_activation", "client_reported", "count", from, to, asOf, activationSQL, from, to); err != nil {
 		return KPIReport{}, err
 	}
 
@@ -94,7 +94,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 		)
 		SELECT %s,COUNT(*)::double precision,NULL::bigint,NULL::bigint
 		FROM latest_active l %s HAVING COUNT(*) > 0`, activeDims, groupClause(activeGroup))
-	if err := r.appendKPIQuery(ctx, &report, "active_devices_30d", "count", dateWindowStart, to, asOf, activeSQL, to); err != nil {
+	if err := r.appendKPIQuery(ctx, &report, "active_devices_30d", "client_reported", "count", dateWindowStart, to, asOf, activeSQL, to); err != nil {
 		return KPIReport{}, err
 	}
 
@@ -118,7 +118,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 		SELECT %s,COUNT(*)::double precision,NULL::bigint,NULL::bigint
 		FROM active_device_activity a JOIN latest_permission p USING(user_id,device_id)
 		WHERE p.push_permission_state='granted' %s HAVING COUNT(*) > 0`, pushDims, groupClause(pushGroup))
-	if err := r.appendKPIQuery(ctx, &report, "push_permission_granted_devices", "count", dateWindowStart, to, asOf, pushSQL, to); err != nil {
+	if err := r.appendKPIQuery(ctx, &report, "push_permission_granted_devices", "client_reported", "count", dateWindowStart, to, asOf, pushSQL, to); err != nil {
 		return KPIReport{}, err
 	}
 
@@ -133,9 +133,22 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 			WHERE d.activity_date >= ($1 - interval '5 minutes')::date AND d.activity_date <= ($2 + interval '7 days')::date
 			AND activity.started_at >= $1 AND activity.started_at < $2
 			%s HAVING COUNT(*) > 0`, startDims, metric.column, groupClause(startGroup))
-		if err := r.appendKPIQuery(ctx, &report, metric.name, "count", from, to, asOf, query, from, to); err != nil {
+		if err := r.appendKPIQuery(ctx, &report, metric.name, "client_reported", "count", from, to, asOf, query, from, to); err != nil {
 			return KPIReport{}, err
 		}
+	}
+
+	serverDims, serverGroup := kpiDimensions(groupBy, "us.created_at AT TIME ZONE 'UTC'", "CASE WHEN device.platform IN ('android','ios') THEN device.platform ELSE NULL::text END", "NULL::text")
+	serverSQL := fmt.Sprintf(`SELECT %s,
+			(COUNT(*) FILTER (WHERE us.status='completed'))::double precision / NULLIF(COUNT(*),0)::double precision,
+			COUNT(*) FILTER (WHERE us.status='completed')::bigint,COUNT(*)::bigint
+		FROM upload_sessions us
+		JOIN users u ON u.id=us.user_id AND u.deletion_state='active'
+		JOIN devices device ON device.id=us.device_id AND device.user_id=us.user_id
+		WHERE us.created_at >= $1 AND us.created_at < $2
+		%s HAVING COUNT(*) > 0`, serverDims, groupClause(serverGroup))
+	if err := r.appendKPIQuery(ctx, &report, "server_upload_success_rate", "ghif_server_observed", "ratio", from, to, asOf, serverSQL, from, to); err != nil {
+		return KPIReport{}, err
 	}
 
 	failureDims, failureGroup := kpiDimensions(groupBy, "terminal.started_at AT TIME ZONE 'UTC'", "terminal.platform", "terminal.app_version")
@@ -156,7 +169,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 		FROM terminal
 		WHERE terminal.started_at >= $1 AND terminal.started_at < $2 AND terminal.started_at <= $3 - interval '7 days'
 		%s HAVING COUNT(*) > 0`, failureDims, groupClause(failureGroup))
-	if err := r.appendKPIQuery(ctx, &report, "recording_failure_rate", "ratio", from, to, asOf, failureSQL, from, to, asOf); err != nil {
+	if err := r.appendKPIQuery(ctx, &report, "recording_failure_rate", "client_reported", "ratio", from, to, asOf, failureSQL, from, to, asOf); err != nil {
 		return KPIReport{}, err
 	}
 
@@ -187,7 +200,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 				(COUNT(*) FILTER (WHERE cohort.retained))::double precision / NULLIF(COUNT(*),0)::double precision,
 				COUNT(*) FILTER (WHERE cohort.retained)::bigint,COUNT(*)::bigint
 			FROM cohort %s HAVING COUNT(*) > 0`, retention.lower, retention.upper, retention.lower, retention.upper, retention.upper, retentionDims, groupClause(retentionGroup))
-		if err := r.appendKPIQuery(ctx, &report, retention.name, "ratio", from, to, asOf, query, from, to, asOf); err != nil {
+		if err := r.appendKPIQuery(ctx, &report, retention.name, "client_reported", "ratio", from, to, asOf, query, from, to, asOf); err != nil {
 			return KPIReport{}, err
 		}
 	}
@@ -198,7 +211,7 @@ func (r *Repository) BuildKPIReport(ctx context.Context, from, to time.Time, gro
 	return report, nil
 }
 
-func (r *Repository) appendKPIQuery(ctx context.Context, report *KPIReport, metric, unit string, windowStart, windowEnd, asOf time.Time, query string, args ...any) error {
+func (r *Repository) appendKPIQuery(ctx context.Context, report *KPIReport, metric, source, unit string, windowStart, windowEnd, asOf time.Time, query string, args ...any) error {
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("query telemetry KPI %s: %w", metric, err)
@@ -212,7 +225,7 @@ func (r *Repository) appendKPIQuery(ctx context.Context, report *KPIReport, metr
 			return fmt.Errorf("scan telemetry KPI %s: %w", metric, err)
 		}
 		result := KPIResult{
-			Metric: metric, Source: "client_reported", Unit: unit, Value: value,
+			Metric: metric, Source: source, Unit: unit, Value: value,
 			WindowStart: windowStart, WindowEnd: windowEnd, AsOf: asOf, Dimensions: make(map[string]string),
 		}
 		if date.Valid {
