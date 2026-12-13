@@ -17,14 +17,14 @@ func TestValidateKPIQueryBoundsAndDimensions(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		from, to, asOf time.Time
-		groupBy []string
+		groupBy        []string
 	}{
-		"future_end": {from: now.Add(-time.Hour), to: now.Add(time.Minute), asOf: now},
-		"overlong_window": {from: now.Add(-401 * 24 * time.Hour), to: now, asOf: now},
-		"unknown_dimension": {from: now.Add(-time.Hour), to: now, asOf: now, groupBy: []string{"user_id"}},
+		"future_end":          {from: now.Add(-time.Hour), to: now.Add(time.Minute), asOf: now},
+		"overlong_window":     {from: now.Add(-401 * 24 * time.Hour), to: now, asOf: now},
+		"unknown_dimension":   {from: now.Add(-time.Hour), to: now, asOf: now, groupBy: []string{"user_id"}},
 		"duplicate_dimension": {from: now.Add(-time.Hour), to: now, asOf: now, groupBy: []string{"platform", "platform"}},
 		"too_many_dimensions": {from: now.Add(-time.Hour), to: now, asOf: now, groupBy: []string{"date", "platform", "app_version", "extra"}},
-		"empty_window": {from: now, to: now, asOf: now},
+		"empty_window":        {from: now, to: now, asOf: now},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := ValidateKPIQuery(tc.from, tc.to, tc.asOf, tc.groupBy); err == nil {
@@ -38,10 +38,10 @@ func TestKPIHTTPHandlerRequiresDedicatedOperatorBearerKey(t *testing.T) {
 	key := bytes.Repeat([]byte{0x71}, 32)
 	handler := NewKPIHTTPHandler(nil, key)
 	for name, authorization := range map[string]string{
-		"missing": "",
-		"user_jwt": "Bearer user-token",
-		"wrong_key": "Bearer " + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x72}, 32)),
-		"padded_key": "Bearer " + base64.URLEncoding.EncodeToString(key),
+		"missing":      "",
+		"user_jwt":     "Bearer user-token",
+		"wrong_key":    "Bearer " + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x72}, 32)),
+		"padded_key":   "Bearer " + base64.URLEncoding.EncodeToString(key),
 		"wrong_scheme": base64.RawURLEncoding.EncodeToString(key),
 	} {
 		t.Run(name, func(t *testing.T) {
