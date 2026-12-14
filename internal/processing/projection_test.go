@@ -50,7 +50,7 @@ func TestProjectTranscriptResultOmitsEngineIdentifiers(t *testing.T) {
 		Speakers: []TranscriptSpeaker{{SpeakerID: speakerID, Confidence: projectionFloatPointer(0.9)}},
 		Segments: []TranscriptSegment{{
 			SegmentID: "44444444-4444-4444-8444-444444444444",
-			StartMS: 0, EndMS: 1200, Text: "hello world", SpeakerID: &speakerID,
+			StartMS:   0, EndMS: 1200, Text: "hello world", SpeakerID: &speakerID,
 			Words: []TranscriptWord{{WordIndex: 0, StartMS: 0, EndMS: 500, Text: "hello"}},
 		}},
 		TotalSegments: 1,
