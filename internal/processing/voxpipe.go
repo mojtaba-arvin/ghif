@@ -15,12 +15,12 @@ import (
 )
 
 type VoxPipeConfig struct {
-	BaseURL          string
+	BaseURL           string
 	BearerToken       string // Local-only ephemeral token or test compatibility; production uses TokenSource.
 	TokenSource       BearerTokenSource
 	AllowInsecureHTTP bool
 	RequestTimeout    time.Duration
-	MaxResponseBytes int64
+	MaxResponseBytes  int64
 }
 
 type VoxPipeClient struct {
