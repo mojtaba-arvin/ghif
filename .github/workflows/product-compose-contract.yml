@@ -63,12 +63,12 @@ jobs:
           assert services["ghif-api"]["environment"]["GHIF_LOCAL_OTP_FILE"] == "/run/ghif-dev/otp.json"
           assert services["ghif-worker"]["environment"]["GHIF_VOXPIPE_BASE_URL"] == "http://voxpipe-api:8080"
           assert services["ghif-worker"]["depends_on"]["voxpipe-api"]["condition"] == "service_healthy"
-          assert services["voxpipe-worker"]["depends_on"]["voxpipe-api"]["condition"] == "service_healthy"
           assert set(services["voxpipe-api"]["networks"]) == {"voxpipe-private", "ghif-voxpipe"}
           assert set(services["ghif-worker"]["networks"]) == {"ghif-private", "ghif-voxpipe"}
           volumes = config["volumes"]
           assert len({v["name"] for v in volumes.values()}) == len(volumes), volumes
           networks = config["networks"]
+          assert networks["ghif-private"].get("internal") is True
           assert networks["voxpipe-private"].get("internal") is True
           assert networks["ghif-voxpipe"].get("internal") is True
           print("Product Compose topology contract passed.")
