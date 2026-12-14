@@ -11,6 +11,22 @@ from scripts.check_mobile_telemetry_contract import (
 
 
 class MobileTelemetryContractTests(unittest.TestCase):
+    def test_stable_v1_candidate_version_and_compatibility(self) -> None:
+        contract = load_contract()
+        self.assertEqual(contract["info"]["version"], "1.0.0")
+        policy = contract["x-ghif-telemetry-policy"]
+        compatibility = policy["compatibility"]
+        self.assertEqual(compatibility["path_prefix"], "/v1")
+        self.assertEqual(compatibility["event_schema_version"], 1)
+        self.assertIn("additive-only", compatibility["policy"])
+        feature = policy["feature_flag"]
+        self.assertFalse(feature["default"])
+        self.assertTrue(feature["requires_auth_enabled"])
+        self.assertEqual(
+            feature["required_environment"],
+            ["GHIF_AUTH_ENABLED", "GHIF_MOBILE_TELEMETRY_ENABLED", "GHIF_TELEMETRY_OPERATOR_KEY"],
+        )
+
     def test_valid_batch_matches_schema(self) -> None:
         self.assertEqual(validate_fixture("valid-batch.json"), [])
 
