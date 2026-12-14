@@ -1,6 +1,6 @@
 # Ghif mobile client integration architecture
 
-- Status: Accepted by product direction; implementation tracked by [#174](https://github.com/mojtaba-arvin/ghif/issues/174) and [#175](https://github.com/mojtaba-arvin/ghif/issues/175).
+- Status: Accepted architecture; auth/device contract promotion is being completed under [#174](https://github.com/mojtaba-arvin/ghif/issues/174), and telemetry stable-contract acceptance remains under [#175](https://github.com/mojtaba-arvin/ghif/issues/175). Android auth/device plus fixture tests (#264/#271), iOS auth/device (#278), Android telemetry queue/sender (#289) and iOS telemetry sender (#281) are merged. Client integrations remain optional/manual and do not gate local recording.
 - Owners: Ghif owns server identity, device, event and KPI contracts; Android/iOS repositories own branded build configurations and client adapters.
 - Contract boundary: Remote Vault remains independent and optional.
 
@@ -37,13 +37,22 @@ Publish a canonical versioned client contract covering:
 
 Reuse the current identity/device domain services and authorization boundaries. Do not introduce a second identity store. OTP provider credentials remain server-side; apps receive only public endpoint/client configuration. A device identity is an app installation, not an IMEI, serial number, phone number or advertising ID.
 
+### Stable mobile auth/device contract
+
+The current published OpenAPI draft is `docs/contracts/MOBILE_CLIENT_API_V1.yaml` version `1.0.0-draft.1`. Stable v1 promotion candidate PR #291 adds version `1.0.0`, a deployment/runtime configuration extension and an additive-only compatibility rule: existing `/v1` operations and semantics remain stable; incompatible changes require a new major path.
+
+Android's isolated Ghif adapter and shared deterministic fixture conformance are merged in Android PRs #264/#271. The iOS OTP/session/device adapter is merged in iOS PR #278. Both currently consume `1.0.0-draft.1`; their immutable contract pins must be advanced to `1.0.0` after the stable contract is published. The adapters remain optional and are not enabled from production UI by default.
+
+Identity is disabled by default. An operator must explicitly set `GHIF_AUTH_ENABLED` and configure PostgreSQL, independent 32-byte OTP and refresh peppers, an Ed25519 access-token signing key and key ID, issuer/audience, and owner-managed Kavenegar provider credentials/template. CI uses deterministic fake OTP delivery and never sends SMS. Mobile apps receive only the HTTPS API origin and public client configuration; server secrets never leave the backend. Access tokens last 15 minutes; refresh sessions last 30 days and rotate one-time opaque tokens. OTP challenges expire after five minutes, allow at most five attempts and enforce a 60-second resend cooldown. Public key discovery is `/.well-known/jwks.json`.
+
+
 ### Product telemetry and KPI contract
 
 Mobile clients may emit an allowlisted, versioned event envelope with authenticated account/device ownership, event ID/idempotency, bounded client time metadata and a constrained property set. Ghif validates, deduplicates, retains and aggregates events.
 
 The initial draft is published in [`docs/contracts/MOBILE_TELEMETRY_V1.yaml`](../contracts/MOBILE_TELEMETRY_V1.yaml), with the canonical strict event schema in [`MOBILE_TELEMETRY_EVENT_V1.schema.json`](../contracts/MOBILE_TELEMETRY_EVENT_V1.schema.json) and source/limitation-aware formulas in [`docs/analytics/KPI_DEFINITIONS.md`](../analytics/KPI_DEFINITIONS.md). It starts with five allowlisted events: `app_opened`, `recording_started`, `recording_saved`, `recording_failed` and `push_permission_changed`. The client cannot send account/device ownership, and event-specific property objects reject unknown keys.
 
-The draft transport bounds are 50 events and 64 KiB per request; client offline queues are bounded to 500 events / 1 MiB / seven days and are never reattributed after account switching. The draft retention model is 90 days for raw events and 400 days for account-linked daily KPI contributions; account deletion removes both, and reporting derives totals from deletable contributions rather than irreversible counters. These values remain a draft contract until ingestion implementation and client acceptance pass.
+The draft transport bounds are 50 events and 64 KiB per request; client offline queues are bounded to 500 events / 1 MiB / seven days and are never reattributed after account switching. The draft retention model is 90 days for raw events and 400 days for account-linked daily KPI contributions; account deletion removes both, and reporting derives totals from deletable contributions rather than irreversible counters. These values remain a draft contract until stable promotion PR #273 and final versioned consumer acceptance pass. Android's bounded account-linked queue/authenticated batch sender is merged in Android PR #289; iOS's bounded queue/authenticated batch sender is merged in iOS PR #281. Both remain manual/opt-in, retain events unless exact event IDs are acknowledged, and are not wired into recording/import. Telemetry failure must not gate local recording or upload finalization.
 The draft aggregate read endpoint is `GET /v1/telemetry/kpis`, protected by a separate operator-provisioned `GHIF_TELEMETRY_OPERATOR_KEY`. It exposes only bounded date/platform/app-version aggregates, never account or device dimensions; unavailable external/provider sources are omitted rather than represented as zero.
 
 The initial KPI vocabulary must distinguish:
