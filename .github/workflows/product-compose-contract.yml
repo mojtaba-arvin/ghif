@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - "compose.product.yaml"
-      - ".github/workflows/product-compose-contract.yml"
   push:
     branches: [main]
     paths:
