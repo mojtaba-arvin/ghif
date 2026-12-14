@@ -1,0 +1,81 @@
+name: Remote Vault identity conformance
+run-name: Identity conformance / ${{ inputs.gateway_request_id || github.run_id }}
+
+on:
+  pull_request:
+    paths:
+      - "internal/identity/**"
+      - "docs/security/IDN_CONFORMANCE_MATRIX.md"
+      - ".github/workflows/identity-conformance.yml"
+      - ".github/workflows/remote-vault-live-conformance.yml"
+      - "go.mod"
+      - "go.sum"
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Request ID injected by GitHub Agent Gateway for exact run correlation
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  identity-conformance:
+    name: IDN-001..014 Go integration vectors
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3
+        env:
+          POSTGRES_DB: ghif_idn
+          POSTGRES_USER: ghif
+          POSTGRES_PASSWORD: ghif-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ghif -d ghif_idn"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      GHIF_TEST_DATABASE_URL: postgres://ghif:ghif-ci-only@127.0.0.1:5432/ghif_idn?sslmode=disable
+
+    steps:
+      - name: Check out Ghif
+        uses: actions/checkout@v4
+
+      - name: Check out immutable Remote Vault Contract
+        uses: actions/checkout@v4
+        with:
+          repository: mojtaba-arvin/remote-vault-contract
+          ref: f5b780e1542ae781812fc6e2b9c456aecd7fc825
+          path: remote-vault-contract
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run IDN-001..014 implementation tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -p 1 -race -count=1 -run '^(TestRemoteVaultIdentityAuthorizationMatrix|TestAccessTokenValidation|TestTokenManagerRejectsInconsistentPrivateKey|TestAccessTokenCarriesTypeAndOperationScopes|TestTokenManagerKeyRotationOverlapAndJWKS|TestTokenManagerRejectsIDTokensUnknownKeysAndDuplicateJSON|TestTokenManagerRejectsTokensBeyondMaximumAge|TestTokenManagerRejectsWrongIssuerAndInvalidTimeClaims)$' ./internal/identity
+
+      - name: Record exact identity provenance and vector mapping
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### IDN implementation evidence"
+            echo "- Ghif source SHA: $(git rev-parse HEAD)"
+            echo "- Remote Vault Contract SHA: $(git -C remote-vault-contract rev-parse HEAD)"
+            echo "- Database: disposable PostgreSQL database ghif_idn"
+            echo "- PostgreSQL image: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3"
+            echo "- Scope: Go implementation tests; not production trust-model or operator acceptance."
+            echo
+            cat docs/security/IDN_CONFORMANCE_MATRIX.md
+          } >> "$GITHUB_STEP_SUMMARY"
