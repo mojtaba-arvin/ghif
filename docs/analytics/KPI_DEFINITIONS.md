@@ -1,6 +1,6 @@
 # Mobile telemetry KPI definitions (stable v1 candidate)
 
-Status: stable-v1 promotion candidate for issue #175. These definitions are intentionally conservative: each metric names its source and what it cannot prove. The published contract remains draft until Android/iOS queue implementation and consumer acceptance pass.
+Status: Draft stable-v1 `1.0.0` candidate for issue #175. These definitions are intentionally conservative: each metric names its source and what it cannot prove. Android's bounded queue/authenticated sender (PR #280) and iOS's bounded queue/authenticated sender (PR #281) are merged with draft-contract consumer tests passing; promotion remains gated on Android consent/account lifecycle, iOS exact-version consumer conformance and deployment configuration validation. This does not imply production activation, store installs or APNs/FCM delivery.
 
 ## Event and identity rules
 
