@@ -906,7 +906,7 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 // TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding covers canonical base64url and exact decoded-length rejection.
 func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
-	tokens := requestAndVerify(t, service, fake, ctx, "+44 20 7946 0099", "203.0.113.220", nil)
+	tokens := requestAndVerify(t, service, fake, ctx, "+44 20 7946 0099", "198.18.1.150", nil)
 	principal, err := service.Authenticate(ctx, tokens.AccessToken)
 	if err != nil {
 		t.Fatal(err)
