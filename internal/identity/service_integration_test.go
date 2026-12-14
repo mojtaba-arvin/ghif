@@ -1100,7 +1100,6 @@ func TestRemoteVaultDeletionReceiptTamperingFailsClosed(t *testing.T) {
 	}
 }
 
-
 func TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
 	firstTokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0144", "192.0.2.144", nil)
@@ -1143,7 +1142,6 @@ func TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects(t *testing.T) {
 		t.Fatalf("original receipt binding changed: status=%+v err=%v", firstLookup, err)
 	}
 }
-
 
 func TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
