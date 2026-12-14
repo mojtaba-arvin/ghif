@@ -19,6 +19,15 @@ type RecordingStatusResponse struct {
 	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
 }
 
+func writeProcessingHTTPError(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(struct {
+		Error string `json:"error"`
+	}{Error: code})
+}
+
 func projectProcessingStatus(jobs []ProcessingJobStatus) (string, *time.Time, error) {
 	if len(jobs) == 0 {
 		return "not_enqueued", nil, nil
@@ -44,17 +53,17 @@ func NewHTTPHandler(repository *Repository, authenticator processingAuthenticato
 		authenticator.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			principal, ok := identity.PrincipalFromContext(r.Context())
 			if !ok {
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				writeProcessingHTTPError(w, http.StatusUnauthorized, "unauthorized")
 				return
 			}
 			recordingID := r.PathValue("recordingID")
 			jobs, err := repository.ListRecordingStatuses(r.Context(), recordingID, principal.UserID, principal.DeviceID)
 			if errors.Is(err, ErrRecordingNotFound) {
-				http.Error(w, "recording not found", http.StatusNotFound)
+				writeProcessingHTTPError(w, http.StatusNotFound, "not_found")
 				return
 			}
 			if err != nil {
-				http.Error(w, "processing status unavailable", http.StatusServiceUnavailable)
+				writeProcessingHTTPError(w, http.StatusServiceUnavailable, "processing_status_unavailable")
 				return
 			}
 			state, updatedAt, projectionErr := projectProcessingStatus(jobs)
@@ -87,11 +96,11 @@ func NewHTTPHandler(repository *Repository, authenticator processingAuthenticato
 				return
 			}
 			if errors.Is(err, ErrResultNotPersisted) {
-				http.Error(w, "processing result is not persisted", http.StatusServiceUnavailable)
+				writeProcessingHTTPError(w, http.StatusServiceUnavailable, "result_not_ready")
 				return
 			}
 			if err != nil {
-				http.Error(w, "processing result unavailable", http.StatusServiceUnavailable)
+				writeProcessingHTTPError(w, http.StatusServiceUnavailable, "processing_result_unavailable")
 				return
 			}
 			statusCode := http.StatusOK
