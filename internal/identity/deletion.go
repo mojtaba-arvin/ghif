@@ -311,6 +311,11 @@ func (r *Repository) requestAccountDeletionWithReceipt(ctx context.Context, user
 	if deletionState != "active" {
 		return ErrDeletionConflict
 	}
+	if r.tombstoneWriter != nil {
+		if err = r.tombstoneWriter.AppendAccountDeleted(userID); err != nil {
+			return fmt.Errorf("append external account deletion tombstone: %w", err)
+		}
+	}
 
 	requestID, err = newID()
 	if err != nil {
