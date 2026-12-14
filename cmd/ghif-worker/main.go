@@ -90,7 +90,7 @@ func run() error {
 	provider, err := processing.NewVoxPipeClient(processing.VoxPipeConfig{
 		BaseURL: cfg.VoxPipeBaseURL, TokenSource: tokenSource, BearerToken: bearerToken,
 		AllowInsecureHTTP: cfg.VoxPipeLocalMode,
-		RequestTimeout: cfg.VoxPipeRequestTimeout, MaxResponseBytes: cfg.VoxPipeMaxResponseBytes,
+		RequestTimeout:    cfg.VoxPipeRequestTimeout, MaxResponseBytes: cfg.VoxPipeMaxResponseBytes,
 	})
 	if err != nil {
 		return fmt.Errorf("initialize VoxPipe client: %w", err)
