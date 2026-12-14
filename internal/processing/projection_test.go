@@ -47,7 +47,7 @@ func TestProjectTranscriptResultOmitsEngineIdentifiers(t *testing.T) {
 		Language: "en", Text: "hello world", Provider: "voxpipe-internal",
 		Model: "private-model", ModelVersion: "private-version",
 		AudioSHA256: strings.Repeat("a", 64), GeneratedAt: time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC),
-		Speakers: []TranscriptSpeaker{{SpeakerID: speakerID, Confidence: floatPointer(0.9)}},
+		Speakers: []TranscriptSpeaker{{SpeakerID: speakerID, Confidence: projectionFloatPointer(0.9)}},
 		Segments: []TranscriptSegment{{
 			SegmentID: "44444444-4444-4444-8444-444444444444",
 			StartMS: 0, EndMS: 1200, Text: "hello world", SpeakerID: &speakerID,
@@ -87,4 +87,4 @@ func TestProjectTranscriptResultRejectsUnknownSpeakerReference(t *testing.T) {
 	}
 }
 
-func floatPointer(value float64) *float64 { return &value }
+func projectionFloatPointer(value float64) *float64 { return &value }
