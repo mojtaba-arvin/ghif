@@ -206,4 +206,4 @@ x-ghif-telemetry-policy:
     path_prefix: /v1
     policy: additive-only changes within v1; breaking changes require a new major path
     event_schema_version: 1
-    client_release: Android and iOS queue implementation and consumer conformance are required before stable promotion; store publication is a separate release decision
+    client_release: Android Ghif-only consent/account settings and lifecycle wiring, including logout/account-switch queue clearing and proof recording never waits for analytics, plus iOS exact-version consumer conformance after opt-in lifecycle integration, are required before stable promotion; deployment configuration must validate; production activation is separate
