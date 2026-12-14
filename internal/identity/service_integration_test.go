@@ -709,7 +709,7 @@ func TestRemoteVaultAccountDeletionReceiptProjection(t *testing.T) {
 		t.Fatalf("receipt-authorized conflicting retry=%d body=%s, want 409", conflictResponse.Code, conflictResponse.Body.String())
 	}
 
-	poll := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
+	poll := httptest.NewRequest(http.MethodGet, "/remote-vault/v1/account/deletion", nil)
 	poll.Header.Set("X-Deletion-Receipt", receipt)
 	pollResponse := httptest.NewRecorder()
 	handler.ServeHTTP(pollResponse, poll)
@@ -948,7 +948,7 @@ func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 	}
 
 	unknownReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xee}, 32))
-	unknownRequest := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
+	unknownRequest := httptest.NewRequest(http.MethodGet, "/remote-vault/v1/account/deletion", nil)
 	unknownRequest.Header.Set("X-Deletion-Receipt", unknownReceipt)
 	unknownRequest.RemoteAddr = "198.18.5.191:12345"
 	unknownResponse := httptest.NewRecorder()
@@ -965,7 +965,7 @@ func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
+			request := httptest.NewRequest(http.MethodGet, "/remote-vault/v1/account/deletion", nil)
 			request.Header.Set("X-Deletion-Receipt", tc.receipt)
 			request.RemoteAddr = tc.remoteAddr
 			response := httptest.NewRecorder()
