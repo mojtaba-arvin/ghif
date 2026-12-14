@@ -799,7 +799,7 @@ components:
       properties:
         id: {type: string, format: uuid}
         recording_id: {type: string, format: uuid}
-        status: {type: string, enum: [open, finalizing, completed, cancelled, expired]}
+        status: {type: string, enum: [created, open, uploading, finalizing, completed, cancelled, expired, failed]}
         content_type: {type: string}
         expected_size: {type: integer, minimum: 16}
         expected_sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
