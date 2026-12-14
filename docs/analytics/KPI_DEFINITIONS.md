@@ -1,6 +1,6 @@
 # Mobile telemetry KPI definitions (stable v1 candidate)
 
-Status: stable v1 `1.0.0` candidate for issue #175. Android's bounded queue/authenticated sender (PR #289) and iOS's bounded queue/authenticated sender (PR #281) are merged with draft-contract consumer tests passing; stable telemetry client pins follow publication. This does not imply production activation, store installs or APNs/FCM delivery.
+Status: stable v1 `1.0.0` candidate for issue #175. Android's bounded queue/authenticated sender (PR #280) and iOS's bounded queue/authenticated sender (PR #281) are merged with draft-contract consumer tests passing; stable telemetry client pins follow publication. This does not imply production activation, store installs or APNs/FCM delivery.
 
 ## Event and identity rules
 
