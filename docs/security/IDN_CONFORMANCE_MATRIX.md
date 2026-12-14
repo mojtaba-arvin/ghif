@@ -5,8 +5,8 @@ This matrix maps the normative identity vectors in Remote Vault Contract
 It is an implementation/test ledger, not independent acceptance of the
 deployment trust model or production identity-provider evidence.
 
-**Contract profile revision:** `f5b780e1542ae781812fc6e2b9c456aecd7fc825`  
-**Ghif baseline:** `8813a935651a194ea2b63c3430b19bba36436b2c`  
+**Contract profile revision:** `f5b780e1542ae781812fc6e2b9c456aecd7fc825`
+**Ghif baseline:** `8813a935651a194ea2b63c3430b19bba36436b2c`
 **Execution:** the dedicated `identity-conformance.yml` workflow runs the
 PostgreSQL-backed HTTP matrix and token-manager unit tests with the race
 detector. The existing live Kotlin/Swift adapter workflow is also triggered
