@@ -6,6 +6,8 @@ on:
     paths:
       - "cmd/ghif/**"
       - "internal/identity/**"
+      - "docs/security/IDN_CONFORMANCE_MATRIX.md"
+      - ".github/workflows/identity-conformance.yml"
       - "internal/recordings/**"
       - "internal/mediadelivery/**"
       - "internal/httpapi/**"
