@@ -105,17 +105,17 @@ func TestTombstoneRegisterLoadsOwnerProvidedKeys(t *testing.T) {
 func validLocalAuthEnvironment() map[string]string {
 	secret := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32))
 	return map[string]string{
-		"GHIF_RUNTIME_MODE": "local",
-		"GHIF_AUTH_ENABLED": "true",
-		"GHIF_DATABASE_URL": "postgres://ghif:local-password@ghif-postgres:5432/ghif?sslmode=disable",
-		"GHIF_AUTH_OTP_PEPPER": secret,
-		"GHIF_AUTH_REFRESH_PEPPER": secret,
+		"GHIF_RUNTIME_MODE":                  "local",
+		"GHIF_AUTH_ENABLED":                  "true",
+		"GHIF_DATABASE_URL":                  "postgres://ghif:local-password@ghif-postgres:5432/ghif?sslmode=disable",
+		"GHIF_AUTH_OTP_PEPPER":               secret,
+		"GHIF_AUTH_REFRESH_PEPPER":           secret,
 		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": secret,
-		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID": "local-v1",
-		"GHIF_AUTH_ISSUER": "ghif-local",
-		"GHIF_AUTH_AUDIENCE": "ghif-mobile-client",
-		"GHIF_OTP_PROVIDER": "local",
-		"GHIF_LOCAL_OTP_FILE": "/run/ghif-dev/otp.json",
+		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":      "local-v1",
+		"GHIF_AUTH_ISSUER":                   "ghif-local",
+		"GHIF_AUTH_AUDIENCE":                 "ghif-mobile-client",
+		"GHIF_OTP_PROVIDER":                  "local",
+		"GHIF_LOCAL_OTP_FILE":                "/run/ghif-dev/otp.json",
 	}
 }
 
