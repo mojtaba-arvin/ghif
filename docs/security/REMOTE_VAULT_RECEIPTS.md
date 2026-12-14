@@ -52,6 +52,7 @@ The keyring is bounded to four entries (one active plus up to three verify-only 
 - Receipt status polling is limited to 60 requests per client IP, 30 requests
   per canonical receipt, 300 requests per network and 6,000 requests globally
   per minute. Network buckets use IPv4 `/24` and IPv6 `/64` prefixes.
+- A receipt digest is bound to exactly one deletion operation and subject. Reusing the same canonical receipt for another subject is rejected as an invalid receipt before tombstone, session, or deletion-state mutations; a transaction-scoped advisory lock serializes cross-subject reuse across concurrent requests and key versions.
 - Malformed, non-canonical and unknown receipt attempts share the same external
   `401 UNAUTHENTICATED` response and are limited to 10 attempts per client IP,
   50 per network and 1,000 globally per minute.
