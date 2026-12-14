@@ -4,7 +4,7 @@ This matrix maps the receipt/cursor security profile to automated Ghif tests. It
 
 ## Evidence boundary
 
-- Normative vector manifest: `mojtaba-arvin/remote-vault-contract` commit `d456c73c9e01ecb45187133c1358f2087d0ef2af`, `fixtures/receipt-cursor-vectors.json`.
+- Normative vector manifest: `mojtaba-arvin/remote-vault-contract` commit `f5b780e1542ae781812fc6e2b9c456aecd7fc825`, `fixtures/receipt-cursor-vectors.json`.
 - The contract fixture identifies itself as `synthetic-test-vector-manifest` with `execution_status: specification-only`; it defines scenarios but is not itself an executable test runner.
 - Ghif's live conformance workflow runs the Kotlin and Swift adapters against a disposable Ghif/PostgreSQL/MinIO stack. Those adapters exercise the account-deletion and pagination flows, but do not emit CRY vector IDs or claim CRY-001..016 acceptance.
 - The targeted Go integration tests below use disposable PostgreSQL and the real Ghif service/repository code. The live workflow records the exact Ghif SHA, contract SHA and immutable image digests in its run summary.
