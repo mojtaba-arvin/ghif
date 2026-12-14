@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the draft mobile telemetry OpenAPI contract and synthetic fixtures."""
+"""Validate the stable mobile telemetry OpenAPI candidate and synthetic fixtures."""
 
 from __future__ import annotations
 
@@ -22,8 +22,9 @@ def load_contract() -> dict[str, Any]:
         contract = yaml.safe_load(handle)
     if not isinstance(contract, dict) or contract.get("openapi") != "3.1.0":
         raise ValueError("telemetry contract must be an OpenAPI 3.1 document")
-    if contract.get("info", {}).get("version") != "1.0.0-draft.1":
-        raise ValueError("telemetry contract version must remain 1.0.0-draft.1")
+    if contract.get("info", {}).get("version") != "1.0.0":
+        raise ValueError("telemetry contract candidate version must be 1.0.0")
+
     operation = contract.get("paths", {}).get("/v1/telemetry/events", {}).get("post")
     if not operation:
         raise ValueError("POST /v1/telemetry/events is required")
@@ -68,6 +69,16 @@ def load_contract() -> dict[str, Any]:
         raise ValueError("aggregate reporting must use the dedicated operator key")
     if policy.get("reporting", {}).get("group_by") != ["date", "platform", "app_version"]:
         raise ValueError("aggregate reporting dimensions must remain allowlisted")
+    compatibility = policy.get("compatibility", {})
+    if compatibility.get("path_prefix") != "/v1" or "additive-only" not in compatibility.get("policy", ""):
+        raise ValueError("stable telemetry v1 candidate must define backward compatibility")
+    if compatibility.get("event_schema_version") != 1:
+        raise ValueError("stable telemetry v1 candidate must pin event schema version 1")
+    feature = policy.get("feature_flag", {})
+    if feature.get("default") is not False or feature.get("requires_auth_enabled") is not True:
+        raise ValueError("telemetry must remain opt-in and require auth")
+    if feature.get("required_environment") != ["GHIF_AUTH_ENABLED", "GHIF_MOBILE_TELEMETRY_ENABLED", "GHIF_TELEMETRY_OPERATOR_KEY"]:
+        raise ValueError("telemetry runtime prerequisites must be explicit")
     return contract
 
 
