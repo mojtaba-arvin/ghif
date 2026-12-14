@@ -1,0 +1,86 @@
+name: Product Compose Contract
+
+on:
+  pull_request:
+    paths:
+      - "compose.product.yaml"
+      - ".github/workflows/product-compose-contract.yml"
+  push:
+    branches: [main]
+    paths:
+      - "compose.product.yaml"
+      - ".github/workflows/product-compose-contract.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compose-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ghif
+      - uses: actions/checkout@v4
+        with:
+          repository: mojtaba-arvin/voxpipe
+          path: voxpipe
+          ref: main
+      - name: Validate composed topology
+        working-directory: ghif
+        env:
+          GHIF_POSTGRES_PASSWORD: ci-ghif-postgres-placeholder
+          GHIF_MINIO_ROOT_USER: ci-ghif-minio
+          GHIF_MINIO_ROOT_PASSWORD: ci-ghif-minio-placeholder
+          GHIF_OTP_PROVIDER: kavenegar
+          GHIF_VOXPIPE_LOCAL_BEARER_TOKEN: ci-local-token-placeholder-0123456789abcdef
+          VOXPIPE_TENANT_ID: 00000000-0000-4000-8000-000000000001
+          VOXPIPE_POSTGRES_PASSWORD: ci-voxpipe-postgres-placeholder
+          VOXPIPE_APP_DB_PASSWORD: ci-voxpipe-app-placeholder
+          VOXPIPE_API_TOKEN_HASHES: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00000000-0000-4000-8000-000000000001:ingestion:read,ingestion:write,transcript:result:read
+        run: |
+          docker compose -f compose.product.yaml config --format json > /tmp/ghif-product-compose.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          config = json.loads(Path("/tmp/ghif-product-compose.json").read_text())
+          services = config["services"]
+          expected = {
+              "ghif-postgres", "ghif-minio", "ghif-minio-ready", "ghif-api", "ghif-worker",
+              "voxpipe-postgres", "voxpipe-bootstrap", "voxpipe-storage-init", "voxpipe-api", "voxpipe-worker",
+          }
+          assert set(services) == expected, (set(services), expected)
+          exposed = {
+              name: service.get("ports", [])
+              for name, service in services.items()
+              if service.get("ports")
+          }
+          assert set(exposed) == {"ghif-api"}, exposed
+          assert services["ghif-worker"]["environment"]["GHIF_VOXPIPE_BASE_URL"] == "http://voxpipe-api:8080"
+          assert services["ghif-worker"]["depends_on"]["voxpipe-api"]["condition"] == "service_healthy"
+          assert services["voxpipe-worker"]["depends_on"]["voxpipe-api"]["condition"] == "service_healthy"
+          assert set(services["voxpipe-api"]["networks"]) == {"voxpipe-private", "ghif-voxpipe"}
+          assert set(services["ghif-worker"]["networks"]) == {"ghif-private", "ghif-voxpipe"}
+          volumes = config["volumes"]
+          assert len({v["name"] for v in volumes.values()}) == len(volumes), volumes
+          networks = config["networks"]
+          assert networks["voxpipe-private"].get("internal") is True
+          assert networks["ghif-voxpipe"].get("internal") is True
+          print("Product Compose topology contract passed.")
+          PY
+      - name: Preserve standalone Compose configurations
+        working-directory: ghif
+        env:
+          POSTGRES_PASSWORD: ci-ghif-postgres-placeholder
+          MINIO_ROOT_USER: ci-ghif-minio
+          MINIO_ROOT_PASSWORD: ci-ghif-minio-placeholder
+        run: docker compose -f compose.yaml config --quiet
+      - name: Validate VoxPipe standalone Compose
+        working-directory: voxpipe
+        env:
+          POSTGRES_PASSWORD: ci-voxpipe-postgres-placeholder
+          APP_DB_PASSWORD: ci-voxpipe-app-placeholder
+          TENANT_ID: 00000000-0000-4000-8000-000000000001
+          API_TOKEN_HASHES: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00000000-0000-4000-8000-000000000001:ingestion:read,ingestion:write,transcript:read
+        run: docker compose -f compose.yaml config --quiet
