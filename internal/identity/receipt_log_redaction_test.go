@@ -26,12 +26,17 @@ func TestRemoteVaultSecurityLogsExcludeReceiptCursorAndClientAddress(t *testing.
 	clientIP := "198.51.100.73"
 	remoteAddr := clientIP + ":4321"
 
+	var lastStatus int
 	for attempt := 0; attempt < remoteVaultInvalidIPLimit+1; attempt++ {
 		request := httptest.NewRequest(http.MethodGet, "/remote-vault/v1/account/deletion?cursor="+cursor, nil)
 		request.RemoteAddr = remoteAddr
 		request.Header.Set("X-Deletion-Receipt", receipt)
 		response := httptest.NewRecorder()
-		service.handleGetAccountDeletionStatus(response, request)
+		service.handleRemoteVaultGetAccountDeletionStatus(response, request)
+		lastStatus = response.Code
+	}
+	if lastStatus != http.StatusTooManyRequests {
+		t.Fatalf("invalid receipt threshold returned %d, want %d", lastStatus, http.StatusTooManyRequests)
 	}
 
 	logs := output.String()
