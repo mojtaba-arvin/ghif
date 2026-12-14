@@ -384,7 +384,7 @@ func TestDeliveryFailureInvalidatesChallenge(t *testing.T) {
 
 func TestOTPVerifierAndRateLimitKeysArePseudonymous(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
-	phone := "+1 202 555 0150"
+	phone := "+44 20 7946 0099"
 	ip := "192.0.2.99"
 	challengeID, _, err := service.RequestOTP(ctx, phone, "", ip)
 	if err != nil {
@@ -906,7 +906,7 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 // TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding covers canonical base64url and exact decoded-length rejection.
 func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
-	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0150", "203.0.113.220", nil)
+	tokens := requestAndVerify(t, service, fake, ctx, "+44 20 7946 0099", "203.0.113.220", nil)
 	principal, err := service.Authenticate(ctx, tokens.AccessToken)
 	if err != nil {
 		t.Fatal(err)
@@ -923,31 +923,31 @@ func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 			name:           "padding is rejected",
 			receipt:        base64.URLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)),
 			idempotencyKey: "remote-vault-cry-invalid-01",
-			remoteAddr:     "203.0.113.192:12345",
+			remoteAddr:     "198.18.0.192:12345",
 		},
 		{
 			name:           "invalid alphabet is rejected",
 			receipt:        strings.Repeat("!", 43),
 			idempotencyKey: "remote-vault-cry-invalid-02",
-			remoteAddr:     "203.0.113.193:12345",
+			remoteAddr:     "198.18.0.193:12345",
 		},
 		{
 			name:           "short decoded receipt is rejected",
 			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 31)),
 			idempotencyKey: "remote-vault-cry-invalid-03",
-			remoteAddr:     "203.0.113.194:12345",
+			remoteAddr:     "198.18.0.194:12345",
 		},
 		{
 			name:           "long decoded receipt is rejected",
 			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{3}, 33)),
 			idempotencyKey: "remote-vault-cry-invalid-04",
-			remoteAddr:     "203.0.113.195:12345",
+			remoteAddr:     "198.18.0.195:12345",
 		},
 		{
 			name:           "non-zero unused base64 bits are rejected",
 			receipt:        canonicalZero[:len(canonicalZero)-1] + "B",
 			idempotencyKey: "remote-vault-cry-invalid-05",
-			remoteAddr:     "203.0.113.196:12345",
+			remoteAddr:     "198.18.0.196:12345",
 		},
 	}
 
@@ -955,7 +955,7 @@ func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 	unknownResponse := httptest.NewRecorder()
 	unknownRequest := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
 	unknownRequest.Header.Set("X-Deletion-Receipt", unknownReceipt)
-	unknownRequest.RemoteAddr = "203.0.113.191:12345"
+	unknownRequest.RemoteAddr = "198.18.0.191:12345"
 	service.handleRemoteVaultGetAccountDeletionStatus(unknownResponse, unknownRequest)
 	if unknownResponse.Code != http.StatusUnauthorized {
 		t.Fatalf("unknown canonical receipt status = %d, want %d", unknownResponse.Code, http.StatusUnauthorized)
