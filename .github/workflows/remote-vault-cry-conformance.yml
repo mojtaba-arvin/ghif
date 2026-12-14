@@ -1,0 +1,67 @@
+name: Remote Vault CRY implementation conformance
+
+on:
+  pull_request:
+    paths:
+      - "internal/identity/**"
+      - "internal/recordings/**"
+      - "docs/security/CRY_CONFORMANCE_MATRIX.md"
+      - ".github/workflows/remote-vault-cry-conformance.yml"
+      - "go.mod"
+      - "go.sum"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cry-integration:
+    name: CRY-001..016 Go integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3
+        env:
+          POSTGRES_DB: ghif_cry
+          POSTGRES_USER: ghif
+          POSTGRES_PASSWORD: ghif-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ghif -d ghif_cry"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      GHIF_TEST_DATABASE_URL: postgres://ghif:ghif-ci-only@127.0.0.1:5432/ghif_cry?sslmode=disable
+
+    steps:
+      - name: Check out Ghif
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run CRY receipt and cursor integration vectors
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -p 1 -race -count=1 -run '^(TestRemoteVaultAccountDeletionStoresOnlyKeyedReceiptDigest|TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding|TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited|TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects|TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner|TestRemoteVaultReceiptRateLimitsUseHMACBuckets|TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts|TestRemoteVaultDeletionReceiptTamperingFailsClosed|TestRemoteVaultStatusRateLimitEnforcesNetworkBucket|TestRemoteVaultStatusRateLimitEnforcesGlobalBucket|TestRemoteVaultInvalidReceiptRateLimitEnforcesNetworkAndGlobalBuckets|TestRemoteVaultInvalidReceiptDetectsDistributedGuessing|TestRemoteVaultInvalidReceiptAdaptiveThrottleEscalates|TestRemoteVaultSecurityLogsExcludeReceiptCursorAndClientAddress|TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation|TestMetadataCursorRejectsImplausibleFutureIssuedAt)$' ./internal/identity ./internal/recordings
+
+      - name: Record vector mapping and exact provenance
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### CRY implementation test evidence"
+            echo "- Ghif source SHA: $(git rev-parse HEAD)"
+            echo "- Contract reference: f5b780e1542ae781812fc6e2b9c456aecd7fc825 (Remote Vault Contract 1.0.0-draft.7)"
+            echo "- PostgreSQL image: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3"
+            echo "- Scope: targeted Go integration tests; not production acceptance or full Kotlin/Swift CRY-vector execution."
+            echo
+            cat docs/security/CRY_CONFORMANCE_MATRIX.md
+          } >> "$GITHUB_STEP_SUMMARY"
