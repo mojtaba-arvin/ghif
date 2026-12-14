@@ -1,6 +1,6 @@
 # Ghif mobile client integration architecture
 
-- Status: Accepted architecture; auth/device API `1.0.0` is stable under [#174](https://github.com/mojtaba-arvin/ghif/issues/174), with Android fixture pin update pending PR #294 and iOS package pin update pending PR #285. Stable telemetry `1.0.0` candidate is in PR #296 under [#175](https://github.com/mojtaba-arvin/ghif/issues/175); Android queue/sender #280 and iOS sender #281 are merged, with stable telemetry client pins following publication. Client integrations remain optional/manual and do not gate local recording.
+- Status: Accepted architecture; auth/device API `1.0.0` is stable under [#174](https://github.com/mojtaba-arvin/ghif/issues/174), with Android fixture pin update merged in PR #294 and iOS package pin update pending PR #285. Stable telemetry `1.0.0` candidate is in PR #296 under [#175](https://github.com/mojtaba-arvin/ghif/issues/175); Android queue/sender #280 and iOS sender #281 are merged, with stable telemetry client pins following publication. Client integrations remain optional/manual and do not gate local recording.
 - Owners: Ghif owns server identity, device, event and KPI contracts; Android/iOS repositories own branded build configurations and client adapters.
 - Contract boundary: Remote Vault remains independent and optional.
 
@@ -41,7 +41,7 @@ Reuse the current identity/device domain services and authorization boundaries. 
 
 The published OpenAPI contract is `docs/contracts/MOBILE_CLIENT_API_V1.yaml` version stable `1.0.0`, merged in Ghif PR #291 at immutable source commit `bd7773158754db477eca896da1f47b0eb8ffbf02`. It defines the deployment/runtime configuration extension and an additive-only compatibility rule: existing `/v1` operations and semantics remain stable; incompatible changes require a new major path.
 
-Android's isolated Ghif adapter and shared deterministic fixture conformance are merged in Android PRs #264/#271; the stable fixture pin update is pending Android PR #294. The iOS OTP/session/device adapter is merged in iOS PR #278; the stable package pin update is pending iOS PR #285. The adapters remain optional and are not enabled from production UI by default.
+Android's isolated Ghif adapter and shared deterministic fixture conformance are merged in Android PRs #264/#271; the stable fixture pin update is merged in Android PR #294. The iOS OTP/session/device adapter is merged in iOS PR #278; the stable package pin update is pending iOS PR #285. The adapters remain optional and are not enabled from production UI by default.
 
 Identity is disabled by default. An operator must explicitly set `GHIF_AUTH_ENABLED` and configure PostgreSQL, independent 32-byte OTP and refresh peppers, an Ed25519 access-token signing key and key ID, issuer/audience, and owner-managed Kavenegar provider credentials/template. CI uses deterministic fake OTP delivery and never sends SMS. Mobile apps receive only the HTTPS API origin and public client configuration; server secrets never leave the backend. Access tokens last 15 minutes; refresh sessions last 30 days and rotate one-time opaque tokens. OTP challenges expire after five minutes, allow at most five attempts and enforce a 60-second resend cooldown. Public key discovery is `/.well-known/jwks.json`.
 
