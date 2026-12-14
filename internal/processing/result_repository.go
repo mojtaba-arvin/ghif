@@ -52,11 +52,11 @@ type PublicTranscriptSpeaker struct {
 }
 
 type PublicTranscriptSegment struct {
-	StartMS      int64                 `json:"start_ms"`
-	EndMS        int64                 `json:"end_ms"`
-	Text         string                `json:"text"`
-	Confidence   *float64              `json:"confidence,omitempty"`
-	SpeakerLabel *string               `json:"speaker_label,omitempty"`
+	StartMS      int64                  `json:"start_ms"`
+	EndMS        int64                  `json:"end_ms"`
+	Text         string                 `json:"text"`
+	Confidence   *float64               `json:"confidence,omitempty"`
+	SpeakerLabel *string                `json:"speaker_label,omitempty"`
 	Words        []PublicTranscriptWord `json:"words"`
 }
 
@@ -79,8 +79,8 @@ func projectTranscriptResult(stored StoredTranscriptResult) (*PublicTranscriptRe
 	labels := make(map[string]string, len(stored.Speakers))
 	projected := &PublicTranscriptResult{
 		Language: stored.Language, Text: stored.Text,
-		Speakers: make([]PublicTranscriptSpeaker, 0, len(stored.Speakers)),
-		Segments: make([]PublicTranscriptSegment, 0, len(stored.Segments)),
+		Speakers:      make([]PublicTranscriptSpeaker, 0, len(stored.Speakers)),
+		Segments:      make([]PublicTranscriptSegment, 0, len(stored.Segments)),
 		TotalSegments: stored.TotalSegments,
 	}
 	for index, speaker := range stored.Speakers {
