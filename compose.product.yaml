@@ -50,7 +50,7 @@ services:
       GHIF_S3_ACCESS_KEY: ${GHIF_MINIO_ROOT_USER:?run the local product bootstrap}
       GHIF_S3_SECRET_KEY: ${GHIF_MINIO_ROOT_PASSWORD:?run the local product bootstrap}
       GHIF_AUTH_ENABLED: "true"
-      GHIF_OTP_PROVIDER: ${GHIF_LOCAL_OTP_PROVIDER:?local identity bootstrap is required}
+      GHIF_OTP_PROVIDER: ${GHIF_OTP_PROVIDER:?local identity bootstrap is required}
     depends_on:
       ghif-postgres:
         condition: service_healthy
