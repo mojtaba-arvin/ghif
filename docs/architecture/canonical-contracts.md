@@ -1,6 +1,6 @@
 # Canonical Contract Map
 
-**Status:** Architecture index  
+**Status:** Architecture index
 **Authority:** This file is an inventory and navigation aid only. It does not redefine or override the canonical sources listed below.
 
 ## Contract ownership
