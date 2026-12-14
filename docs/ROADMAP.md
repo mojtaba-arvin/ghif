@@ -1,5 +1,26 @@
 # Ghif roadmap (2026-12)
 
+## Live audit correction — 2026-12-14 (post-PR #290)
+
+Protected `main` is now `ec8f76372c730d4985865833eaadb799a7455bf6`.
+
+Receipt-security progress:
+- PR #290 merged at `ec8f76372c730d4985865833eaadb799a7455bf6` from exact head `e7af1b0fc52e8c65cef7896064affd4503d4d069`.
+- The exact-head policy gate, Go tests/race/integration, Compose end-to-end, multi-architecture container build and live Kotlin/Swift adapter checks all passed.
+- The implementation serializes receipt ownership with a transaction-scoped advisory lock derived from a transient SHA-256 lock key; cross-subject reuse is rejected before tombstone or account-state mutation. Sequential and concurrent integration tests prove only one operation and one tombstone are created.
+- This adds CRY-005 cross-subject/operation binding evidence. It does not close the full CRY-001..016 matrix, key custody/retirement/compromise drills, log-redaction review, external alert delivery/runbooks or production acceptance. Keep #193 open.
+
+Mobile contract status:
+- Stable auth/device API `1.0.0` is published by PR #291 at immutable contract source commit `bd7773158754db477eca896da1f47b0eb8ffbf02`.
+- Android auth/device adapter and shared fixture conformance are merged (#264/#271); stable fixture pin update is pending Android PR #294. iOS adapter #278 is merged; stable package pin update is pending iOS PR #285.
+- Telemetry remains draft `1.0.0-draft.1`. Android bounded queue/batch sender PR #289 and iOS authenticated sender PR #281 are merged. Both remain manual/opt-in and isolated from recording/import. Stable telemetry candidate PR #273 remains Draft.
+- The old stable auth candidate PR #269 is superseded by merged PR #291. PR #273 remains stacked on the old #269 branch; it must be rebased/replaced before stable telemetry promotion. No production SMS, APNs/FCM delivery or telemetry activation is claimed.
+
+Latest container publication:
+- Post-merge publication run [#49269453690](https://github.com/mojtaba-arvin/ghif/actions/runs/49269453690) succeeded for source `ec8f76372c730d4985865833eaadb799a7455bf6`.
+- API digest: `sha256:3910b07c9a92cb9b5f53bb239a91a4970c10b66f29c47732134cfc293df718a9`; worker digest: `sha256:f152cec60de9275652c60de35799af4f4c7915319d32f16f3885ffa170f69cff`.
+- GitHub build attestations: [API #80927175](https://github.com/mojtaba-arvin/ghif/attestations/80927175), [worker #80927326](https://github.com/mojtaba-arvin/ghif/attestations/80927326). Both images are multi-architecture with SBOM/provenance. No SemVer tag or GitHub Release was created; deploy by immutable digest.
+
 ## Live audit correction — 2026-12-14 (mobile consumer reconciliation)
 
 Protected `main` at this branch's base is `922cf3b535841f43e48f6b4b2ed5975a0e883c3c`, after receipt-security PR #288 and evidence-refresh PR #289. The receipt-security implementation and image/attestation evidence are recorded in the preceding audit section and [RELEASE_POLICY.md](operations/RELEASE_POLICY.md).
