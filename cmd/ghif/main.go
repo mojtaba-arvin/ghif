@@ -102,7 +102,16 @@ func main() {
 			logger.Error("identity token configuration failed", "error", tokenErr)
 			os.Exit(2)
 		}
-		delivery, deliveryErr := identity.NewKavenegarDelivery(cfg.KavenegarAPIKey, cfg.KavenegarTemplate)
+		var delivery identity.OTPDelivery
+		var deliveryErr error
+		switch cfg.OTPProvider {
+		case "kavenegar":
+			delivery, deliveryErr = identity.NewKavenegarDelivery(cfg.KavenegarAPIKey, cfg.KavenegarTemplate)
+		case "local":
+			delivery, deliveryErr = identity.NewLocalFileOTPDelivery(cfg.LocalOTPFile)
+		default:
+			deliveryErr = identity.ErrDeliveryUnavailable
+		}
 		if deliveryErr != nil {
 			logger.Error("identity delivery configuration failed", "error", deliveryErr)
 			os.Exit(2)
