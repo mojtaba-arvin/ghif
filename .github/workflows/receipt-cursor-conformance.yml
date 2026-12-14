@@ -1,0 +1,86 @@
+name: Receipt and cursor conformance
+run-name: Receipt and cursor conformance / ${{ github.run_id }}
+
+on:
+  pull_request:
+    paths:
+      - "internal/identity/**"
+      - "internal/recordings/**"
+      - "docs/security/CRY_CONFORMANCE_MATRIX.md"
+      - "docs/security/REMOTE_VAULT_RECEIPTS.md"
+      - ".github/workflows/receipt-cursor-conformance.yml"
+      - "go.mod"
+      - "go.sum"
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Request ID injected by GitHub Agent Gateway for exact run correlation
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  cry-conformance:
+    name: CRY receipt and cursor integration vectors
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3
+        env:
+          POSTGRES_DB: ghif
+          POSTGRES_USER: ghif
+          POSTGRES_PASSWORD: ghif-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ghif -d ghif"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out Ghif
+        uses: actions/checkout@v4
+
+      - name: Check out immutable Remote Vault Contract
+        uses: actions/checkout@v4
+        with:
+          repository: mojtaba-arvin/remote-vault-contract
+          ref: d456c73c9e01ecb45187133c1358f2087d0ef2af
+          path: remote-vault-contract
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Create isolated CRY integration database
+        shell: bash
+        run: |
+          set -euo pipefail
+          postgres_image="postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3"
+          postgres_container="$(docker ps --filter ancestor="$postgres_image" --format '{{.ID}}' | head -n 1)"
+          test -n "$postgres_container"
+          docker exec "$postgres_container" psql -U ghif -d ghif -v ON_ERROR_STOP=1 -c 'CREATE DATABASE ghif_cry;'
+
+      - name: Run CRY receipt and cursor integration vectors
+        env:
+          GHIF_TEST_DATABASE_URL: postgres://ghif:ghif-ci-only@127.0.0.1:5432/ghif_cry?sslmode=disable
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -p 1 -race -count=1 -run '^(TestRemoteVaultAccountDeletionStoresOnlyKeyedReceiptDigest|TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding|TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited|TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects|TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner|TestRemoteVaultReceiptRateLimitsUseHMACBuckets|TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts|TestRemoteVaultDeletionReceiptTamperingFailsClosed|TestRemoteVaultStatusRateLimitEnforcesNetworkBucket|TestRemoteVaultStatusRateLimitEnforcesGlobalBucket|TestRemoteVaultInvalidReceiptRateLimitEnforcesNetworkAndGlobalBuckets|TestRemoteVaultInvalidReceiptDetectsDistributedGuessing|TestRemoteVaultInvalidReceiptAdaptiveThrottleEscalates|TestRemoteVaultSecurityLogsExcludeReceiptCursorAndClientAddress|TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation|TestMetadataCursorRejectsImplausibleFutureIssuedAt)$' ./internal/identity ./internal/recordings
+          {
+            echo "### CRY implementation evidence"
+            echo "- Ghif source SHA: $(git rev-parse HEAD)"
+            echo "- Remote Vault Contract SHA: $(git -C remote-vault-contract rev-parse HEAD)"
+            echo "- Gateway request ID: ${{ inputs.gateway_request_id }}"
+            echo "- Database: disposable PostgreSQL database ghif_cry"
+            echo "- Scope: Go integration tests; not production acceptance or full Kotlin/Swift CRY-vector execution."
+            echo "- Vector mapping: https://github.com/mojtaba-arvin/ghif/blob/$GITHUB_SHA/docs/security/CRY_CONFORMANCE_MATRIX.md"
+            echo
+            cat docs/security/CRY_CONFORMANCE_MATRIX.md
+          } >> "$GITHUB_STEP_SUMMARY"
