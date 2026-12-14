@@ -738,8 +738,26 @@ func TestRemoteVaultAccountDeletionProjectionFailsClosedForBackupUnknown(t *test
 		{name: "retention exception", status: AccountDeletionStatus{RetentionExceptions: 1}, state: "retention_exception"},
 		{name: "backup inventory unknown", status: AccountDeletionStatus{CompletedAt: &now}, state: "backup_retention_pending"},
 	}
+	unknownReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32))
+	unknownResponse := httptest.NewRecorder()
+	unknownRequest := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
+	unknownRequest.Header.Set("X-Deletion-Receipt", unknownReceipt)
+	unknownRequest.RemoteAddr = "198.51.100.191:12345"
+	service.handleRemoteVaultGetAccountDeletionStatus(unknownResponse, unknownRequest)
+	if unknownResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown canonical receipt status = %d, want %d", unknownResponse.Code, http.StatusUnauthorized)
+	}
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
+			request.Header.Set("X-Deletion-Receipt", tc.receipt)
+			request.RemoteAddr = tc.remoteAddr
+			response := httptest.NewRecorder()
+			service.handleRemoteVaultGetAccountDeletionStatus(response, request)
+			if response.Code != unknownResponse.Code || response.Body.String() != unknownResponse.Body.String() {
+				t.Fatalf("invalid receipt response = %d %q, want same response as unknown receipt %d %q", response.Code, response.Body.String(), unknownResponse.Code, unknownResponse.Body.String())
+			}
 			got := projectRemoteVaultAccountDeletion(tc.status)
 			if got.State != tc.state || got.BackupRetentionPending != nil || got.CompletedAt != nil {
 				t.Fatalf("projection must preserve unknown backup state: got=%+v want_state=%s", got, tc.state)
@@ -917,31 +935,37 @@ func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 		name           string
 		receipt        string
 		idempotencyKey string
+		remoteAddr     string
 	}{
 		{
 			name:           "padding is rejected",
 			receipt:        base64.URLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)),
 			idempotencyKey: "remote-vault-cry-invalid-01",
+			remoteAddr:     "198.51.100.192:12345",
 		},
 		{
 			name:           "invalid alphabet is rejected",
 			receipt:        strings.Repeat("!", 43),
 			idempotencyKey: "remote-vault-cry-invalid-02",
+			remoteAddr:     "198.51.100.193:12345",
 		},
 		{
 			name:           "short decoded receipt is rejected",
 			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 31)),
 			idempotencyKey: "remote-vault-cry-invalid-03",
+			remoteAddr:     "198.51.100.194:12345",
 		},
 		{
 			name:           "long decoded receipt is rejected",
 			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{3}, 33)),
 			idempotencyKey: "remote-vault-cry-invalid-04",
+			remoteAddr:     "198.51.100.195:12345",
 		},
 		{
 			name:           "non-zero unused base64 bits are rejected",
 			receipt:        canonicalZero[:len(canonicalZero)-1] + "B",
 			idempotencyKey: "remote-vault-cry-invalid-05",
+			remoteAddr:     "198.51.100.196:12345",
 		},
 	}
 
