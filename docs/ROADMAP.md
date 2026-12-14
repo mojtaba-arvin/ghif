@@ -4,7 +4,7 @@
 
 Protected `main` is `9568f4fa974b25bc5c6beeae5ea237640332afca` after documentation refresh PR #292; the latest container publication source remains `ec8f76372c730d4985865833eaadb799a7455bf6`. PR #290 receipt-binding results and immutable release evidence are recorded immediately below and in [RELEASE_POLICY.md](operations/RELEASE_POLICY.md).
 
-- Stable auth/device API `1.0.0` is published by PR #291 at immutable contract source commit `bd7773158754db477eca896da1f47b0eb8ffbf02`. Android adapter/fixtures (#264/#271) and iOS adapter (#278) are merged. Stable client pin updates are pending Android PR #294 and iOS PR #285.
+- Stable auth/device API `1.0.0` is published by PR #291 at immutable contract source commit `bd7773158754db477eca896da1f47b0eb8ffbf02`. Android adapter/fixtures (#264/#271) and iOS adapter (#278) are merged. Android stable fixture pin update is merged in PR #294; iOS stable package pin update remains pending in PR #285.
 - Stable telemetry `1.0.0` is proposed in PR #296 from a fresh branch based on current `main`, carrying the telemetry contract/runtime policy, validator and deterministic tests without replaying the old auth candidate. Protected `main` remains on telemetry draft `1.0.0-draft.1` until PR #296 merges.
 - Android bounded queue/authenticated sender PR #280 and iOS bounded queue/authenticated sender PR #281 are merged; both pass their draft-contract consumer tests and remain manual/opt-in, isolated from recording/import. Stable telemetry client pins follow publication. Store installs and provider-receipted APNs/FCM delivery remain separate.
 - Old Draft PR #273 is superseded by PR #296; it remains stacked on superseded auth PR #269. Close #273 and #269 only after PR #296 is accepted, then remove their obsolete heads through GH-005. The earlier failed replacement branch `docs/issue-175-telemetry-contract-stable-promotion` is also redundant and must be removed after the new PR is established.
@@ -22,7 +22,7 @@ Receipt security:
 
 Mobile consumers:
 - Stable auth/device API `1.0.0` is published in PR #291 at immutable contract source commit `bd7773158754db477eca896da1f47b0eb8ffbf02`.
-- Android adapter/fixtures (#264/#271) and iOS adapter (#278) are merged. Android stable fixture pin update is pending PR #294; iOS stable package pin update is pending PR #285.
+- Android adapter/fixtures (#264/#271) and iOS adapter (#278) are merged. Android stable fixture pin update is merged in PR #294; iOS stable package pin update remains pending in PR #285.
 - Telemetry remains draft `1.0.0-draft.1`. Android bounded queue/batch sender #280 and iOS authenticated sender #281 are merged; both remain manual/opt-in and isolated from recording/import. Stable telemetry candidate PR #273 remains Draft and is stacked on superseded PR #269.
 - PR #269 is superseded by merged PR #291 and should be closed/deleted after #273 is moved to an independent branch. Do not merge the stale #269 branch or rewrite its history. PR #273 must be rebuilt from current `main` with telemetry-only changes before stable promotion.
 - No production SMS, APNs/FCM delivery or production telemetry activation is claimed.
