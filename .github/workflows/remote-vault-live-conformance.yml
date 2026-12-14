@@ -78,7 +78,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: mojtaba-arvin/remote-vault-contract
-          ref: 6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6
+          ref: d456c73c9e01ecb45187133c1358f2087d0ef2af
           path: remote-vault-contract
 
       - name: Set up Go
