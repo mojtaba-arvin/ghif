@@ -1,0 +1,182 @@
+name: ghif-product
+
+# Requires Docker Compose v2.24+ for !reset. Run from the GHif checkout;
+# ../voxpipe must be a sibling checkout. Each service is extended from its
+# owning repository's standalone Compose definition and retains that source
+# tree's Dockerfile/build context.
+
+services:
+  ghif-postgres:
+    extends:
+      file: ./compose.yaml
+      service: postgres
+    environment:
+      POSTGRES_PASSWORD: ${GHIF_POSTGRES_PASSWORD:?run the local product bootstrap}
+    ports: !reset []
+    volumes:
+      - ghif-postgres-data:/var/lib/postgresql/data
+    networks:
+      ghif-private:
+        aliases: [postgres]
+
+  ghif-minio:
+    extends:
+      file: ./compose.yaml
+      service: minio
+    environment:
+      MINIO_ROOT_USER: ${GHIF_MINIO_ROOT_USER:?run the local product bootstrap}
+      MINIO_ROOT_PASSWORD: ${GHIF_MINIO_ROOT_PASSWORD:?run the local product bootstrap}
+    ports: !reset []
+    volumes:
+      - ghif-minio-data:/data
+    networks:
+      ghif-private:
+        aliases: [minio]
+
+  ghif-minio-ready:
+    extends:
+      file: ./compose.yaml
+      service: minio-ready
+    depends_on:
+      ghif-minio:
+        condition: service_started
+    networks: [ghif-private]
+
+  ghif-api:
+    extends:
+      file: ./compose.yaml
+      service: api
+    environment:
+      GHIF_DATABASE_URL: postgres://ghif:${GHIF_POSTGRES_PASSWORD:?run the local product bootstrap}@ghif-postgres:5432/ghif?sslmode=disable
+      GHIF_S3_ENDPOINT: ghif-minio:9000
+      GHIF_S3_ACCESS_KEY: ${GHIF_MINIO_ROOT_USER:?run the local product bootstrap}
+      GHIF_S3_SECRET_KEY: ${GHIF_MINIO_ROOT_PASSWORD:?run the local product bootstrap}
+      GHIF_AUTH_ENABLED: "true"
+      GHIF_OTP_PROVIDER: ${GHIF_OTP_PROVIDER:?local identity bootstrap is required}
+    depends_on:
+      ghif-postgres:
+        condition: service_healthy
+      ghif-minio-ready:
+        condition: service_completed_successfully
+    volumes:
+      - ghif-tombstone-data:/var/lib/ghif-independent
+    networks: [ghif-private]
+
+  ghif-worker:
+    extends:
+      file: ./compose.yaml
+      service: worker
+    profiles: !reset []
+    ports: !reset []
+    environment:
+      GHIF_RUNTIME_MODE: local
+      GHIF_DATABASE_URL: postgres://ghif:${GHIF_POSTGRES_PASSWORD:?run the local product bootstrap}@ghif-postgres:5432/ghif?sslmode=disable
+      GHIF_S3_ENDPOINT: ghif-minio:9000
+      GHIF_S3_ACCESS_KEY: ${GHIF_MINIO_ROOT_USER:?run the local product bootstrap}
+      GHIF_S3_SECRET_KEY: ${GHIF_MINIO_ROOT_PASSWORD:?run the local product bootstrap}
+      GHIF_VOXPIPE_BASE_URL: http://voxpipe-api:8080
+      GHIF_VOXPIPE_LOCAL_BEARER_TOKEN: ${GHIF_VOXPIPE_LOCAL_BEARER_TOKEN:?run the local product bootstrap}
+      GHIF_VOXPIPE_LOCAL_TENANT_ID: ${VOXPIPE_TENANT_ID:?run the local product bootstrap}
+    depends_on:
+      ghif-postgres:
+        condition: service_healthy
+      ghif-minio-ready:
+        condition: service_completed_successfully
+      voxpipe-api:
+        condition: service_healthy
+    volumes:
+      - ghif-tombstone-data:/var/lib/ghif-independent:ro
+    networks: [ghif-private, ghif-voxpipe]
+
+  voxpipe-postgres:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: postgres
+    environment:
+      POSTGRES_PASSWORD: ${VOXPIPE_POSTGRES_PASSWORD:?run the local product bootstrap}
+    ports: !reset []
+    volumes:
+      - voxpipe-postgres-data:/var/lib/postgresql/data
+    networks:
+      voxpipe-private:
+        aliases: [postgres]
+
+  voxpipe-bootstrap:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: bootstrap
+    environment:
+      VOXPIPE_ADMIN_DATABASE_DSN: postgresql://postgres:${VOXPIPE_POSTGRES_PASSWORD:?run the local product bootstrap}@voxpipe-postgres:5432/voxpipe_dev
+      VOXPIPE_LOCAL_APP_PASSWORD: ${VOXPIPE_APP_DB_PASSWORD:?run the local product bootstrap}
+    depends_on:
+      voxpipe-postgres:
+        condition: service_healthy
+    networks: [voxpipe-private]
+
+  voxpipe-storage-init:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: storage-init
+    depends_on:
+      voxpipe-bootstrap:
+        condition: service_completed_successfully
+    volumes:
+      - voxpipe-staging-data:/staging
+      - voxpipe-objects-data:/objects
+    networks: [voxpipe-private]
+
+  voxpipe-api:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: api
+    environment:
+      VOXPIPE_DATABASE_DSN: postgresql://voxpipe_app:${VOXPIPE_APP_DB_PASSWORD:?run the local product bootstrap}@voxpipe-postgres:5432/voxpipe_dev
+      VOXPIPE_API_TOKEN_HASHES: ${VOXPIPE_API_TOKEN_HASHES:?run the local product bootstrap}
+    ports: !reset []
+    depends_on:
+      voxpipe-storage-init:
+        condition: service_completed_successfully
+    volumes:
+      - voxpipe-staging-data:/var/lib/voxpipe/staging
+    networks: [voxpipe-private, ghif-voxpipe]
+
+  voxpipe-worker:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: worker
+    environment:
+      VOXPIPE_DATABASE_DSN: postgresql://voxpipe_app:${VOXPIPE_APP_DB_PASSWORD:?run the local product bootstrap}@voxpipe-postgres:5432/voxpipe_dev
+      VOXPIPE_TENANT_IDS: ${VOXPIPE_TENANT_ID:?run the local product bootstrap}
+    depends_on:
+      voxpipe-storage-init:
+        condition: service_completed_successfully
+      voxpipe-api:
+        condition: service_healthy
+    volumes:
+      - voxpipe-staging-data:/var/lib/voxpipe/staging
+      - voxpipe-objects-data:/var/lib/voxpipe/objects
+    networks: [voxpipe-private]
+
+volumes:
+  ghif-postgres-data:
+    name: ghif-product-ghif-postgres
+  ghif-minio-data:
+    name: ghif-product-ghif-minio
+  ghif-tombstone-data:
+    name: ghif-product-ghif-tombstones
+  voxpipe-postgres-data:
+    name: ghif-product-voxpipe-postgres
+  voxpipe-staging-data:
+    name: ghif-product-voxpipe-staging
+  voxpipe-objects-data:
+    name: ghif-product-voxpipe-objects
+
+networks:
+  ghif-private:
+    name: ghif-product-ghif-private
+  voxpipe-private:
+    name: ghif-product-voxpipe-private
+    internal: true
+  ghif-voxpipe:
+    name: ghif-product-ghif-voxpipe
+    internal: true
