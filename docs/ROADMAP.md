@@ -1,5 +1,15 @@
 # Ghif roadmap (2026-12)
 
+## Live audit correction — 2026-12-14 (stable telemetry replacement)
+
+Protected `main` is `ec8f76372c730d4985865833eaadb799a7455bf6`; the latest release evidence and PR #290 receipt-binding results are recorded immediately below this section and in [RELEASE_POLICY.md](operations/RELEASE_POLICY.md).
+
+- Stable auth/device API `1.0.0` is published by PR #291 at immutable contract source commit `bd7773158754db477eca896da1f47b0eb8ffbf02`. Android adapter/fixtures (#264/#271) and iOS adapter (#278) are merged. Stable client pin updates are pending Android PR #294 and iOS PR #285.
+- Stable telemetry `1.0.0` is proposed in PR #293 from a fresh branch based on current `main`, carrying the telemetry contract/runtime policy, validator and deterministic tests without replaying the old auth candidate. Protected `main` remains on telemetry draft `1.0.0-draft.1` until PR #293 merges.
+- Android bounded queue/authenticated sender PR #289 and iOS bounded queue/authenticated sender PR #281 are merged; both pass their draft-contract consumer tests and remain manual/opt-in, isolated from recording/import. Stable telemetry client pins follow publication. Store installs and provider-receipted APNs/FCM delivery remain separate.
+- Old Draft PR #273 is superseded by PR #293; it remains stacked on superseded auth PR #269. Close #273 and #269 only after PR #293 is accepted, then remove their obsolete heads through GH-005. The earlier failed replacement branch `docs/issue-175-telemetry-contract-stable-promotion` is also redundant and must be removed after the new PR is established.
+- No production telemetry activation, app-store release, APNs/FCM delivery, or native SIM-call recording is claimed.
+
 ## Live audit correction — 2026-12-14 (post-PR #290 and stable auth publication)
 
 Protected `main` is `ec8f76372c730d4985865833eaadb799a7455bf6`.
