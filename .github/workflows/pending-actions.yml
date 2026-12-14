@@ -44,7 +44,6 @@ jobs:
           python-version: "3.12"
 
       - name: Rebuild and publish the labeled Issue snapshot
-        if: github.event_name != 'pull_request_target' || (github.event.action == 'closed' && github.event.pull_request.merged == true)
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -55,7 +54,7 @@ jobs:
         run: |
           {
             echo "### Pending work index"
-            echo "- Storage: the open Issue labeled `bootstrap:state`"
+            echo '- Storage: the open Issue labeled `bootstrap:state`'
             echo "- Routine state-Issue events are excluded; close/delete/edit/unlabel events are admitted for recovery."
             echo "- This is an eventually consistent read model, not a real-time event ledger."
           } >> "$GITHUB_STEP_SUMMARY"
