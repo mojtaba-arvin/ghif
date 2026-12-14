@@ -90,13 +90,9 @@ and disposable Kotlin/Swift adapter run
 [#49055387323](https://github.com/mojtaba-arvin/ghif/actions/runs/49055387323)
 passed.
 
-Remaining: CRY-001..016 live acceptance; canonical/wrong/cross-context receipt
-behavior, digest-at-rest and constant-time review; application/edge log
-redaction; external alert delivery and operator runbooks; and operational key
-custody, overlap/retirement and emergency-compromise drills. Provider erasure
-and backup expiry require separate authoritative evidence. Keep contract gate
-#20 and Ghif issue #193 open; these implementation slices are not Production
-Acceptance or stable-v1 approval.
+See [CRY_CONFORMANCE_MATRIX.md](CRY_CONFORMANCE_MATRIX.md) for the current vector-to-test mapping. Go integration coverage now exercises canonical receipt decoding, keyed digest persistence, cross-subject binding, per-IP/receipt/network/global abuse controls, adaptive throttling, receipt-key overlap/retirement, and cursor tamper/scope/expiry/rotation. The live Kotlin/Swift adapter workflow remains a separate evidence layer and does not yet execute the CRY vector IDs.
+
+Remaining: CRY-008 emergency-compromise audit/alert and operator drill; CRY-016 edge proxy/load-balancer redaction proof; explicit CRY vector execution through Kotlin and Swift adapters with per-vector counts; external alert delivery and tested operator runbooks; and operator-owned production key custody. Provider erasure and backup expiry require separate authoritative evidence. Keep contract gate #20 and Ghif issue #193 open; these implementation tests are not Production Acceptance or stable-v1 approval.
 
 
-The current Ghif main SHA is `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`. Exact-current-main disposable adapter run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed 50/50 applicable cases in Kotlin and 50/50 in Swift, but did not execute CRY-001..016 or verify production alert delivery, log redaction or operational key custody. This run is not receipt-cryptography Production Acceptance.
+Historical exact-main adapter run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed 50/50 applicable cases in Kotlin and 50/50 in Swift at the SHA recorded in that run. It did not execute CRY-001..016 and is not evidence for the current main SHA or receipt-cryptography Production Acceptance. Use the exact source SHA, contract SHA and immutable image digests recorded in each subsequent live-conformance run.
