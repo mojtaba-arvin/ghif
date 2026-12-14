@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -169,8 +168,9 @@ func TestWorkerDispatchesOnlyVerifiedBytesAndPollsProviderCompletion(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.State != "completed" || result.SHA256 == "" || !bytes.Contains(result.Result, []byte("transcript_id")) || !bytes.Contains(result.Result, []byte("cccccccc-cccc-4ccc-8ccc-cccccccccccc")) {
-		t.Fatalf("completed transcript result was not persisted: %+v", result)
+	if result.State != "completed" || result.SHA256 == "" || result.Result == nil ||
+		result.Result.Language != "fa-IR" || result.Result.Text != "" || len(result.Result.Segments) != 0 {
+		t.Fatalf("completed public transcript projection was not persisted: %+v", result)
 	}
 	other := insertProcessingRecording(t, ctx, pool, "accepted")
 	if _, err = repository.GetRecordingResult(ctx, recording.ID, other.UserID, other.DeviceID); !errors.Is(err, ErrRecordingNotFound) {
@@ -326,13 +326,12 @@ func TestWorkerFetchesAndPersistsEveryTranscriptPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var decoded map[string]any
-	if err = json.Unmarshal(stored.Result, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	segments, ok := decoded["segments"].([]any)
-	if !ok || len(segments) != 101 {
-		t.Fatalf("persisted transcript lost pages: segments=%d", len(segments))
+	if stored.Result == nil || len(stored.Result.Segments) != 101 {
+		segments := 0
+		if stored.Result != nil {
+			segments = len(stored.Result.Segments)
+		}
+		t.Fatalf("persisted transcript lost pages in the public projection: segments=%d", segments)
 	}
 	var originalHash string
 	if err = pool.QueryRow(ctx, "SELECT result_sha256 FROM processing_results WHERE job_id=$1", job.ID).Scan(&originalHash); err != nil {

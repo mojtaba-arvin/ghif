@@ -214,6 +214,265 @@
       "body": {
         "error": "rate_limited"
       }
+    },
+    {
+      "name": "recording-upload-create-request",
+      "path": "/v1/recordings/uploads",
+      "method": "post",
+      "direction": "request",
+      "body": {
+        "content_type": "audio/wav",
+        "expected_size": 44,
+        "expected_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "duration_ms": 1000
+      }
+    },
+    {
+      "name": "recording-upload-create-response",
+      "path": "/v1/recordings/uploads",
+      "method": "post",
+      "direction": "response",
+      "status": "201",
+      "body": {
+        "id": "00000000-0000-4000-8000-000000000101",
+        "recording_id": "00000000-0000-4000-8000-000000000102",
+        "status": "open",
+        "content_type": "audio/wav",
+        "expected_size": 44,
+        "expected_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "part_size": 8388608,
+        "expected_parts": 1,
+        "expires_at": "2026-12-14T13:00:00Z",
+        "created_at": "2026-12-14T12:00:00Z"
+      }
+    },
+    {
+      "name": "recording-upload-part-request",
+      "path": "/v1/recordings/uploads/{sessionID}/parts/{partNumber}",
+      "method": "put",
+      "direction": "request",
+      "body": "synthetic-wav-part-bytes"
+    },
+    {
+      "name": "recording-upload-part-response",
+      "path": "/v1/recordings/uploads/{sessionID}/parts/{partNumber}",
+      "method": "put",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "part_number": 1,
+        "size": 44,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "stored"
+      }
+    },
+    {
+      "name": "recording-upload-session-response",
+      "path": "/v1/recordings/uploads/{sessionID}",
+      "method": "get",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "session": {
+          "id": "00000000-0000-4000-8000-000000000101",
+          "recording_id": "00000000-0000-4000-8000-000000000102",
+          "status": "open",
+          "content_type": "audio/wav",
+          "expected_size": 44,
+          "expected_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "part_size": 8388608,
+          "expected_parts": 1,
+          "expires_at": "2026-12-14T13:00:00Z",
+          "created_at": "2026-12-14T12:00:00Z"
+        },
+        "parts": [
+          {
+            "part_number": 1,
+            "size": 44,
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "status": "stored"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recording-upload-finalize-response",
+      "path": "/v1/recordings/uploads/{sessionID}/finalize",
+      "method": "post",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "id": "00000000-0000-4000-8000-000000000102",
+        "status": "uploaded",
+        "content_type": "audio/wav",
+        "size": 44,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "duration_ms": 1000,
+        "created_at": "2026-12-14T12:00:00Z",
+        "uploaded_at": "2026-12-14T12:00:00Z"
+      }
+    },
+    {
+      "name": "recording-upload-cancel-response",
+      "path": "/v1/recordings/uploads/{sessionID}",
+      "method": "delete",
+      "direction": "response",
+      "status": "204",
+      "body": null
+    },
+    {
+      "name": "recording-list-response",
+      "path": "/v1/recordings",
+      "method": "get",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "recordings": [
+          {
+            "id": "00000000-0000-4000-8000-000000000102",
+            "status": "uploaded",
+            "content_type": "audio/wav",
+            "size": 44,
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "duration_ms": 1000,
+            "created_at": "2026-12-14T12:00:00Z",
+            "uploaded_at": "2026-12-14T12:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recording-detail-response",
+      "path": "/v1/recordings/{recordingID}",
+      "method": "get",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "id": "00000000-0000-4000-8000-000000000102",
+        "status": "uploaded",
+        "content_type": "audio/wav",
+        "size": 44,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "duration_ms": 1000,
+        "created_at": "2026-12-14T12:00:00Z",
+        "uploaded_at": "2026-12-14T12:00:00Z"
+      }
+    },
+    {
+      "name": "recording-delete-response",
+      "path": "/v1/recordings/{recordingID}",
+      "method": "delete",
+      "direction": "response",
+      "status": "202",
+      "body": null
+    },
+    {
+      "name": "recording-validation-response",
+      "path": "/v1/recording-validations/{recordingID}",
+      "method": "get",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "recording_id": "00000000-0000-4000-8000-000000000102",
+        "state": "accepted",
+        "declared_content_type": "audio/wav",
+        "declared_duration_ms": 1000,
+        "verified_content_type": "audio/wav",
+        "container_format": "wav",
+        "codec": "pcm_s16le",
+        "sample_rate": 16000,
+        "channels": 1,
+        "bits_per_sample": 16,
+        "verified_duration_ms": 1000,
+        "data_bytes": 44,
+        "metadata_bytes": 0,
+        "content_type_mismatch": false,
+        "duration_mismatch": false,
+        "validated_at": "2026-12-14T12:00:00Z"
+      }
+    },
+    {
+      "name": "recording-events-response",
+      "path": "/v1/recording-events/{recordingID}",
+      "method": "get",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "events": [
+          {
+            "event_type": "created",
+            "to_status": "uploading",
+            "actor_type": "user",
+            "created_at": "2026-12-14T12:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recording-processing-status-response",
+      "path": "/v1/recordings/{recordingID}/processing",
+      "method": "get",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "recording_id": "00000000-0000-4000-8000-000000000102",
+        "state": "pending",
+        "updated_at": "2026-12-14T12:00:00Z"
+      }
+    },
+    {
+      "name": "recording-processing-result-pending-response",
+      "path": "/v1/recordings/{recordingID}/processing/result",
+      "method": "get",
+      "direction": "response",
+      "status": "202",
+      "body": {
+        "recording_id": "00000000-0000-4000-8000-000000000102",
+        "state": "pending"
+      }
+    },
+    {
+      "name": "recording-processing-result-completed-response",
+      "path": "/v1/recordings/{recordingID}/processing/result",
+      "method": "get",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "recording_id": "00000000-0000-4000-8000-000000000102",
+        "state": "completed",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "result": {
+          "language": "en",
+          "text": "hello world",
+          "speakers": [
+            {
+              "label": "Speaker 1",
+              "confidence": 0.9
+            }
+          ],
+          "segments": [
+            {
+              "start_ms": 0,
+              "end_ms": 1100,
+              "text": "hello world",
+              "speaker_label": "Speaker 1",
+              "words": [
+                {
+                  "start_ms": 0,
+                  "end_ms": 500,
+                  "text": "hello"
+                },
+                {
+                  "start_ms": 600,
+                  "end_ms": 1100,
+                  "text": "world"
+                }
+              ]
+            }
+          ],
+          "total_segments": 1
+        }
+      }
     }
   ]
 }

@@ -38,12 +38,88 @@ type StoredTranscriptResult struct {
 	TotalSegments int                 `json:"total_segments"`
 }
 
+type PublicTranscriptResult struct {
+	Language      string                    `json:"language"`
+	Text          string                    `json:"text"`
+	Speakers      []PublicTranscriptSpeaker `json:"speakers"`
+	Segments      []PublicTranscriptSegment `json:"segments"`
+	TotalSegments int                       `json:"total_segments"`
+}
+
+type PublicTranscriptSpeaker struct {
+	Label      string   `json:"label"`
+	Confidence *float64 `json:"confidence,omitempty"`
+}
+
+type PublicTranscriptSegment struct {
+	StartMS      int64                  `json:"start_ms"`
+	EndMS        int64                  `json:"end_ms"`
+	Text         string                 `json:"text"`
+	Confidence   *float64               `json:"confidence,omitempty"`
+	SpeakerLabel *string                `json:"speaker_label,omitempty"`
+	Words        []PublicTranscriptWord `json:"words"`
+}
+
+type PublicTranscriptWord struct {
+	StartMS    int64    `json:"start_ms"`
+	EndMS      int64    `json:"end_ms"`
+	Text       string   `json:"text"`
+	Confidence *float64 `json:"confidence,omitempty"`
+}
+
 type RecordingResult struct {
-	RecordingID string          `json:"recording_id"`
-	State       string          `json:"state"`
-	ErrorCode   string          `json:"error_code,omitempty"`
-	Result      json.RawMessage `json:"result,omitempty"`
-	SHA256      string          `json:"sha256,omitempty"`
+	RecordingID string                  `json:"recording_id"`
+	State       string                  `json:"state"`
+	ErrorCode   string                  `json:"error_code,omitempty"`
+	Result      *PublicTranscriptResult `json:"result,omitempty"`
+	SHA256      string                  `json:"sha256,omitempty"`
+}
+
+func projectTranscriptResult(stored StoredTranscriptResult) (*PublicTranscriptResult, error) {
+	labels := make(map[string]string, len(stored.Speakers))
+	projected := &PublicTranscriptResult{
+		Language: stored.Language, Text: stored.Text,
+		Speakers:      make([]PublicTranscriptSpeaker, 0, len(stored.Speakers)),
+		Segments:      make([]PublicTranscriptSegment, 0, len(stored.Segments)),
+		TotalSegments: stored.TotalSegments,
+	}
+	for index, speaker := range stored.Speakers {
+		label := strings.TrimSpace(speaker.Label)
+		if label == "" {
+			label = fmt.Sprintf("Speaker %d", index+1)
+		}
+		if speaker.SpeakerID == "" {
+			return nil, ErrInvalidProviderResponse
+		}
+		if _, exists := labels[speaker.SpeakerID]; exists {
+			return nil, ErrInvalidProviderResponse
+		}
+		labels[speaker.SpeakerID] = label
+		projected.Speakers = append(projected.Speakers, PublicTranscriptSpeaker{
+			Label: label, Confidence: speaker.Confidence,
+		})
+	}
+	for _, segment := range stored.Segments {
+		var speakerLabel *string
+		if segment.SpeakerID != nil {
+			label, exists := labels[*segment.SpeakerID]
+			if !exists {
+				return nil, ErrInvalidProviderResponse
+			}
+			speakerLabel = &label
+		}
+		words := make([]PublicTranscriptWord, 0, len(segment.Words))
+		for _, word := range segment.Words {
+			words = append(words, PublicTranscriptWord{
+				StartMS: word.StartMS, EndMS: word.EndMS, Text: word.Text, Confidence: word.Confidence,
+			})
+		}
+		projected.Segments = append(projected.Segments, PublicTranscriptSegment{
+			StartMS: segment.StartMS, EndMS: segment.EndMS, Text: segment.Text,
+			Confidence: segment.Confidence, SpeakerLabel: speakerLabel, Words: words,
+		})
+	}
+	return projected, nil
 }
 
 func (r *Repository) SaveResultAndSucceed(
@@ -218,8 +294,15 @@ func (r *Repository) GetRecordingResult(ctx context.Context, recordingID, userID
 		if hex.EncodeToString(actualHash[:]) != strings.TrimSpace(*resultHash) {
 			return RecordingResult{}, ErrResultIntegrityMismatch
 		}
+		var stored StoredTranscriptResult
+		if err = json.Unmarshal(rawResult, &stored); err != nil {
+			return RecordingResult{}, ErrInvalidProviderResponse
+		}
+		response.Result, err = projectTranscriptResult(stored)
+		if err != nil {
+			return RecordingResult{}, err
+		}
 		response.State = "completed"
-		response.Result = append(json.RawMessage(nil), rawResult...)
 		response.SHA256 = strings.TrimSpace(*resultHash)
 		requestID, idErr := newUUID()
 		if idErr != nil {
