@@ -763,7 +763,7 @@ func TestRemoteVaultReceiptRateLimitsUseHMACBuckets(t *testing.T) {
 		t.Fatalf("expected per-receipt status limit, got %v", err)
 	}
 
-	const ipRemoteAddr = "203.0.113.45:4321"
+	const ipRemoteAddr = "10.193.1.45:4321"
 	for i := 0; i < 60; i++ {
 		candidate := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{byte(i + 1)}, 32))
 		if err := service.CheckRemoteVaultReceiptStatusRateLimit(ctx, ipRemoteAddr, candidate); err != nil {
@@ -775,7 +775,7 @@ func TestRemoteVaultReceiptRateLimitsUseHMACBuckets(t *testing.T) {
 		t.Fatalf("expected per-ip status limit, got %v", err)
 	}
 
-	const invalidRemoteAddr = "203.0.113.46:4321"
+	const invalidRemoteAddr = "10.193.2.46:4321"
 	for i := 0; i < 10; i++ {
 		if err := service.RecordRemoteVaultInvalidReceiptAttempt(ctx, invalidRemoteAddr); err != nil {
 			t.Fatalf("invalid receipt attempt %d was unexpectedly limited: %v", i+1, err)
@@ -869,9 +869,9 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 		return recorder
 	}
 
-	malformed := call("203.0.113.70:4321", "not-a-canonical-receipt")
+	malformed := call("10.193.3.70:4321", "not-a-canonical-receipt")
 	unknownReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x55}, 32))
-	unknown := call("203.0.113.71:4321", unknownReceipt)
+	unknown := call("10.193.4.71:4321", unknownReceipt)
 	if malformed.Code != http.StatusUnauthorized || unknown.Code != http.StatusUnauthorized {
 		t.Fatalf("malformed and unknown receipts must have the same status, got malformed=%d unknown=%d", malformed.Code, unknown.Code)
 	}
