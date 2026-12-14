@@ -709,7 +709,7 @@ func TestRemoteVaultAccountDeletionReceiptProjection(t *testing.T) {
 		t.Fatalf("receipt-authorized conflicting retry=%d body=%s, want 409", conflictResponse.Code, conflictResponse.Body.String())
 	}
 
-	poll := httptest.NewRequest(http.MethodGet, "/remote-vault/v1/account/deletion", nil)
+	poll := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
 	poll.Header.Set("X-Deletion-Receipt", receipt)
 	pollResponse := httptest.NewRecorder()
 	handler.ServeHTTP(pollResponse, poll)
