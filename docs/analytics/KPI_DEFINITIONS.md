@@ -1,6 +1,6 @@
-# Mobile telemetry KPI definitions (draft 1)
+# Mobile telemetry KPI definitions (stable v1 candidate)
 
-Status: draft contract for issue #175. These definitions are intentionally conservative: each metric names its source and what it cannot prove.
+Status: stable v1 `1.0.0` candidate for issue #175. Android's bounded queue/authenticated sender (PR #280) and iOS's bounded queue/authenticated sender (PR #281) are merged with draft-contract consumer tests passing; stable telemetry client pins follow publication. This does not imply production activation, store installs or APNs/FCM delivery.
 
 ## Event and identity rules
 
@@ -47,7 +47,7 @@ The cohort key is the account's first accepted `app_opened` timestamp, using the
 
 ## Aggregate reporting API
 
-The draft reporting endpoint is `GET /v1/telemetry/kpis`. It is available only when `GHIF_MOBILE_TELEMETRY_ENABLED=true` and uses a separate operator-provisioned `GHIF_TELEMETRY_OPERATOR_KEY` (32-byte high-entropy base64url secret), never a mobile-user access token. The key is compared in constant time and is never logged or returned.
+The candidate reporting endpoint is `GET /v1/telemetry/kpis`. It is available only when `GHIF_MOBILE_TELEMETRY_ENABLED=true` and uses a separate operator-provisioned `GHIF_TELEMETRY_OPERATOR_KEY` (32-byte high-entropy base64url secret), never a mobile-user access token. The key is compared in constant time and is never logged or returned.
 
 - Required `from` and `to` timestamps define a maximum 400-day window.
 - Optional `group_by` accepts only `date`, `platform` and `app_version`.
