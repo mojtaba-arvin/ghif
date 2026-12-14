@@ -48,7 +48,7 @@ jobs:
         run: |
           {
             echo "### Pending work index"
-            echo "- Storage: the open Issue labeled `bootstrap:state`"
-            echo "- Manual refresh request: `${{ inputs.request_id }}`"
+            echo '- Storage: the open Issue labeled `bootstrap:state`'
+            echo '- Manual refresh request: `${{ inputs.request_id }}`'
             echo "- The state Issue is machine-maintained and is not an event trigger."
           } >> "$GITHUB_STEP_SUMMARY"
