@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1140,5 +1141,76 @@ func TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects(t *testing.T) {
 	firstLookup, err := service.GetAccountDeletionStatus(ctx, receipt)
 	if err != nil || firstLookup.DeletionID != firstStatus.DeletionID {
 		t.Fatalf("original receipt binding changed: status=%+v err=%v", firstLookup, err)
+	}
+}
+
+
+func TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	firstTokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0146", "192.0.2.146", nil)
+	secondTokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0147", "192.0.2.147", nil)
+	first, err := service.Authenticate(ctx, firstTokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.Authenticate(ctx, secondTokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	receiptBytes := bytes.Repeat([]byte{0x62}, 32)
+	receipt := base64.RawURLEncoding.EncodeToString(receiptBytes)
+	type result struct {
+		userID string
+		err    error
+	}
+	results := make(chan result, 2)
+	var group sync.WaitGroup
+	for _, userID := range []string{first.UserID, second.UserID} {
+		group.Add(1)
+		go func(id string) {
+			defer group.Done()
+			_, requestErr := service.RequestRemoteVaultAccountDeletion(ctx, id, receipt, "cross-subject-concurrent-"+id)
+			results <- result{userID: id, err: requestErr}
+		}(userID)
+	}
+	group.Wait()
+	close(results)
+
+	var winnerID, loserID string
+	successes, rejected := 0, 0
+	for result := range results {
+		switch {
+		case result.err == nil:
+			successes++
+			winnerID = result.userID
+		case errors.Is(result.err, ErrDeletionReceiptInvalid):
+			rejected++
+			loserID = result.userID
+		default:
+			t.Fatalf("concurrent receipt request for %s returned unexpected error: %v", result.userID, result.err)
+		}
+	}
+	if successes != 1 || rejected != 1 || winnerID == "" || loserID == "" {
+		t.Fatalf("receipt ownership results: successes=%d rejected=%d winner=%q loser=%q", successes, rejected, winnerID, loserID)
+	}
+
+	digest := remoteVaultReceiptDigest(service.remoteVaultReceiptKey, receiptBytes)
+	var receiptRows, loserRows, loserSessions int
+	var loserState string
+	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM account_deletion_requests WHERE receipt_hash=$1", digest).Scan(&receiptRows); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM account_deletion_requests WHERE user_id=$1", loserID).Scan(&loserRows); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.repository.pool.QueryRow(ctx, "SELECT deletion_state FROM users WHERE id=$1", loserID).Scan(&loserState); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM sessions WHERE user_id=$1", loserID).Scan(&loserSessions); err != nil {
+		t.Fatal(err)
+	}
+	if receiptRows != 1 || loserRows != 0 || loserState != "active" || loserSessions == 0 {
+		t.Fatalf("concurrent receipt reuse was not isolated: receipt_rows=%d loser_rows=%d loser_state=%q loser_sessions=%d", receiptRows, loserRows, loserState, loserSessions)
 	}
 }
