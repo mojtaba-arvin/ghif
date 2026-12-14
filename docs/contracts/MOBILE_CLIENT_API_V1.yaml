@@ -3,9 +3,10 @@ info:
   title: Ghif Mobile Client API
   version: 1.0.0
   description: |
-    Stable v1 client-facing contract for Android and iOS authentication and device
-    lifecycle. Ghif owns identity, sessions, devices and account deletion. This
-    contract does not expose database models or depend on Remote Vault.
+    Stable v1 client-facing contract for Android and iOS authentication, device
+    lifecycle, recording upload, processing status and user-facing transcript
+    results. Ghif owns identity, sessions, devices, media lifecycle and stable
+    result projections. Engine/provider identifiers and schemas are private.
     OTP delivery in CI uses a fake provider; real SMS delivery is operator-managed.
     Within /v1, additive optional fields and operations are backward compatible.
     Removing or changing the meaning of an existing field, operation or status
@@ -18,6 +19,8 @@ tags:
   - name: Authentication
   - name: Devices
   - name: Account
+  - name: Recordings
+  - name: Processing
 paths:
   /v1/auth/otp/challenges:
     post:
@@ -289,6 +292,274 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /v1/recordings/uploads:
+    post:
+      tags: [Recordings]
+      operationId: createRecordingUpload
+      security: [{bearerAuth: []}]
+      summary: Create an owner- and device-scoped upload session
+      description: Idempotency-Key is scoped to the authenticated owner. Ghif verifies the uploaded bytes, checksum, media header and duration before dispatch. Current VoxPipe dispatch accepts verified audio/wav.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, minLength: 8, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateRecordingUploadRequest'}
+      responses:
+        '201':
+          description: Upload session created or idempotently replayed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UploadSession'}
+        '400': {$ref: '#/components/responses/RecordingInvalidRequest'}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '409': {$ref: '#/components/responses/RecordingConflict'}
+        '413': {$ref: '#/components/responses/RecordingTooLarge'}
+        '429': {$ref: '#/components/responses/RecordingQuotaExceeded'}
+        '503': {$ref: '#/components/responses/RecordingUnavailable'}
+  /v1/recordings/uploads/{sessionID}/parts/{partNumber}:
+    put:
+      tags: [Recordings]
+      operationId: uploadRecordingPart
+      security: [{bearerAuth: []}]
+      summary: Upload one checksummed recording part
+      description: Exact-size binary part; X-Part-SHA256 is the lowercase hexadecimal SHA-256. Identical retries return the durable receipt; conflicting retries fail.
+      parameters:
+        - name: sessionID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: partNumber
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+        - name: X-Part-SHA256
+          in: header
+          required: true
+          schema: {type: string, pattern: '^[a-f0-9]{64}$'}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, minLength: 16}
+      responses:
+        '200':
+          description: Durable part receipt
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UploadPartReceipt'}
+        '400': {$ref: '#/components/responses/RecordingInvalidRequest'}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '404': {$ref: '#/components/responses/RecordingNotFound'}
+        '408': {$ref: '#/components/responses/RecordingRequestTimeout'}
+        '409': {$ref: '#/components/responses/RecordingConflict'}
+        '413': {$ref: '#/components/responses/RecordingTooLarge'}
+        '422': {$ref: '#/components/responses/RecordingValidationFailed'}
+        '503': {$ref: '#/components/responses/RecordingUnavailable'}
+  /v1/recordings/uploads/{sessionID}:
+    get:
+      tags: [Recordings]
+      operationId: getRecordingUpload
+      security: [{bearerAuth: []}]
+      summary: Read an owned upload session and durable part receipts
+      parameters:
+        - name: sessionID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Upload session and stored parts
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UploadSessionWithParts'}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '404': {$ref: '#/components/responses/RecordingNotFound'}
+    delete:
+      tags: [Recordings]
+      operationId: cancelRecordingUpload
+      security: [{bearerAuth: []}]
+      summary: Cancel an owned upload session
+      parameters:
+        - name: sessionID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204': {description: Upload session cancelled}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '404': {$ref: '#/components/responses/RecordingNotFound'}
+        '409': {$ref: '#/components/responses/RecordingConflict'}
+  /v1/recordings/uploads/{sessionID}/finalize:
+    post:
+      tags: [Recordings]
+      operationId: finalizeRecordingUpload
+      security: [{bearerAuth: []}]
+      summary: Verify and finalize an uploaded recording
+      description: Retry-safe finalization verifies durable parts, assembles the original media, validates actual format/duration/hash, and commits the uploaded state with its processing outbox work.
+      parameters:
+        - name: sessionID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Recording finalized
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Recording'}
+        '202':
+          description: Finalization is still being recovered or completed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Recording'}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '404': {$ref: '#/components/responses/RecordingNotFound'}
+        '409': {$ref: '#/components/responses/RecordingConflict'}
+        '422': {$ref: '#/components/responses/RecordingValidationFailed'}
+        '503': {$ref: '#/components/responses/RecordingUnavailable'}
+  /v1/recordings:
+    get:
+      tags: [Recordings]
+      operationId: listRecordings
+      security: [{bearerAuth: []}]
+      summary: List recordings owned by the authenticated account and device
+      responses:
+        '200':
+          description: Owner-scoped recording list
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RecordingList'}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '503': {$ref: '#/components/responses/RecordingUnavailable'}
+  /v1/recordings/{recordingID}:
+    get:
+      tags: [Recordings]
+      operationId: getRecording
+      security: [{bearerAuth: []}]
+      summary: Read one owned recording
+      parameters:
+        - name: recordingID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Ghif-owned recording projection
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Recording'}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '404': {$ref: '#/components/responses/RecordingNotFound'}
+    delete:
+      tags: [Recordings]
+      operationId: deleteRecording
+      security: [{bearerAuth: []}]
+      summary: Request deletion of an owned recording
+      description: Deletion is fenced against concurrent processing. Accepted does not claim external provider or backup erasure.
+      parameters:
+        - name: recordingID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '202': {description: Deletion accepted; the resource is no longer readable}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '404': {$ref: '#/components/responses/RecordingNotFound'}
+        '409': {$ref: '#/components/responses/RecordingConflict'}
+        '503': {$ref: '#/components/responses/RecordingUnavailable'}
+  /v1/recording-validations/{recordingID}:
+    get:
+      tags: [Recordings]
+      operationId: getRecordingValidation
+      security: [{bearerAuth: []}]
+      summary: Read Ghif's verified media validation result
+      parameters:
+        - name: recordingID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Verified media facts and validation outcome
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RecordingMediaValidation'}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '404': {$ref: '#/components/responses/RecordingNotFound'}
+        '503': {$ref: '#/components/responses/RecordingUnavailable'}
+  /v1/recording-events/{recordingID}:
+    get:
+      tags: [Recordings]
+      operationId: listRecordingEvents
+      security: [{bearerAuth: []}]
+      summary: Read lifecycle events for an owned recording
+      parameters:
+        - name: recordingID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Recording lifecycle events
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RecordingEventList'}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '404': {$ref: '#/components/responses/RecordingNotFound'}
+        '503': {$ref: '#/components/responses/RecordingUnavailable'}
+  /v1/recordings/{recordingID}/processing:
+    get:
+      tags: [Processing]
+      operationId: getRecordingProcessingStatus
+      security: [{bearerAuth: []}]
+      summary: Read stable Ghif processing status for an owned recording
+      description: Hides provider names, provider session/job IDs, workflow versions and internal queue states. States are not_enqueued, pending, completed, failed or cancelled.
+      parameters:
+        - name: recordingID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Stable Ghif processing status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RecordingProcessingStatus'}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '404': {$ref: '#/components/responses/RecordingNotFound'}
+        '503': {$ref: '#/components/responses/RecordingUnavailable'}
+  /v1/recordings/{recordingID}/processing/result:
+    get:
+      tags: [Processing]
+      operationId: getRecordingProcessingResult
+      security: [{bearerAuth: []}]
+      summary: Read stable Ghif transcript result for an owned recording
+      description: Pending results return 202. Completed results expose only language, text, speaker labels, time-bounded segments and words; engine/provider identifiers and schema metadata are private.
+      parameters:
+        - name: recordingID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Completed, failed or cancelled result projection
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RecordingProcessingResult'}
+        '202':
+          description: Processing is not yet complete
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RecordingProcessingResult'}
+        '401': {$ref: '#/components/responses/RecordingUnauthorized'}
+        '404': {$ref: '#/components/responses/RecordingNotFound'}
+        '503': {$ref: '#/components/responses/RecordingUnavailable'}
+
 components:
   securitySchemes:
     bearerAuth:
@@ -325,6 +596,51 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/AuthError'
+    RecordingInvalidRequest:
+      description: Invalid upload metadata or request headers
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RecordingError'}
+    RecordingUnauthorized:
+      description: Missing, expired, revoked or invalid Ghif session
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RecordingError'}
+    RecordingNotFound:
+      description: Resource not found for the authenticated owner/device
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RecordingError'}
+    RecordingConflict:
+      description: Upload or recording lifecycle conflict
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RecordingError'}
+    RecordingTooLarge:
+      description: Upload exceeds configured size
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RecordingError'}
+    RecordingRequestTimeout:
+      description: Request body was interrupted or timed out
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RecordingError'}
+    RecordingValidationFailed:
+      description: Checksum or actual media validation failed
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RecordingError'}
+    RecordingQuotaExceeded:
+      description: Per-user staged upload quota reached
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RecordingError'}
+    RecordingUnavailable:
+      description: Ghif database, object storage or processing projection unavailable
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RecordingError'}
   schemas:
     OtpChallengeRequest:
       type: object
@@ -465,6 +781,181 @@ components:
         completed_at:
           type: [string, 'null']
           format: date-time
+    CreateRecordingUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [content_type, expected_size, expected_sha256, duration_ms]
+      properties:
+        content_type:
+          type: string
+          enum: [audio/aac, audio/amr, audio/flac, audio/mp4, audio/mpeg, audio/ogg, audio/wav, audio/webm]
+        expected_size: {type: integer, minimum: 16, maximum: 536870912}
+        expected_sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+        duration_ms: {type: integer, minimum: 1, maximum: 14400000}
+    UploadSession:
+      type: object
+      additionalProperties: false
+      required: [id, recording_id, status, content_type, expected_size, expected_sha256, part_size, expected_parts, expires_at, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        recording_id: {type: string, format: uuid}
+        status: {type: string, enum: [created, open, uploading, finalizing, completed, cancelled, expired, failed]}
+        content_type: {type: string}
+        expected_size: {type: integer, minimum: 16}
+        expected_sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+        part_size: {type: integer, minimum: 16}
+        expected_parts: {type: integer, minimum: 1}
+        expires_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+    UploadPartReceipt:
+      type: object
+      additionalProperties: false
+      required: [part_number, size, sha256, status]
+      properties:
+        part_number: {type: integer, minimum: 1}
+        size: {type: integer, minimum: 1}
+        sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+        status: {type: string, const: stored}
+    UploadSessionWithParts:
+      type: object
+      additionalProperties: false
+      required: [session, parts]
+      properties:
+        session: {$ref: '#/components/schemas/UploadSession'}
+        parts:
+          type: array
+          items: {$ref: '#/components/schemas/UploadPartReceipt'}
+    Recording:
+      type: object
+      additionalProperties: false
+      required: [id, status, content_type, size, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string}
+        content_type: {type: string}
+        size: {type: integer, minimum: 0}
+        sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+        duration_ms: {type: integer, minimum: 0}
+        created_at: {type: string, format: date-time}
+        uploaded_at: {type: [string, 'null'], format: date-time}
+        deleted_at: {type: [string, 'null'], format: date-time}
+    RecordingList:
+      type: object
+      additionalProperties: false
+      required: [recordings]
+      properties:
+        recordings:
+          type: array
+          items: {$ref: '#/components/schemas/Recording'}
+    RecordingMediaValidation:
+      type: object
+      additionalProperties: false
+      required: [recording_id, state, declared_content_type, content_type_mismatch, duration_mismatch, validated_at]
+      properties:
+        recording_id: {type: string, format: uuid}
+        state: {type: string}
+        declared_content_type: {type: string}
+        declared_duration_ms: {type: [integer, 'null'], minimum: 0}
+        verified_content_type: {type: string}
+        container_format: {type: string}
+        codec: {type: string}
+        sample_rate: {type: integer, minimum: 0}
+        channels: {type: integer, minimum: 0}
+        bits_per_sample: {type: integer, minimum: 0}
+        verified_duration_ms: {type: integer, minimum: 0}
+        data_bytes: {type: integer, minimum: 0}
+        metadata_bytes: {type: integer, minimum: 0}
+        content_type_mismatch: {type: boolean}
+        duration_mismatch: {type: boolean}
+        error_code: {type: string}
+        validated_at: {type: string, format: date-time}
+    RecordingEvent:
+      type: object
+      additionalProperties: false
+      required: [event_type, to_status, actor_type, created_at]
+      properties:
+        event_type: {type: string}
+        from_status: {type: string}
+        to_status: {type: string}
+        actor_type: {type: string}
+        created_at: {type: string, format: date-time}
+    RecordingEventList:
+      type: object
+      additionalProperties: false
+      required: [events]
+      properties:
+        events:
+          type: array
+          items: {$ref: '#/components/schemas/RecordingEvent'}
+    RecordingProcessingStatus:
+      type: object
+      additionalProperties: false
+      required: [recording_id, state]
+      properties:
+        recording_id: {type: string, format: uuid}
+        state: {type: string, enum: [not_enqueued, pending, completed, failed, cancelled]}
+        updated_at: {type: string, format: date-time}
+    PublicTranscriptSpeaker:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label: {type: string}
+        confidence: {type: number, minimum: 0, maximum: 1}
+    PublicTranscriptWord:
+      type: object
+      additionalProperties: false
+      required: [start_ms, end_ms, text]
+      properties:
+        start_ms: {type: integer, minimum: 0}
+        end_ms: {type: integer, minimum: 1}
+        text: {type: string}
+        confidence: {type: number, minimum: 0, maximum: 1}
+    PublicTranscriptSegment:
+      type: object
+      additionalProperties: false
+      required: [start_ms, end_ms, text, words]
+      properties:
+        start_ms: {type: integer, minimum: 0}
+        end_ms: {type: integer, minimum: 1}
+        text: {type: string}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        speaker_label: {type: string}
+        words:
+          type: array
+          items: {$ref: '#/components/schemas/PublicTranscriptWord'}
+    PublicTranscriptResult:
+      type: object
+      additionalProperties: false
+      required: [language, text, speakers, segments, total_segments]
+      properties:
+        language: {type: string}
+        text: {type: string}
+        speakers:
+          type: array
+          items: {$ref: '#/components/schemas/PublicTranscriptSpeaker'}
+        segments:
+          type: array
+          items: {$ref: '#/components/schemas/PublicTranscriptSegment'}
+        total_segments: {type: integer, minimum: 0}
+    RecordingProcessingResult:
+      type: object
+      additionalProperties: false
+      required: [recording_id, state]
+      properties:
+        recording_id: {type: string, format: uuid}
+        state: {type: string, enum: [not_enqueued, pending, completed, failed, cancelled]}
+        error_code: {type: string}
+        result: {$ref: '#/components/schemas/PublicTranscriptResult'}
+        sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+    RecordingError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [invalid_request, unauthorized, not_found, state_conflict, quota_exceeded, request_timeout, too_large, invalid_media, checksum_mismatch, storage_unavailable, internal_error, processing_status_unavailable, processing_result_unavailable, result_not_ready]
     AuthError:
       type: object
       additionalProperties: false
