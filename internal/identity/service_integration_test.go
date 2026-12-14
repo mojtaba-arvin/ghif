@@ -903,6 +903,64 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 	}
 }
 
+func TestRemoteVaultReceiptCanonicalEncodingRejectsInvalidInputs(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0199", "192.0.2.199", nil)
+	principal, err := service.Authenticate(ctx, tokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	canonicalZero := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0}, 32))
+	cases := []struct {
+		name           string
+		receipt        string
+		idempotencyKey string
+	}{
+		{
+			name:           "padding is rejected",
+			receipt:        base64.URLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)),
+			idempotencyKey: "remote-vault-cry-invalid-01",
+		},
+		{
+			name:           "invalid alphabet is rejected",
+			receipt:        strings.Repeat("!", 43),
+			idempotencyKey: "remote-vault-cry-invalid-02",
+		},
+		{
+			name:           "short decoded receipt is rejected",
+			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 31)),
+			idempotencyKey: "remote-vault-cry-invalid-03",
+		},
+		{
+			name:           "long decoded receipt is rejected",
+			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{3}, 33)),
+			idempotencyKey: "remote-vault-cry-invalid-04",
+		},
+		{
+			name:           "non-zero unused base64 bits are rejected",
+			receipt:        canonicalZero[:len(canonicalZero)-1] + "B",
+			idempotencyKey: "remote-vault-cry-invalid-05",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, tc.receipt, tc.idempotencyKey); !errors.Is(err, ErrDeletionReceiptInvalid) {
+				t.Fatalf("invalid receipt error = %v, want ErrDeletionReceiptInvalid", err)
+			}
+		})
+	}
+
+	var deletionCount int
+	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM account_deletion_requests WHERE user_id=$1", principal.UserID).Scan(&deletionCount); err != nil {
+		t.Fatal(err)
+	}
+	if deletionCount != 0 {
+		t.Fatalf("invalid receipt vectors created %d deletion operations, want none", deletionCount)
+	}
+}
+
 func TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts(t *testing.T) {
 	oldService, fake, ctx := newIntegrationIdentity(t)
 	oldTokens := requestAndVerify(t, oldService, fake, ctx, "+1 202 555 0141", "192.0.2.141", nil)
