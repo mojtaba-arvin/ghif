@@ -983,6 +983,9 @@ func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 			if _, err := service.RequestRemoteVaultAccountDeletion(ctx, syntheticUserID, tc.receipt, tc.idempotencyKey); !errors.Is(err, ErrDeletionReceiptInvalid) {
 				t.Fatalf("invalid receipt error = %v, want ErrDeletionReceiptInvalid", err)
 			}
+			if _, err := service.ReplayRemoteVaultAccountDeletion(ctx, tc.receipt, tc.idempotencyKey); !errors.Is(err, ErrDeletionReceiptInvalid) {
+				t.Fatalf("invalid replay receipt error = %v, want ErrDeletionReceiptInvalid", err)
+			}
 		})
 	}
 
