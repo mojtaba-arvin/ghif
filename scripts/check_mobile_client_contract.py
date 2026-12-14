@@ -72,10 +72,14 @@ def _dereference(value: Any, document: dict[str, Any], seen: frozenset[str] = fr
     return {key: _dereference(item, document, seen) for key, item in value.items()}
 
 
-def _registered_routes(http_source: str) -> set[tuple[str, str]]:
-    mobile_handler = http_source.split("func NewRemoteVaultProjectionHandler", 1)[0]
-    patterns = re.findall(r'mux\.Handle(?:Func)?\("([A-Z]+) ([^"]+)"', mobile_handler)
-    return {(method.lower(), path) for method, path in patterns}
+def _registered_routes(http_sources: list[str]) -> set[tuple[str, str]]:
+    routes: set[tuple[str, str]] = set()
+    for http_source in http_sources:
+        if "func NewRemoteVaultProjectionHandler" in http_source:
+            http_source = http_source.split("func NewRemoteVaultProjectionHandler", 1)[0]
+        patterns = re.findall(r'(?:mux|v1Routes)\.Handle(?:Func)?\("([A-Z]+) ([^"]+)"', http_source)
+        routes.update((method.lower(), path) for method, path in patterns)
+    return routes
 
 
 def _operation(spec: dict[str, Any], path: str, method: str) -> dict[str, Any]:
