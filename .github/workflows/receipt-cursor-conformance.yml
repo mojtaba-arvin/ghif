@@ -77,7 +77,6 @@ jobs:
             echo "### CRY implementation evidence"
             echo "- Ghif source SHA: $(git rev-parse HEAD)"
             echo "- Remote Vault Contract SHA: $(git -C remote-vault-contract rev-parse HEAD)"
-            echo "- Gateway request ID: ${{ inputs.gateway_request_id }}"
             echo "- Database: disposable PostgreSQL database ghif_cry"
             echo "- Scope: Go integration tests; not production acceptance or full Kotlin/Swift CRY-vector execution."
             echo "- Vector mapping: https://github.com/mojtaba-arvin/ghif/blob/$GITHUB_SHA/docs/security/CRY_CONFORMANCE_MATRIX.md"
