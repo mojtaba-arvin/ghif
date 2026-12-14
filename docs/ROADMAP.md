@@ -1,5 +1,22 @@
 # Ghif roadmap (2026-12)
 
+## Live audit correction — 2026-12-14 (mobile consumer reconciliation)
+
+Protected `main` at this branch's base is `922cf3b535841f43e48f6b4b2ed5975a0e883c3c`, after receipt-security PR #288 and evidence-refresh PR #289. The receipt-security implementation and image/attestation evidence are recorded in the preceding audit section and [RELEASE_POLICY.md](operations/RELEASE_POLICY.md).
+
+Mobile auth/device consumer acceptance has advanced:
+- Android's isolated draft adapter is merged in Android PR #264; shared deterministic contract fixtures and route/error checks are merged in Android PR #271.
+- iOS's OTP/session/device adapter is merged in iOS PR #278.
+- Both clients currently consume `1.0.0-draft.1`; stable client pin updates follow server contract publication. Neither adapter is enabled by default, and real SMS delivery remains a separate operator-owned deployment gate.
+- The previous stable API candidate PR #269 is diverged and its Gateway GH-020 update request #5753 was rejected due to merge conflicts. Its useful contract/runtime changes are being reconciled on this fresh branch from current `main` as PR #291; do not merge the stale #269 branch or rewrite its history.
+
+Mobile telemetry consumer acceptance has also advanced:
+- Android's bounded account-linked queue and authenticated batch sender are merged in Android PR #289.
+- iOS's bounded queue and authenticated batch sender are merged in iOS PR #281 at `9cb6af22b34002cda1fe245a0fb352130be727cc`; exact-head Release Preflight #49256102581 passed after rerunning the cancelled iPhone 16 Pro simulator job.
+- Both senders remain manual/opt-in and isolated from recording/import. Stable telemetry candidate PR #273 remains Draft; store-install attribution and APNs/FCM delivery receipts remain separate authoritative-source gates.
+
+Receipt security follow-up: PR #290 adds a transaction-scoped receipt-ownership lock and cross-subject reuse rejection, including a concurrent two-subject regression. It remains open pending exact-head Go/race/Compose/container and live adapter checks. This closes no additional CRY vector until merged and verified.
+
 ## Live audit correction — 2026-12-14
 
 Protected `main` is now `8754fbec7888ae796a533585074609028f61b28e` after receipt-canonicalization PR #288. PR #288 merged from exact head `29bfb09015f5f0881a58357dade2789242b81aba`; it adds strict base64url receipt rejection vectors, uniform invalid/unknown receipt status behavior, replay/request rejection, and no-operation side-effect assertions. Exact-head policy run [#49262575878](https://github.com/mojtaba-arvin/ghif/actions/runs/49262575878) passed Go/race/integration, Compose, multi-architecture container images, branch/commit policy and the aggregate gate. Live Kotlin/Swift adapter run [#49262575992](https://github.com/mojtaba-arvin/ghif/actions/runs/49262575992) passed. This closes only the CRY-002/CRY-003 test slice; CRY-001..016, operational key ownership/retirement, log-redaction, external alerting and production acceptance remain open.
