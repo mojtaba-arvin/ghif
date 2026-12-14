@@ -11,8 +11,8 @@ class MobileClientContractTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         summary = validate(root)
         self.assertEqual(summary["version"], "1.0.0")
-        self.assertEqual(summary["operations"], 10)
-        self.assertGreaterEqual(summary["fixtures"], 16)
+        self.assertEqual(summary["operations"], 22)
+        self.assertGreaterEqual(summary["fixtures"], 30)
 
     def test_stable_contract_publishes_runtime_and_compatibility_requirements(self) -> None:
         import yaml
