@@ -384,7 +384,7 @@ func TestDeliveryFailureInvalidatesChallenge(t *testing.T) {
 
 func TestOTPVerifierAndRateLimitKeysArePseudonymous(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
-	phone := "+1 202 555 0199"
+	phone := "+1 202 555 0196"
 	ip := "192.0.2.99"
 	challengeID, _, err := service.RequestOTP(ctx, phone, "", ip)
 	if err != nil {
@@ -906,7 +906,7 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 // TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding covers canonical base64url and exact decoded-length rejection.
 func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
-	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0199", "192.0.2.199", nil)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0196", "192.0.2.196", nil)
 	principal, err := service.Authenticate(ctx, tokens.AccessToken)
 	if err != nil {
 		t.Fatal(err)
