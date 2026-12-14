@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/mojtaba-arvin/ghif/internal/identity"
 )
@@ -13,9 +14,28 @@ type processingAuthenticator interface {
 }
 
 type RecordingStatusResponse struct {
-	RecordingID string                `json:"recording_id"`
-	State       string                `json:"state"`
-	Jobs        []ProcessingJobStatus `json:"jobs"`
+	RecordingID string     `json:"recording_id"`
+	State       string     `json:"state"`
+	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
+}
+
+func projectProcessingStatus(jobs []ProcessingJobStatus) (string, *time.Time, error) {
+	if len(jobs) == 0 {
+		return "not_enqueued", nil, nil
+	}
+	updatedAt := jobs[0].UpdatedAt
+	switch jobs[0].State {
+	case "queued", "dispatching", "processing", "retryable_failure":
+		return "pending", &updatedAt, nil
+	case "succeeded":
+		return "completed", &updatedAt, nil
+	case "terminal_failure":
+		return "failed", &updatedAt, nil
+	case "cancelled":
+		return "cancelled", &updatedAt, nil
+	default:
+		return "", nil, ErrInvalidProviderResponse
+	}
 }
 
 func NewHTTPHandler(repository *Repository, authenticator processingAuthenticator) http.Handler {
@@ -37,16 +57,17 @@ func NewHTTPHandler(repository *Repository, authenticator processingAuthenticato
 				http.Error(w, "processing status unavailable", http.StatusServiceUnavailable)
 				return
 			}
-			state := "not_enqueued"
-			if len(jobs) > 0 {
-				state = jobs[0].State
+			state, updatedAt, projectionErr := projectProcessingStatus(jobs)
+			if projectionErr != nil {
+				http.Error(w, "processing status unavailable", http.StatusServiceUnavailable)
+				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json")
 			if err = json.NewEncoder(w).Encode(RecordingStatusResponse{
 				RecordingID: recordingID,
 				State:       state,
-				Jobs:        jobs,
+				UpdatedAt:   updatedAt,
 			}); err != nil {
 				return
 			}
