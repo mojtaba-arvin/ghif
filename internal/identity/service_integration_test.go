@@ -763,7 +763,7 @@ func TestRemoteVaultReceiptRateLimitsUseHMACBuckets(t *testing.T) {
 		t.Fatalf("expected per-receipt status limit, got %v", err)
 	}
 
-	const ipRemoteAddr = "198.51.100.45:4321"
+	const ipRemoteAddr = "203.0.113.45:4321"
 	for i := 0; i < 60; i++ {
 		candidate := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{byte(i + 1)}, 32))
 		if err := service.CheckRemoteVaultReceiptStatusRateLimit(ctx, ipRemoteAddr, candidate); err != nil {
@@ -869,9 +869,9 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 		return recorder
 	}
 
-	malformed := call("198.51.100.70:4321", "not-a-canonical-receipt")
+	malformed := call("203.0.113.70:4321", "not-a-canonical-receipt")
 	unknownReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x55}, 32))
-	unknown := call("198.51.100.71:4321", unknownReceipt)
+	unknown := call("203.0.113.71:4321", unknownReceipt)
 	if malformed.Code != http.StatusUnauthorized || unknown.Code != http.StatusUnauthorized {
 		t.Fatalf("malformed and unknown receipts must have the same status, got malformed=%d unknown=%d", malformed.Code, unknown.Code)
 	}
@@ -906,7 +906,7 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 // TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding covers canonical base64url and exact decoded-length rejection.
 func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
-	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0150", "198.51.100.220", nil)
+	tokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0150", "203.0.113.220", nil)
 	principal, err := service.Authenticate(ctx, tokens.AccessToken)
 	if err != nil {
 		t.Fatal(err)
@@ -923,31 +923,31 @@ func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 			name:           "padding is rejected",
 			receipt:        base64.URLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)),
 			idempotencyKey: "remote-vault-cry-invalid-01",
-			remoteAddr:     "198.51.100.192:12345",
+			remoteAddr:     "203.0.113.192:12345",
 		},
 		{
 			name:           "invalid alphabet is rejected",
 			receipt:        strings.Repeat("!", 43),
 			idempotencyKey: "remote-vault-cry-invalid-02",
-			remoteAddr:     "198.51.100.193:12345",
+			remoteAddr:     "203.0.113.193:12345",
 		},
 		{
 			name:           "short decoded receipt is rejected",
 			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 31)),
 			idempotencyKey: "remote-vault-cry-invalid-03",
-			remoteAddr:     "198.51.100.194:12345",
+			remoteAddr:     "203.0.113.194:12345",
 		},
 		{
 			name:           "long decoded receipt is rejected",
 			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{3}, 33)),
 			idempotencyKey: "remote-vault-cry-invalid-04",
-			remoteAddr:     "198.51.100.195:12345",
+			remoteAddr:     "203.0.113.195:12345",
 		},
 		{
 			name:           "non-zero unused base64 bits are rejected",
 			receipt:        canonicalZero[:len(canonicalZero)-1] + "B",
 			idempotencyKey: "remote-vault-cry-invalid-05",
-			remoteAddr:     "198.51.100.196:12345",
+			remoteAddr:     "203.0.113.196:12345",
 		},
 	}
 
@@ -955,7 +955,7 @@ func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 	unknownResponse := httptest.NewRecorder()
 	unknownRequest := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
 	unknownRequest.Header.Set("X-Deletion-Receipt", unknownReceipt)
-	unknownRequest.RemoteAddr = "198.51.100.191:12345"
+	unknownRequest.RemoteAddr = "203.0.113.191:12345"
 	service.handleRemoteVaultGetAccountDeletionStatus(unknownResponse, unknownRequest)
 	if unknownResponse.Code != http.StatusUnauthorized {
 		t.Fatalf("unknown canonical receipt status = %d, want %d", unknownResponse.Code, http.StatusUnauthorized)
