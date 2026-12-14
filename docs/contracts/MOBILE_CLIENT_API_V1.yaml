@@ -1,12 +1,16 @@
 openapi: 3.1.0
 info:
   title: Ghif Mobile Client API
-  version: 1.0.0-draft.1
+  version: 1.0.0
   description: |
-    Versioned client-facing contract for Android and iOS authentication and device
+    Stable v1 client-facing contract for Android and iOS authentication and device
     lifecycle. Ghif owns identity, sessions, devices and account deletion. This
     contract does not expose database models or depend on Remote Vault.
     OTP delivery in CI uses a fake provider; real SMS delivery is operator-managed.
+    Within /v1, additive optional fields and operations are backward compatible.
+    Removing or changing the meaning of an existing field, operation or status
+    requires a new major path version. Client adoption is tracked independently
+    from publication of this server contract.
 servers:
   - url: /
     description: Relative to the operator-configured self-hosted Ghif API origin.
@@ -469,3 +473,46 @@ components:
         error:
           type: string
           enum: [invalid_request, unauthorized, deletion_conflict, not_found, rate_limited, delivery_unavailable, internal_error]
+
+x-ghif-runtime:
+  authentication:
+    enabled_by_default: false
+    enable_variable: GHIF_AUTH_ENABLED
+    required_environment:
+      - GHIF_DATABASE_URL
+      - GHIF_AUTH_OTP_PEPPER
+      - GHIF_AUTH_REFRESH_PEPPER
+      - GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY
+      - GHIF_AUTH_ACCESS_TOKEN_KEY_ID
+      - GHIF_AUTH_ISSUER
+      - GHIF_AUTH_AUDIENCE
+      - GHIF_OTP_PROVIDER
+      - GHIF_KAVENEGAR_API_KEY
+      - GHIF_KAVENEGAR_TEMPLATE
+    otp_provider:
+      required_value: kavenegar
+      challenge_ttl: PT5M
+      max_verification_attempts: 5
+      resend_cooldown: PT60S
+      ci_delivery: deterministic fake provider; no SMS is sent
+      production_delivery: owner-managed provider credentials; never embedded in mobile apps
+    tokens:
+      access_token_ttl: PT15M
+      refresh_session_ttl: P30D
+      access_token_algorithm: EdDSA
+      refresh_token: opaque, one-time, 256-bit secret
+      rotation: previous refresh token is invalidated; reuse revokes its token family
+    public_key_discovery:
+      jwks_path: /.well-known/jwks.json
+      cache_control: max-age=60
+    secret_encoding:
+      auth_peppers: base64-encoded 32-byte independent secrets
+      access_token_private_key: base64-encoded Ed25519 seed or private key
+      never_share_with_clients: true
+  deployment:
+    server_origin: operator-configured public HTTPS origin; clients append the documented /v1 paths
+    readiness: GET /readyz must pass before clients are enabled
+  compatibility:
+    path_prefix: /v1
+    policy: additive-only changes within v1; breaking changes require a new major path
+    client_release: client adoption and store publication are separate from server contract publication
