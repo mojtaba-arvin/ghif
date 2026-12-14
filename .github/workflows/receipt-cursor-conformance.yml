@@ -1,5 +1,5 @@
 name: Receipt and cursor conformance
-run-name: Receipt and cursor conformance / ${{ github.run_id }}
+run-name: Receipt and cursor conformance / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   pull_request:
