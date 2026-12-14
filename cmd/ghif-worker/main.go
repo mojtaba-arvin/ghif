@@ -73,16 +73,23 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("initialize verified media source: %w", err)
 	}
-	tokenSource, err := processing.NewOIDCTokenSource(processing.OIDCTokenConfig{
-		TokenURL: cfg.VoxPipeTokenURL, ClientID: cfg.VoxPipeClientID, ClientSecret: cfg.VoxPipeClientSecret,
-		Issuer: cfg.VoxPipeIssuer, Audience: cfg.VoxPipeAudience, TenantID: cfg.VoxPipeTenantID,
-		Scope: cfg.VoxPipeScope, RequestTimeout: cfg.VoxPipeTokenTimeout,
-	})
-	if err != nil {
-		return fmt.Errorf("initialize VoxPipe service authentication: %w", err)
+	var tokenSource processing.BearerTokenSource
+	bearerToken := ""
+	if cfg.VoxPipeLocalMode {
+		bearerToken = cfg.VoxPipeBearerToken
+	} else {
+		tokenSource, err = processing.NewOIDCTokenSource(processing.OIDCTokenConfig{
+			TokenURL: cfg.VoxPipeTokenURL, ClientID: cfg.VoxPipeClientID, ClientSecret: cfg.VoxPipeClientSecret,
+			Issuer: cfg.VoxPipeIssuer, Audience: cfg.VoxPipeAudience, TenantID: cfg.VoxPipeTenantID,
+			Scope: cfg.VoxPipeScope, RequestTimeout: cfg.VoxPipeTokenTimeout,
+		})
+		if err != nil {
+			return fmt.Errorf("initialize VoxPipe service authentication: %w", err)
+		}
 	}
 	provider, err := processing.NewVoxPipeClient(processing.VoxPipeConfig{
-		BaseURL: cfg.VoxPipeBaseURL, TokenSource: tokenSource,
+		BaseURL: cfg.VoxPipeBaseURL, TokenSource: tokenSource, BearerToken: bearerToken,
+		AllowInsecureHTTP: cfg.VoxPipeLocalMode,
 		RequestTimeout: cfg.VoxPipeRequestTimeout, MaxResponseBytes: cfg.VoxPipeMaxResponseBytes,
 	})
 	if err != nil {
