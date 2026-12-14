@@ -1102,6 +1102,18 @@ func TestRemoteVaultDeletionReceiptTamperingFailsClosed(t *testing.T) {
 
 func TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
+	tombstonePath := t.TempDir() + "/tombstones.jsonl"
+	_, tombstonePrivateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tombstonePublicKey := tombstonePrivateKey.Public().(ed25519.PublicKey)
+	tombstoneIdentifierKey := bytes.Repeat([]byte{0x71}, 32)
+	tombstoneWriter, err := tombstones.NewWriter(tombstonePath, tombstonePrivateKey, tombstoneIdentifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.repository.tombstoneWriter = tombstoneWriter
 	firstTokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0144", "192.0.2.144", nil)
 	secondTokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0145", "192.0.2.145", nil)
 	first, err := service.Authenticate(ctx, firstTokens.AccessToken)
@@ -1136,6 +1148,17 @@ func TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects(t *testing.T) {
 	if secondDeletionCount != 0 || secondDeletionState != "active" || secondSessionCount == 0 {
 		t.Fatalf("cross-subject receipt reuse mutated second account: deletions=%d state=%q sessions=%d", secondDeletionCount, secondDeletionState, secondSessionCount)
 	}
+	events, err := tombstones.Verify(tombstonePath, tombstonePublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstAccountRef, err := tombstones.OpaqueRef(tombstoneIdentifierKey, "account", first.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].EventType != "account_deleted" || events[0].AccountRef != firstAccountRef {
+		t.Fatalf("cross-subject receipt reuse appended an unexpected tombstone: %+v", events)
+	}
 
 	firstLookup, err := service.GetAccountDeletionStatus(ctx, receipt)
 	if err != nil || firstLookup.DeletionID != firstStatus.DeletionID {
@@ -1145,6 +1168,18 @@ func TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects(t *testing.T) {
 
 func TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
+	tombstonePath := t.TempDir() + "/tombstones.jsonl"
+	_, tombstonePrivateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tombstonePublicKey := tombstonePrivateKey.Public().(ed25519.PublicKey)
+	tombstoneIdentifierKey := bytes.Repeat([]byte{0x72}, 32)
+	tombstoneWriter, err := tombstones.NewWriter(tombstonePath, tombstonePrivateKey, tombstoneIdentifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.repository.tombstoneWriter = tombstoneWriter
 	firstTokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0146", "192.0.2.146", nil)
 	secondTokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0147", "192.0.2.147", nil)
 	first, err := service.Authenticate(ctx, firstTokens.AccessToken)
@@ -1210,5 +1245,16 @@ func TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner(t *testing.T) {
 	}
 	if receiptRows != 1 || loserRows != 0 || loserState != "active" || loserSessions == 0 {
 		t.Fatalf("concurrent receipt reuse was not isolated: receipt_rows=%d loser_rows=%d loser_state=%q loser_sessions=%d", receiptRows, loserRows, loserState, loserSessions)
+	}
+	events, err := tombstones.Verify(tombstonePath, tombstonePublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	winnerAccountRef, err := tombstones.OpaqueRef(tombstoneIdentifierKey, "account", winnerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].EventType != "account_deleted" || events[0].AccountRef != winnerAccountRef {
+		t.Fatalf("concurrent receipt reuse appended an unexpected tombstone: %+v", events)
 	}
 }
