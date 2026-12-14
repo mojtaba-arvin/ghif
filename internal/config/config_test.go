@@ -307,6 +307,55 @@ func TestProcessingLoadsLeastPrivilegeTenantScopedOIDCConfiguration(t *testing.T
 	}
 }
 
+func TestProcessingLoadsLocalEphemeralVoxPipeCredential(t *testing.T) {
+	values := validProcessingEnvironment()
+	for _, key := range []string{
+		"GHIF_VOXPIPE_OIDC_TOKEN_URL", "GHIF_VOXPIPE_OIDC_CLIENT_ID",
+		"GHIF_VOXPIPE_OIDC_CLIENT_SECRET", "GHIF_VOXPIPE_OIDC_ISSUER",
+		"GHIF_VOXPIPE_OIDC_AUDIENCE", "GHIF_VOXPIPE_OIDC_TENANT_ID",
+	} {
+		delete(values, key)
+	}
+	values["GHIF_RUNTIME_MODE"] = "local"
+	values["GHIF_VOXPIPE_BASE_URL"] = "http://voxpipe-api:8080"
+	values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"] = "ephemeral-local-token-with-at-least-32-bytes"
+	values["GHIF_VOXPIPE_LOCAL_TENANT_ID"] = "11111111-1111-4111-8111-111111111111"
+	cfg, err := Load(func(key string) string { return values[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.VoxPipeLocalMode || cfg.VoxPipeTenantID != values["GHIF_VOXPIPE_LOCAL_TENANT_ID"] {
+		t.Fatal("local VoxPipe credential mode or explicit tenant mapping was not loaded")
+	}
+}
+
+func TestProcessingRejectsLocalVoxPipeCredentialOutsideLocalRuntime(t *testing.T) {
+	values := validProcessingEnvironment()
+	values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"] = "ephemeral-local-token-with-at-least-32-bytes"
+	values["GHIF_VOXPIPE_LOCAL_TENANT_ID"] = "11111111-1111-4111-8111-111111111111"
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("local static VoxPipe credentials must be rejected outside local runtime")
+	}
+}
+
+func TestProcessingRejectsLocalVoxPipeCredentialForNonProductHost(t *testing.T) {
+	values := validProcessingEnvironment()
+	for _, key := range []string{
+		"GHIF_VOXPIPE_OIDC_TOKEN_URL", "GHIF_VOXPIPE_OIDC_CLIENT_ID",
+		"GHIF_VOXPIPE_OIDC_CLIENT_SECRET", "GHIF_VOXPIPE_OIDC_ISSUER",
+		"GHIF_VOXPIPE_OIDC_AUDIENCE", "GHIF_VOXPIPE_OIDC_TENANT_ID",
+	} {
+		delete(values, key)
+	}
+	values["GHIF_RUNTIME_MODE"] = "local"
+	values["GHIF_VOXPIPE_BASE_URL"] = "http://external.example.invalid:8080"
+	values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"] = "ephemeral-local-token-with-at-least-32-bytes"
+	values["GHIF_VOXPIPE_LOCAL_TENANT_ID"] = "11111111-1111-4111-8111-111111111111"
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("local static credentials must be bound to the private product service hostname")
+	}
+}
+
 func TestProcessingRejectsUnsafeTenantScopeAndLease(t *testing.T) {
 	for name, mutate := range map[string]func(map[string]string){
 		"extra transcript permission": func(values map[string]string) {
