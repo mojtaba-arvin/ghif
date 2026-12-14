@@ -947,7 +947,7 @@ func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 		},
 	}
 
-	unknownReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32))
+	unknownReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xee}, 32))
 	unknownRequest := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
 	unknownRequest.Header.Set("X-Deletion-Receipt", unknownReceipt)
 	unknownRequest.RemoteAddr = "198.18.5.191:12345"
