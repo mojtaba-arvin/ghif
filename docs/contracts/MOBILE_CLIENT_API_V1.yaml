@@ -1219,7 +1219,7 @@ x-ghif-runtime:
           format: uuid
         status:
           type: string
-          enum: [created, uploading, finalizing, completed, cancelled, expired, failed]
+          enum: [open, finalizing, completed, cancelled, expired]
         content_type:
           type: string
         expected_size:
