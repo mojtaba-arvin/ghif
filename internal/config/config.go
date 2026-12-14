@@ -14,6 +14,8 @@ import (
 )
 
 type Config struct {
+	RuntimeMode     string
+	LocalOTPFile    string
 	HTTPAddr        string
 	ShutdownTimeout time.Duration
 	LogLevel        slog.Level
@@ -112,6 +114,10 @@ func Load(getenv func(string) string) (Config, error) {
 		VoxPipeMaxResponseBytes:        1 << 20,
 	}
 	var err error
+	cfg.RuntimeMode = strings.ToLower(strings.TrimSpace(getenv("GHIF_RUNTIME_MODE")))
+	if cfg.RuntimeMode != "" && cfg.RuntimeMode != "local" && cfg.RuntimeMode != "production" {
+		return Config{}, fmt.Errorf("GHIF_RUNTIME_MODE must be local or production")
+	}
 	if raw := getenv("GHIF_HTTP_ADDR"); raw != "" {
 		cfg.HTTPAddr = strings.TrimSpace(raw)
 	}
@@ -254,7 +260,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.VoxPipeIssuer = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_ISSUER"))
 	cfg.VoxPipeAudience = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_AUDIENCE"))
 	cfg.VoxPipeScope = strings.TrimSpace(valueOr(getenv("GHIF_VOXPIPE_OIDC_SCOPE"), cfg.VoxPipeScope))
-	runtimeMode := strings.TrimSpace(getenv("GHIF_RUNTIME_MODE"))
+	runtimeMode := cfg.RuntimeMode
 	cfg.VoxPipeBearerToken = strings.TrimSpace(getenv("GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"))
 	if cfg.VoxPipeBearerToken != "" {
 		cfg.VoxPipeTenantID = strings.TrimSpace(getenv("GHIF_VOXPIPE_LOCAL_TENANT_ID"))
@@ -327,6 +333,23 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.OTPProvider = strings.ToLower(strings.TrimSpace(valueOr(getenv("GHIF_OTP_PROVIDER"), "disabled")))
 	cfg.KavenegarAPIKey = strings.TrimSpace(getenv("GHIF_KAVENEGAR_API_KEY"))
 	cfg.KavenegarTemplate = strings.TrimSpace(getenv("GHIF_KAVENEGAR_TEMPLATE"))
+	cfg.LocalOTPFile = strings.TrimSpace(getenv("GHIF_LOCAL_OTP_FILE"))
+	if cfg.OTPProvider != "disabled" && cfg.OTPProvider != "kavenegar" && cfg.OTPProvider != "local" {
+		return Config{}, fmt.Errorf("GHIF_OTP_PROVIDER must be disabled, kavenegar, or local")
+	}
+	if cfg.OTPProvider == "local" {
+		if cfg.RuntimeMode != "local" || cfg.LocalOTPFile != "/run/ghif-dev/otp.json" {
+			return Config{}, fmt.Errorf("local OTP delivery requires GHIF_RUNTIME_MODE=local and GHIF_LOCAL_OTP_FILE=/run/ghif-dev/otp.json")
+		}
+		if cfg.KavenegarAPIKey != "" || cfg.KavenegarTemplate != "" {
+			return Config{}, fmt.Errorf("local OTP delivery must not be combined with Kavenegar credentials")
+		}
+	} else if cfg.LocalOTPFile != "" {
+		return Config{}, fmt.Errorf("GHIF_LOCAL_OTP_FILE is accepted only with GHIF_OTP_PROVIDER=local")
+	}
+	if cfg.OTPProvider == "local" && !cfg.AuthEnabled {
+		return Config{}, fmt.Errorf("local OTP delivery requires GHIF_AUTH_ENABLED=true")
+	}
 	if cfg.AuthEnabled {
 		if !cfg.DatabaseConfigured() {
 			return Config{}, fmt.Errorf("GHIF_DATABASE_URL is required when GHIF_AUTH_ENABLED is true")
@@ -378,8 +401,12 @@ func Load(getenv func(string) string) (Config, error) {
 		if cfg.AuthIssuer == "" || cfg.AuthAudience == "" {
 			return Config{}, fmt.Errorf("GHIF_AUTH_ISSUER and GHIF_AUTH_AUDIENCE are required when auth is enabled")
 		}
-		if cfg.OTPProvider != "kavenegar" || cfg.KavenegarAPIKey == "" || cfg.KavenegarTemplate == "" {
-			return Config{}, fmt.Errorf("auth requires GHIF_OTP_PROVIDER=kavenegar and owner-provided GHIF_KAVENEGAR_API_KEY and GHIF_KAVENEGAR_TEMPLATE")
+		if cfg.OTPProvider == "local" {
+			if cfg.RuntimeMode != "local" || cfg.LocalOTPFile != "/run/ghif-dev/otp.json" {
+				return Config{}, fmt.Errorf("local OTP delivery is permitted only in the local runtime")
+			}
+		} else if cfg.OTPProvider != "kavenegar" || cfg.KavenegarAPIKey == "" || cfg.KavenegarTemplate == "" {
+			return Config{}, fmt.Errorf("auth requires Kavenegar credentials or the explicitly local OTP sink")
 		}
 	}
 	remoteVaultEnabled, err := parseBool(getenv("GHIF_REMOTE_VAULT_API_ENABLED"), false)
