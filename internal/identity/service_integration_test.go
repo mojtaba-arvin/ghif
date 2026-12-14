@@ -738,26 +738,8 @@ func TestRemoteVaultAccountDeletionProjectionFailsClosedForBackupUnknown(t *test
 		{name: "retention exception", status: AccountDeletionStatus{RetentionExceptions: 1}, state: "retention_exception"},
 		{name: "backup inventory unknown", status: AccountDeletionStatus{CompletedAt: &now}, state: "backup_retention_pending"},
 	}
-	unknownReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32))
-	unknownResponse := httptest.NewRecorder()
-	unknownRequest := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
-	unknownRequest.Header.Set("X-Deletion-Receipt", unknownReceipt)
-	unknownRequest.RemoteAddr = "198.51.100.191:12345"
-	service.handleRemoteVaultGetAccountDeletionStatus(unknownResponse, unknownRequest)
-	if unknownResponse.Code != http.StatusUnauthorized {
-		t.Fatalf("unknown canonical receipt status = %d, want %d", unknownResponse.Code, http.StatusUnauthorized)
-	}
-
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
-			request.Header.Set("X-Deletion-Receipt", tc.receipt)
-			request.RemoteAddr = tc.remoteAddr
-			response := httptest.NewRecorder()
-			service.handleRemoteVaultGetAccountDeletionStatus(response, request)
-			if response.Code != unknownResponse.Code || response.Body.String() != unknownResponse.Body.String() {
-				t.Fatalf("invalid receipt response = %d %q, want same response as unknown receipt %d %q", response.Code, response.Body.String(), unknownResponse.Code, unknownResponse.Body.String())
-			}
 			got := projectRemoteVaultAccountDeletion(tc.status)
 			if got.State != tc.state || got.BackupRetentionPending != nil || got.CompletedAt != nil {
 				t.Fatalf("projection must preserve unknown backup state: got=%+v want_state=%s", got, tc.state)
@@ -969,8 +951,26 @@ func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 		},
 	}
 
+	unknownReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32))
+	unknownResponse := httptest.NewRecorder()
+	unknownRequest := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
+	unknownRequest.Header.Set("X-Deletion-Receipt", unknownReceipt)
+	unknownRequest.RemoteAddr = "198.51.100.191:12345"
+	service.handleRemoteVaultGetAccountDeletionStatus(unknownResponse, unknownRequest)
+	if unknownResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown canonical receipt status = %d, want %d", unknownResponse.Code, http.StatusUnauthorized)
+	}
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/v1/account/deletions/status", nil)
+			request.Header.Set("X-Deletion-Receipt", tc.receipt)
+			request.RemoteAddr = tc.remoteAddr
+			response := httptest.NewRecorder()
+			service.handleRemoteVaultGetAccountDeletionStatus(response, request)
+			if response.Code != unknownResponse.Code || response.Body.String() != unknownResponse.Body.String() {
+				t.Fatalf("invalid receipt response = %d %q, want same response as unknown receipt %d %q", response.Code, response.Body.String(), unknownResponse.Code, unknownResponse.Body.String())
+			}
 			if _, err := service.RequestRemoteVaultAccountDeletion(ctx, principal.UserID, tc.receipt, tc.idempotencyKey); !errors.Is(err, ErrDeletionReceiptInvalid) {
 				t.Fatalf("invalid receipt error = %v, want ErrDeletionReceiptInvalid", err)
 			}
