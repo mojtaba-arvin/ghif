@@ -254,10 +254,29 @@ func (r *Repository) requestAccountDeletionWithReceipt(ctx context.Context, user
 		return fmt.Errorf("load account for deletion: %w", err)
 	}
 
-	if r.tombstoneWriter != nil {
-		if err = r.tombstoneWriter.AppendAccountDeleted(userID); err != nil {
-			return fmt.Errorf("append external account deletion tombstone: %w", err)
-		}
+	// Serialize reuse of the same raw receipt across subjects and key versions.
+	// legacyReceiptHash is SHA-256(receipt_bytes), used only as a transaction lock
+	// key; it is never persisted for new HMAC-backed rows.
+	receiptLockHash := legacyReceiptHash
+	if len(receiptLockHash) == 0 {
+		receiptLockHash = receiptHash
+	}
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended(encode($1::bytea,'hex'),0))", receiptLockHash); err != nil {
+		return fmt.Errorf("lock account deletion receipt ownership: %w", err)
+	}
+	receiptCandidates := byteaCandidates(candidates)
+	if len(receiptCandidates) == 0 {
+		receiptCandidates = [][]byte{receiptHash}
+	}
+	if len(legacyReceiptHash) == sha256.Size {
+		receiptCandidates = append(receiptCandidates, legacyReceiptHash)
+	}
+	var receiptOwnedByAnotherSubject bool
+	if err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM account_deletion_requests WHERE receipt_hash = ANY($1::bytea[]) AND user_id <> $2)", receiptCandidates, userID).Scan(&receiptOwnedByAnotherSubject); err != nil {
+		return fmt.Errorf("check account deletion receipt ownership: %w", err)
+	}
+	if receiptOwnedByAnotherSubject {
+		return ErrDeletionReceiptInvalid
 	}
 	var requestID, storedVersion string
 	var storedKeyID *string
