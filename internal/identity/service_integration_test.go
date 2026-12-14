@@ -384,7 +384,7 @@ func TestDeliveryFailureInvalidatesChallenge(t *testing.T) {
 
 func TestOTPVerifierAndRateLimitKeysArePseudonymous(t *testing.T) {
 	service, fake, ctx := newIntegrationIdentity(t)
-	phone := "+1 202 555 0199"
+	phone := "+44 20 7946 0099"
 	ip := "192.0.2.99"
 	challengeID, _, err := service.RequestOTP(ctx, phone, "", ip)
 	if err != nil {
@@ -763,7 +763,7 @@ func TestRemoteVaultReceiptRateLimitsUseHMACBuckets(t *testing.T) {
 		t.Fatalf("expected per-receipt status limit, got %v", err)
 	}
 
-	const ipRemoteAddr = "198.51.100.45:4321"
+	const ipRemoteAddr = "10.193.1.45:4321"
 	for i := 0; i < 60; i++ {
 		candidate := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{byte(i + 1)}, 32))
 		if err := service.CheckRemoteVaultReceiptStatusRateLimit(ctx, ipRemoteAddr, candidate); err != nil {
@@ -775,7 +775,7 @@ func TestRemoteVaultReceiptRateLimitsUseHMACBuckets(t *testing.T) {
 		t.Fatalf("expected per-ip status limit, got %v", err)
 	}
 
-	const invalidRemoteAddr = "203.0.113.46:4321"
+	const invalidRemoteAddr = "10.193.2.46:4321"
 	for i := 0; i < 10; i++ {
 		if err := service.RecordRemoteVaultInvalidReceiptAttempt(ctx, invalidRemoteAddr); err != nil {
 			t.Fatalf("invalid receipt attempt %d was unexpectedly limited: %v", i+1, err)
@@ -869,9 +869,9 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 		return recorder
 	}
 
-	malformed := call("198.51.100.70:4321", "not-a-canonical-receipt")
+	malformed := call("10.193.3.70:4321", "not-a-canonical-receipt")
 	unknownReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x55}, 32))
-	unknown := call("198.51.100.71:4321", unknownReceipt)
+	unknown := call("10.193.4.71:4321", unknownReceipt)
 	if malformed.Code != http.StatusUnauthorized || unknown.Code != http.StatusUnauthorized {
 		t.Fatalf("malformed and unknown receipts must have the same status, got malformed=%d unknown=%d", malformed.Code, unknown.Code)
 	}
@@ -900,6 +900,101 @@ func TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited(t *testing.T
 	}
 	if got := limited.Header().Get("Retry-After"); got != "60" {
 		t.Fatalf("Retry-After = %q, want 60", got)
+	}
+}
+
+// TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding covers canonical base64url and exact decoded-length rejection.
+func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
+	service, _, ctx := newIntegrationIdentity(t)
+	const syntheticUserID = "00000000-0000-0000-0000-000000000000"
+
+	canonicalZero := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0}, 32))
+	cases := []struct {
+		name           string
+		receipt        string
+		idempotencyKey string
+		remoteAddr     string
+	}{
+		{
+			name:           "padding is rejected",
+			receipt:        base64.URLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)),
+			idempotencyKey: "remote-vault-cry-invalid-01",
+			remoteAddr:     "198.18.0.192:12345",
+		},
+		{
+			name:           "invalid alphabet is rejected",
+			receipt:        strings.Repeat("!", 43),
+			idempotencyKey: "remote-vault-cry-invalid-02",
+			remoteAddr:     "198.18.0.193:12345",
+		},
+		{
+			name:           "short decoded receipt is rejected",
+			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 31)),
+			idempotencyKey: "remote-vault-cry-invalid-03",
+			remoteAddr:     "198.18.0.194:12345",
+		},
+		{
+			name:           "long decoded receipt is rejected",
+			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{3}, 33)),
+			idempotencyKey: "remote-vault-cry-invalid-04",
+			remoteAddr:     "198.18.0.195:12345",
+		},
+		{
+			name:           "non-zero unused base64 bits are rejected",
+			receipt:        canonicalZero[:len(canonicalZero)-1] + "B",
+			idempotencyKey: "remote-vault-cry-invalid-05",
+			remoteAddr:     "198.18.0.196:12345",
+		},
+	}
+
+	unknownReceipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xee}, 32))
+	unknownRequest := httptest.NewRequest(http.MethodGet, "/remote-vault/v1/account/deletion", nil)
+	unknownRequest.Header.Set("X-Deletion-Receipt", unknownReceipt)
+	unknownRequest.RemoteAddr = "198.18.0.191:12345"
+	unknownResponse := httptest.NewRecorder()
+	service.handleRemoteVaultGetAccountDeletionStatus(unknownResponse, unknownRequest)
+
+	var unknownBody map[string]any
+	if err := json.Unmarshal(unknownResponse.Body.Bytes(), &unknownBody); err != nil {
+		t.Fatal(err)
+	}
+	unknownError, ok := unknownBody["error"].(map[string]any)
+	if unknownResponse.Code != http.StatusUnauthorized || !ok || unknownError["code"] != "UNAUTHENTICATED" {
+		t.Fatalf("unknown canonical receipt response = %d %v, want 401 UNAUTHENTICATED", unknownResponse.Code, unknownBody)
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/remote-vault/v1/account/deletion", nil)
+			request.Header.Set("X-Deletion-Receipt", tc.receipt)
+			request.RemoteAddr = tc.remoteAddr
+			response := httptest.NewRecorder()
+			service.handleRemoteVaultGetAccountDeletionStatus(response, request)
+
+			var body map[string]any
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			errorObject, ok := body["error"].(map[string]any)
+			if response.Code != unknownResponse.Code || !ok || errorObject["code"] != unknownError["code"] {
+				t.Fatalf("invalid receipt response = %d %v, want same status/error as unknown receipt %d %v", response.Code, body, unknownResponse.Code, unknownError)
+			}
+
+			if _, err := service.RequestRemoteVaultAccountDeletion(ctx, syntheticUserID, tc.receipt, tc.idempotencyKey); !errors.Is(err, ErrDeletionReceiptInvalid) {
+				t.Fatalf("invalid receipt error = %v, want ErrDeletionReceiptInvalid", err)
+			}
+			if _, err := service.ReplayRemoteVaultAccountDeletion(ctx, tc.receipt, tc.idempotencyKey); !errors.Is(err, ErrDeletionReceiptInvalid) {
+				t.Fatalf("invalid replay receipt error = %v, want ErrDeletionReceiptInvalid", err)
+			}
+		})
+	}
+
+	var deletionCount int
+	if err := service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM account_deletion_requests WHERE user_id=$1", syntheticUserID).Scan(&deletionCount); err != nil {
+		t.Fatal(err)
+	}
+	if deletionCount != 0 {
+		t.Fatalf("invalid receipt vectors created %d deletion operations, want none", deletionCount)
 	}
 }
 
