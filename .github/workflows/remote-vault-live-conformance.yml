@@ -1,7 +1,7 @@
 name: Remote Vault live conformance
 run-name: Remote Vault live conformance / ${{ inputs.gateway_request_id }}
 
-on:
+"on":
   pull_request:
     paths:
       - "cmd/ghif/**"
