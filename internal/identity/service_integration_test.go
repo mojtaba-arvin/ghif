@@ -1098,3 +1098,47 @@ func TestRemoteVaultDeletionReceiptTamperingFailsClosed(t *testing.T) {
 		t.Fatalf("tampering attempt invalidated original receipt: %v", err)
 	}
 }
+
+
+func TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects(t *testing.T) {
+	service, fake, ctx := newIntegrationIdentity(t)
+	firstTokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0144", "192.0.2.144", nil)
+	secondTokens := requestAndVerify(t, service, fake, ctx, "+1 202 555 0145", "192.0.2.145", nil)
+	first, err := service.Authenticate(ctx, firstTokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.Authenticate(ctx, secondTokens.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	receipt := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x61}, 32))
+	firstStatus, err := service.RequestRemoteVaultAccountDeletion(ctx, first.UserID, receipt, "cross-subject-receipt-first-0001")
+	if err != nil {
+		t.Fatalf("create first subject deletion: %v", err)
+	}
+	if _, err = service.RequestRemoteVaultAccountDeletion(ctx, second.UserID, receipt, "cross-subject-receipt-second-0001"); !errors.Is(err, ErrDeletionReceiptInvalid) {
+		t.Fatalf("reusing another subject's receipt = %v, want ErrDeletionReceiptInvalid", err)
+	}
+
+	var secondDeletionCount, secondSessionCount int
+	var secondDeletionState string
+	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM account_deletion_requests WHERE user_id=$1", second.UserID).Scan(&secondDeletionCount); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.repository.pool.QueryRow(ctx, "SELECT deletion_state FROM users WHERE id=$1", second.UserID).Scan(&secondDeletionState); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.repository.pool.QueryRow(ctx, "SELECT count(*) FROM sessions WHERE user_id=$1", second.UserID).Scan(&secondSessionCount); err != nil {
+		t.Fatal(err)
+	}
+	if secondDeletionCount != 0 || secondDeletionState != "active" || secondSessionCount == 0 {
+		t.Fatalf("cross-subject receipt reuse mutated second account: deletions=%d state=%q sessions=%d", secondDeletionCount, secondDeletionState, secondSessionCount)
+	}
+
+	firstLookup, err := service.GetAccountDeletionStatus(ctx, receipt)
+	if err != nil || firstLookup.DeletionID != firstStatus.DeletionID {
+		t.Fatalf("original receipt binding changed: status=%+v err=%v", firstLookup, err)
+	}
+}
