@@ -925,25 +925,25 @@ func TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding(t *testing.T) {
 			name:           "invalid alphabet is rejected",
 			receipt:        strings.Repeat("!", 43),
 			idempotencyKey: "remote-vault-cry-invalid-02",
-			remoteAddr:     "198.18.1.193:12345",
+			remoteAddr:     "198.18.0.193:12345",
 		},
 		{
 			name:           "short decoded receipt is rejected",
 			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 31)),
 			idempotencyKey: "remote-vault-cry-invalid-03",
-			remoteAddr:     "198.18.2.194:12345",
+			remoteAddr:     "198.18.0.194:12345",
 		},
 		{
 			name:           "long decoded receipt is rejected",
 			receipt:        base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{3}, 33)),
 			idempotencyKey: "remote-vault-cry-invalid-04",
-			remoteAddr:     "198.18.3.195:12345",
+			remoteAddr:     "198.18.0.195:12345",
 		},
 		{
 			name:           "non-zero unused base64 bits are rejected",
 			receipt:        canonicalZero[:len(canonicalZero)-1] + "B",
 			idempotencyKey: "remote-vault-cry-invalid-05",
-			remoteAddr:     "198.18.4.196:12345",
+			remoteAddr:     "198.18.0.196:12345",
 		},
 	}
 
