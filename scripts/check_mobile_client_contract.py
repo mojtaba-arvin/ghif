@@ -20,6 +20,22 @@ REQUIRED_OPERATIONS = {
     "/v1/devices/{deviceID}": {"delete": "revokeDevice"},
     "/v1/account": {"delete": "requestAccountDeletion"},
     "/v1/account/deletion": {"get": "getAccountDeletionStatus"},
+    "/v1/recordings/uploads": {"post": "createRecordingUpload"},
+    "/v1/recordings/uploads/{sessionID}/parts/{partNumber}": {"put": "uploadRecordingPart"},
+    "/v1/recordings/uploads/{sessionID}": {
+        "get": "getRecordingUpload",
+        "delete": "cancelRecordingUpload",
+    },
+    "/v1/recordings/uploads/{sessionID}/finalize": {"post": "finalizeRecordingUpload"},
+    "/v1/recordings": {"get": "listRecordings"},
+    "/v1/recordings/{recordingID}": {
+        "get": "getRecording",
+        "delete": "deleteRecording",
+    },
+    "/v1/recording-validations/{recordingID}": {"get": "getRecordingValidation"},
+    "/v1/recording-events/{recordingID}": {"get": "listRecordingEvents"},
+    "/v1/recordings/{recordingID}/processing": {"get": "getRecordingProcessingStatus"},
+    "/v1/recordings/{recordingID}/processing/result": {"get": "getRecordingProcessingResult"},
 }
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head"}
 
@@ -75,12 +91,17 @@ def _operation(spec: dict[str, Any], path: str, method: str) -> dict[str, Any]:
 def validate(root: Path) -> dict[str, int | str]:
     spec_path = root / "docs/contracts/MOBILE_CLIENT_API_V1.yaml"
     fixture_path = root / "tests/fixtures/mobile-client-api-v1.json"
-    handler_path = root / "internal/identity/http.go"
+    handler_paths = [
+        root / "internal/identity/http.go",
+        root / "internal/recordings/http.go",
+        root / "internal/processing/http.go",
+        root / "cmd/ghif/main.go",
+    ]
 
     try:
         spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
         fixtures_document = json.loads(fixture_path.read_text(encoding="utf-8"))
-        handler_source = handler_path.read_text(encoding="utf-8")
+        handler_sources = [path.read_text(encoding="utf-8") for path in handler_paths]
     except (OSError, yaml.YAMLError, json.JSONDecodeError) as error:
         raise ContractError(f"cannot load contract inputs: {error}") from error
 
@@ -95,7 +116,7 @@ def validate(root: Path) -> dict[str, int | str]:
     if not isinstance(servers, list) or not servers or not isinstance(servers[0], dict) or servers[0].get("url") != "/":
         raise ContractError("self-hosted mobile contract must use a relative '/' server URL")
 
-    routes = _registered_routes(handler_source)
+    routes = _registered_routes(handler_sources)
     operation_ids: set[str] = set()
     operation_count = 0
     for path, methods in REQUIRED_OPERATIONS.items():
@@ -115,7 +136,9 @@ def validate(root: Path) -> dict[str, int | str]:
             if not operation.get("responses"):
                 raise ContractError(f"operation has no responses: {method.upper()} {path}")
             if "requestBody" in operation:
-                request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
+                request_content = operation["requestBody"]["content"]
+                media_type = "application/json" if "application/json" in request_content else next(iter(request_content))
+                request_schema = request_content[media_type]["schema"]
                 resolved = _dereference(request_schema, spec)
                 if resolved.get("type") == "object" and resolved.get("additionalProperties") is not False:
                     raise ContractError(f"request object must reject unknown fields: {method.upper()} {path}")
@@ -146,7 +169,9 @@ def validate(root: Path) -> dict[str, int | str]:
             request_body = operation.get("requestBody")
             if not request_body:
                 raise ContractError(f"fixture {name} targets an operation without a request body")
-            schema = request_body["content"]["application/json"]["schema"]
+            request_content = request_body["content"]
+            media_type = "application/json" if "application/json" in request_content else next(iter(request_content))
+            schema = request_content[media_type]["schema"]
             status = ""
         else:
             status = str(fixture.get("status", ""))
@@ -154,9 +179,9 @@ def validate(root: Path) -> dict[str, int | str]:
             if response is None:
                 raise ContractError(f"fixture {name} references undocumented response {status}")
             response = _dereference(response, spec)
-            if status == "204":
-                if fixture.get("body") is not None or "content" in response:
-                    raise ContractError(f"fixture {name}: 204 responses must have no body")
+            if "content" not in response:
+                if fixture.get("body") is not None:
+                    raise ContractError(f"fixture {name}: bodyless responses must not have a body")
                 fixture_coverage.add((path, method, "response", status))
                 continue
             schema = response.get("content", {}).get("application/json", {}).get("schema")
