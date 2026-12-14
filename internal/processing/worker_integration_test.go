@@ -169,8 +169,9 @@ func TestWorkerDispatchesOnlyVerifiedBytesAndPollsProviderCompletion(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.State != "completed" || result.SHA256 == "" || !bytes.Contains(result.Result, []byte("transcript_id")) || !bytes.Contains(result.Result, []byte("cccccccc-cccc-4ccc-8ccc-cccccccccccc")) {
-		t.Fatalf("completed transcript result was not persisted: %+v", result)
+	if result.State != "completed" || result.SHA256 == "" || result.Result == nil ||
+		result.Result.Language != "fa-IR" || result.Result.Text != "" || len(result.Result.Segments) != 0 {
+		t.Fatalf("completed public transcript projection was not persisted: %+v", result)
 	}
 	other := insertProcessingRecording(t, ctx, pool, "accepted")
 	if _, err = repository.GetRecordingResult(ctx, recording.ID, other.UserID, other.DeviceID); !errors.Is(err, ErrRecordingNotFound) {
