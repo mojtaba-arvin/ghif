@@ -1,5 +1,32 @@
 # Ghif roadmap (2026-12)
 
+## Live audit correction — 2026-12-14 (post-PR #290 and stable auth publication)
+
+Protected `main` is `ec8f76372c730d4985865833eaadb799a7455bf6`.
+
+Receipt security:
+- PR #290 merged from exact head `e7af1b0fc52e8c65cef7896064affd4503d4d069` at merge commit `ec8f76372c730d4985865833eaadb799a7455bf6`.
+- Exact-head policy, Go/race/integration, Compose, multi-architecture container validation and live Kotlin/Swift adapter checks all passed.
+- The receipt ownership implementation serializes the same raw receipt across concurrent requests with a transaction-scoped advisory lock derived from a transient SHA-256 lock key. Cross-subject reuse is rejected before tombstone/account mutation. Sequential and concurrent tests prove one operation and one tombstone only.
+- This adds CRY-005 evidence; the complete CRY-001..016 matrix, operational key custody/retirement/compromise drills, log-redaction review, external alert delivery/runbooks and production acceptance remain open. Keep #193 open.
+
+Mobile consumers:
+- Stable auth/device API `1.0.0` is published in PR #291 at immutable contract source commit `bd7773158754db477eca896da1f47b0eb8ffbf02`.
+- Android adapter/fixtures (#264/#271) and iOS adapter (#278) are merged. Android stable fixture pin update is pending PR #294; iOS stable package pin update is pending PR #285.
+- Telemetry remains draft `1.0.0-draft.1`. Android bounded queue/batch sender #289 and iOS authenticated sender #281 are merged; both remain manual/opt-in and isolated from recording/import. Stable telemetry candidate PR #273 remains Draft and is stacked on superseded PR #269.
+- PR #269 is superseded by merged PR #291 and should be closed/deleted after #273 is moved to an independent branch. Do not merge the stale #269 branch or rewrite its history. PR #273 must be rebuilt from current `main` with telemetry-only changes before stable promotion.
+- No production SMS, APNs/FCM delivery or production telemetry activation is claimed.
+
+Latest container publication:
+- Run [#49269453690](https://github.com/mojtaba-arvin/ghif/actions/runs/49269453690) published API `sha256:3910b07c9a92cb9b5f53bb239a91a4970c10b66f29c47732134cfc293df718a9` and worker `sha256:f152cec60de9275652c60de35799af4f4c7915319d32f16f3885ffa170f69cff` from source `ec8f76372c730d4985865833eaadb799a7455bf6`. GitHub build attestations: [API #80927175](https://github.com/mojtaba-arvin/ghif/attestations/80927175), [worker #80927326](https://github.com/mojtaba-arvin/ghif/attestations/80927326). Both are multi-architecture with SBOM/provenance; no SemVer tag or GitHub Release was created.
+
+Live branch inventory at this reconciliation:
+- Protected `main`: `ec8f76372c730d4985865833eaadb799a7455bf6`.
+- `feat/issue-174-publish-mobile-api-v1`: `a6433125fbe154d967eac8face589db464732732`, superseded Draft PR #269.
+- `feat/issue-175-telemetry-contract-v1-candidate`: `fa29a0bf517b13775c965a49e1d6e7bb657179e4`, Draft PR #273 stacked on #269.
+- `docs/issue-193-record-post-290-release-evidence`: active documentation PR branch.
+- No unrelated orphan refs are present. Delete the two superseded candidate branches only after the telemetry replacement PR is established and retargeted.
+
 ## Live audit correction — 2026-12-14 (post-PR #290)
 
 Protected `main` is now `ec8f76372c730d4985865833eaadb799a7455bf6`.
