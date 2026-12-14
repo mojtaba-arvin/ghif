@@ -2,7 +2,7 @@
 
 ## Live audit correction — 2026-12-14 (stable telemetry replacement)
 
-Protected `main` is `ec8f76372c730d4985865833eaadb799a7455bf6`; the latest release evidence and PR #290 receipt-binding results are recorded immediately below this section and in [RELEASE_POLICY.md](operations/RELEASE_POLICY.md).
+Protected `main` is `9568f4fa974b25bc5c6beeae5ea237640332afca` after documentation refresh PR #292; the latest container publication source remains `ec8f76372c730d4985865833eaadb799a7455bf6`. PR #290 receipt-binding results and immutable release evidence are recorded immediately below and in [RELEASE_POLICY.md](operations/RELEASE_POLICY.md).
 
 - Stable auth/device API `1.0.0` is published by PR #291 at immutable contract source commit `bd7773158754db477eca896da1f47b0eb8ffbf02`. Android adapter/fixtures (#264/#271) and iOS adapter (#278) are merged. Stable client pin updates are pending Android PR #294 and iOS PR #285.
 - Stable telemetry `1.0.0` is proposed in PR #293 from a fresh branch based on current `main`, carrying the telemetry contract/runtime policy, validator and deterministic tests without replaying the old auth candidate. Protected `main` remains on telemetry draft `1.0.0-draft.1` until PR #293 merges.
