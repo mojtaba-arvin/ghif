@@ -60,6 +60,8 @@ services:
         condition: service_completed_successfully
     volumes:
       - ghif-tombstone-data:/var/lib/ghif-independent
+    tmpfs:
+      - /run/ghif-dev:rw,noexec,nosuid,nodev,size=1m,mode=0700,uid=10001,gid=10001
     networks: [ghif-private]
 
   ghif-worker:
