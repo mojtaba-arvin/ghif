@@ -28,10 +28,13 @@ jobs:
       - name: Validate composed topology
         working-directory: ghif
         env:
+          POSTGRES_PASSWORD: ci-compose-placeholder
+          APP_DB_PASSWORD: ci-compose-app-placeholder
+          TENANT_ID: 00000000-0000-4000-8000-000000000001
+          API_TOKEN_HASHES: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00000000-0000-4000-8000-000000000001:ingestion:read,ingestion:write,transcript:read
           GHIF_POSTGRES_PASSWORD: ci-ghif-postgres-placeholder
           GHIF_MINIO_ROOT_USER: ci-ghif-minio
           GHIF_MINIO_ROOT_PASSWORD: ci-ghif-minio-placeholder
-          GHIF_OTP_PROVIDER: kavenegar
           GHIF_VOXPIPE_LOCAL_BEARER_TOKEN: ci-local-token-placeholder-0123456789abcdef
           VOXPIPE_TENANT_ID: 00000000-0000-4000-8000-000000000001
           VOXPIPE_POSTGRES_PASSWORD: ci-voxpipe-postgres-placeholder
@@ -56,6 +59,8 @@ jobs:
               if service.get("ports")
           }
           assert set(exposed) == {"ghif-api"}, exposed
+          assert services["ghif-api"]["environment"]["GHIF_OTP_PROVIDER"] == "local"
+          assert services["ghif-api"]["environment"]["GHIF_LOCAL_OTP_FILE"] == "/run/ghif-dev/otp.json"
           assert services["ghif-worker"]["environment"]["GHIF_VOXPIPE_BASE_URL"] == "http://voxpipe-api:8080"
           assert services["ghif-worker"]["depends_on"]["voxpipe-api"]["condition"] == "service_healthy"
           assert services["voxpipe-worker"]["depends_on"]["voxpipe-api"]["condition"] == "service_healthy"
