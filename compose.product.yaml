@@ -29,7 +29,9 @@ services:
     ports: !reset []
     volumes:
       - ghif-minio-data:/data
-    networks: [ghif-private]
+    networks:
+      ghif-private:
+        aliases: [minio]
 
   ghif-minio-ready:
     extends:
@@ -65,6 +67,7 @@ services:
       file: ./compose.yaml
       service: worker
     profiles: !reset []
+    ports: !reset []
     environment:
       GHIF_RUNTIME_MODE: local
       GHIF_DATABASE_URL: postgres://ghif:${GHIF_POSTGRES_PASSWORD:?run the local product bootstrap}@ghif-postgres:5432/ghif?sslmode=disable
