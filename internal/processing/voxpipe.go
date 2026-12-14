@@ -15,11 +15,12 @@ import (
 )
 
 type VoxPipeConfig struct {
-	BaseURL          string
-	BearerToken      string // Test-only compatibility; production workers use TokenSource.
-	TokenSource      BearerTokenSource
-	RequestTimeout   time.Duration
-	MaxResponseBytes int64
+	BaseURL           string
+	BearerToken       string // Local-only ephemeral token or test compatibility; production uses TokenSource.
+	TokenSource       BearerTokenSource
+	AllowInsecureHTTP bool
+	RequestTimeout    time.Duration
+	MaxResponseBytes  int64
 }
 
 type VoxPipeClient struct {
@@ -38,7 +39,8 @@ func NewVoxPipeClient(cfg VoxPipeConfig) (*VoxPipeClient, error) {
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" ||
 		base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
 		(base.Path != "" && base.Path != "/") ||
-		(base.Scheme == "http" && !isLoopbackHost(base.Hostname())) ||
+		(base.Scheme == "http" && !isLoopbackHost(base.Hostname()) &&
+			!(cfg.AllowInsecureHTTP && base.Hostname() == "voxpipe-api")) ||
 		cfg.RequestTimeout <= 0 || cfg.MaxResponseBytes < 256 || cfg.MaxResponseBytes > 1<<20 {
 		return nil, errors.New("invalid VoxPipe client configuration")
 	}

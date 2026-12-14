@@ -74,6 +74,8 @@ type Config struct {
 	VoxPipeTokenURL          string
 	VoxPipeClientID          string
 	VoxPipeClientSecret      string
+	VoxPipeBearerToken       string
+	VoxPipeLocalMode         bool
 	VoxPipeIssuer            string
 	VoxPipeAudience          string
 	VoxPipeTenantID          string
@@ -251,8 +253,26 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.VoxPipeClientSecret = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_CLIENT_SECRET"))
 	cfg.VoxPipeIssuer = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_ISSUER"))
 	cfg.VoxPipeAudience = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_AUDIENCE"))
-	cfg.VoxPipeTenantID = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_TENANT_ID"))
 	cfg.VoxPipeScope = strings.TrimSpace(valueOr(getenv("GHIF_VOXPIPE_OIDC_SCOPE"), cfg.VoxPipeScope))
+	runtimeMode := strings.TrimSpace(getenv("GHIF_RUNTIME_MODE"))
+	cfg.VoxPipeBearerToken = strings.TrimSpace(getenv("GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"))
+	if cfg.VoxPipeBearerToken != "" {
+		cfg.VoxPipeTenantID = strings.TrimSpace(getenv("GHIF_VOXPIPE_LOCAL_TENANT_ID"))
+		if runtimeMode != "local" {
+			return Config{}, fmt.Errorf("GHIF_VOXPIPE_LOCAL_BEARER_TOKEN is accepted only when GHIF_RUNTIME_MODE=local")
+		}
+		if len(cfg.VoxPipeBearerToken) < 32 || !validUUID(cfg.VoxPipeTenantID) ||
+			cfg.VoxPipeBaseURL != "http://voxpipe-api:8080" {
+			return Config{}, fmt.Errorf("local VoxPipe auth requires a generated token, explicit tenant UUID and the private voxpipe-api service URL")
+		}
+		if cfg.VoxPipeTokenURL != "" || cfg.VoxPipeClientID != "" || cfg.VoxPipeClientSecret != "" ||
+			cfg.VoxPipeIssuer != "" || cfg.VoxPipeAudience != "" || strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_TENANT_ID")) != "" {
+			return Config{}, fmt.Errorf("configure local VoxPipe bearer authentication or OIDC authentication, not both")
+		}
+		cfg.VoxPipeLocalMode = true
+	} else {
+		cfg.VoxPipeTenantID = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_TENANT_ID"))
+	}
 	if cfg.ProcessingConcurrency < 1 || cfg.ProcessingConcurrency > 8 ||
 		cfg.ProcessingPollInterval <= 0 || cfg.ProcessingLeaseDuration <= cfg.VoxPipeRequestTimeout ||
 		cfg.ProcessingRetryBaseDelay <= 0 || cfg.ProcessingRetryMaxDelay < cfg.ProcessingRetryBaseDelay ||
@@ -264,7 +284,12 @@ func Load(getenv func(string) string) (Config, error) {
 		if !cfg.DatabaseConfigured() || !cfg.StorageConfigured() {
 			return Config{}, fmt.Errorf("GHIF_DATABASE_URL and complete GHIF_S3_* settings are required when GHIF_PROCESSING_ENABLED is true")
 		}
-		if cfg.VoxPipeBaseURL == "" || cfg.VoxPipeTokenURL == "" || cfg.VoxPipeClientID == "" ||
+		if cfg.VoxPipeLocalMode {
+			if runtimeMode != "local" || cfg.VoxPipeBearerToken == "" ||
+				cfg.VoxPipeBaseURL != "http://voxpipe-api:8080" || !validUUID(cfg.VoxPipeTenantID) {
+				return Config{}, fmt.Errorf("local VoxPipe authentication requires GHIF_RUNTIME_MODE=local, an ephemeral bearer token and explicit tenant UUID mapping")
+			}
+		} else if cfg.VoxPipeBaseURL == "" || cfg.VoxPipeTokenURL == "" || cfg.VoxPipeClientID == "" ||
 			cfg.VoxPipeClientSecret == "" || cfg.VoxPipeIssuer == "" || cfg.VoxPipeAudience == "" ||
 			!validUUID(cfg.VoxPipeTenantID) {
 			return Config{}, fmt.Errorf("processing requires GHIF_VOXPIPE_BASE_URL and an OIDC client credential with explicit issuer, audience and tenant UUID mapping")

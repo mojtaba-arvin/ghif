@@ -29,6 +29,28 @@ func testClient(t *testing.T, server *httptest.Server, maxResponse int64, timeou
 	return client
 }
 
+func TestVoxPipeClientAllowsOnlyExplicitLocalProductHTTP(t *testing.T) {
+	_, err := NewVoxPipeClient(VoxPipeConfig{
+		BaseURL: "http://voxpipe-api:8080", BearerToken: "ephemeral-local-token",
+		AllowInsecureHTTP: true, RequestTimeout: time.Second, MaxResponseBytes: 1024,
+	})
+	if err != nil {
+		t.Fatalf("explicit private local product endpoint was rejected: %v", err)
+	}
+	if _, err = NewVoxPipeClient(VoxPipeConfig{
+		BaseURL: "http://voxpipe-api:8080", BearerToken: "ephemeral-local-token",
+		RequestTimeout: time.Second, MaxResponseBytes: 1024,
+	}); err == nil {
+		t.Fatal("private product HTTP must be rejected without the explicit local-only flag")
+	}
+	if _, err = NewVoxPipeClient(VoxPipeConfig{
+		BaseURL: "http://external.example.invalid:8080", BearerToken: "ephemeral-local-token",
+		AllowInsecureHTTP: true, RequestTimeout: time.Second, MaxResponseBytes: 1024,
+	}); err == nil {
+		t.Fatal("local-only HTTP exception must not permit arbitrary hosts")
+	}
+}
+
 func TestVoxPipeConsumerAPIContract(t *testing.T) {
 	audio := []byte("verified-audio-bytes")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
