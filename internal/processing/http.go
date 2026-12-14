@@ -68,7 +68,7 @@ func NewHTTPHandler(repository *Repository, authenticator processingAuthenticato
 			}
 			state, updatedAt, projectionErr := projectProcessingStatus(jobs)
 			if projectionErr != nil {
-				http.Error(w, "processing status unavailable", http.StatusServiceUnavailable)
+				writeProcessingHTTPError(w, http.StatusServiceUnavailable, "processing_status_unavailable")
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
