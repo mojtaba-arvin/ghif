@@ -238,7 +238,7 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
     )
     raise TimeoutError(
         f"GHif API readiness timed out; liveness={last_liveness!r}, "
-        f"readiness={last_readiness!r}. Sanitized service logs:\n{logs[-12000:]}"
+        f"readiness={last_readiness!r}. Published API port={ports or '<none>'}; API container={api_state or '<missing>'}; MinIO container={minio_state or '<missing>'}. Sanitized service logs:\n{logs[-6000:]}"
     )
 
 
