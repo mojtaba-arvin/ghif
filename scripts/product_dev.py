@@ -228,13 +228,13 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
         check=False, capture_output=True,
     ).stdout
     logs = re.sub(
-        r"(?i)(authorization|bearer|access[_-]?token|refresh[_-]?token|secret|password|pepper|private[_-]?key|otp|code)(\\s*[:=]\\s*)([^\\s,;\"']+)",
-        r"\\1\\2<redacted>",
+        r"(?i)(authorization|bearer|access[_-]?token|refresh[_-]?token|secret|password|pepper|private[_-]?key|otp|code)(\s*[:=]\s*)([^\s,;\"']+)",
+        r"\1\2<redacted>",
         logs,
     )
     raise TimeoutError(
         f"GHif API readiness timed out; liveness={last_liveness!r}, "
-        f"readiness={last_readiness!r}. Sanitized service logs:\\n{logs[-12000:]}"
+        f"readiness={last_readiness!r}. Sanitized service logs:\n{logs[-12000:]}"
     )
 
 
