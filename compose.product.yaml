@@ -62,7 +62,8 @@ services:
       GHIF_AUTH_AUDIENCE: ${GHIF_AUTH_AUDIENCE:?run the local product bootstrap}
       GHIF_OTP_PROVIDER: local
       GHIF_LOCAL_OTP_FILE: /run/ghif-dev/otp.json
-    ports: !override ["127.0.0.1:8080:8080"]
+    ports:
+      - "127.0.0.1:8080:8080"
     depends_on: !override
       ghif-postgres:
         condition: service_healthy
