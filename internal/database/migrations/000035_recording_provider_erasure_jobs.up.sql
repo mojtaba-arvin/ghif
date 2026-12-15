@@ -7,8 +7,8 @@ CREATE TABLE recording_provider_erasure_jobs (
     erasure_idempotency_key TEXT NOT NULL UNIQUE,
     state TEXT NOT NULL DEFAULT 'pending'
         CHECK (state IN ('pending','running','completed','failed')),
-    provider_local_state TEXT NOT NULL DEFAULT 'accepted'
-        CHECK (provider_local_state IN ('accepted','in_progress','held','completed','failed')),
+    provider_local_state TEXT NOT NULL DEFAULT 'unknown'
+        CHECK (provider_local_state IN ('unknown','accepted','in_progress','held','completed','failed')),
     provider_end_to_end_state TEXT NOT NULL DEFAULT 'pending'
         CHECK (provider_end_to_end_state IN ('pending','completed','retention_exception','failed')),
     provider_state TEXT NOT NULL DEFAULT 'unknown'
