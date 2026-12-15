@@ -38,6 +38,20 @@ The canonical, continuously reconciled task list and evidence are in [the delive
 
 Identity, telemetry, push and Remote Vault remain independently optional. None may gate offline/local recording, playback, export or deletion.
 
+## Local GHif + VoxPipe product composition
+
+For the integrated product path, use the [local product quickstart](docs/operations/local-product-quickstart.md). It starts GHif and VoxPipe with independent databases, storage and worker processes, provisions a disposable local account/device and runs a real local Faster-Whisper E2E. Android and iOS remain native clients and connect only to GHif; they are not Docker services. Remote Vault and credentialed external-provider acceptance #91 are not prerequisites.
+
+From a workspace with sibling `ghif/` and `voxpipe/` checkouts:
+
+```sh
+python3 scripts/product_dev.py up
+python3 scripts/product_dev.py e2e
+python3 scripts/product_dev.py down
+```
+
+Use `python3 scripts/product_dev.py reset` only when you intend to delete this product stack's local databases, media and model cache.
+
 ## Local self-hosted development
 
 Requirements: Go 1.24+, Docker Engine and Docker Compose.
@@ -64,7 +78,7 @@ The API applies pending migrations at startup when PostgreSQL is configured; `ma
 
 Identity is disabled by default. When `GHIF_AUTH_ENABLED=false`, identity/device/recording routes are not mounted; the local database and object-store services remain usable for development and tests.
 
-To enable authenticated APIs, the deployment owner must provide independent base64-encoded secrets for the OTP verifier pepper, refresh-token pepper and Ed25519 access-token private key, plus key ID, issuer and audience. The current runtime configuration requires the owner-configured Kavenegar delivery provider and its API key/template. Do not put real secrets in this repository or commit `.env`. CI uses deterministic fake delivery and does not send SMS. If you do not have owner-authorized SMS credentials, leave authentication disabled; do not substitute invented credentials.
+For production authenticated deployments, the owner supplies independent OTP/refresh-token peppers, an Ed25519 signing key, issuer/audience values and an approved OTP provider such as Kavenegar; these credentials are never committed. The disposable local product stack is separate: `python3 scripts/product_dev.py up` generates short-lived local secrets and uses the local tmpfs OTP sink, so it requires no SMS credentials, production account, cloud service or permanent secret. CI uses deterministic fake delivery for unit tests and a real local OTP flow for the Compose product E2E; it does not send SMS.
 
 Recording ingestion is mounted only when authentication, PostgreSQL and S3-compatible object storage are configured. Default server-side limits are 512 MiB per recording, 8 MiB per part, 64 parts, 24-hour upload-session TTL, 90-day retention and a 4-hour cap on the client-declared duration hint. Limits can be changed through the `GHIF_RECORDING_*` environment variables; the server enforces them regardless of client input.
 

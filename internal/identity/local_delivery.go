@@ -17,6 +17,28 @@ type localOTPEnvelope struct {
 	Code string `json:"code"`
 }
 
+// ReadLocalOTPCode reads the one-time local development challenge from its
+// private sink. The caller must independently enforce local runtime mode.
+func ReadLocalOTPCode(path string) (string, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Dir(path) == string(filepath.Separator) {
+		return "", ErrDeliveryUnavailable
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0600 {
+		return "", ErrDeliveryUnavailable
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return "", ErrDeliveryUnavailable
+	}
+	var envelope localOTPEnvelope
+	if err := json.Unmarshal(content, &envelope); err != nil ||
+		!regexp.MustCompile("^[0-9]{6}$").MatchString(envelope.Code) {
+		return "", ErrDeliveryUnavailable
+	}
+	return envelope.Code, nil
+}
+
 // NewLocalFileOTPDelivery creates a local-only, single-challenge OTP sink.
 // The configured path is restricted by config.Load to /run/ghif-dev/otp.json.
 func NewLocalFileOTPDelivery(path string) (*LocalFileOTPDelivery, error) {

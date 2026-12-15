@@ -11,6 +11,7 @@ import re
 import secrets
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -23,7 +24,7 @@ ENV_FILE = ROOT / ".env.product.local"
 COMPOSE_FILE = ROOT / "compose.product.yaml"
 API_BASE = "http://127.0.0.1:8080"
 LOCAL_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-TEST_PHONE = "+15555550100"
+TEST_PHONE = "+12025550123"
 CLIENT_DEVICE_ID = "ghif-local-development-device-v1"
 DEVICE_NAME = "GHif Local Development"
 DEVICE_PLATFORM = "android"
@@ -164,6 +165,23 @@ def compose(
     )
 
 
+def redact_sensitive(value: str) -> str:
+    value = re.sub(
+        r'(?i)("(?:authorization|access[_-]?token|refresh[_-]?token|service[_-]?token|bearer[_-]?token|secret|password|pepper|private[_-]?key|otp|code)"\s*:\s*")([^"]+)(")',
+        r"\1<redacted>\3",
+        value,
+    )
+    value = re.sub(
+        r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;\"']+",
+        r"\1<redacted>",
+        value,
+    )
+    return re.sub(
+        r"(?i)(access[_-]?token|refresh[_-]?token|service[_-]?token|bearer[_-]?token|secret|password|pepper|private[_-]?key|otp|code)(\s*[:=]\s*)([^,\s;\"']+)",
+        r"\1\2<redacted>",
+        value,
+    )
+
 def cleanup_stack(*arguments: str, remove_environment: bool = False) -> None:
     # Teardown must still work if the user deleted or damaged the local env file.
     # Compose project and volume names are fixed in compose.product.yaml, so a
@@ -231,11 +249,7 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
     ports = compose("port", "ghif-api", "8080", check=False, capture_output=True).stdout.strip()
     api_state = compose("ps", "--all", "--format", "json", "ghif-api", check=False, capture_output=True).stdout.strip()
     minio_state = compose("ps", "--all", "--format", "json", "ghif-minio", check=False, capture_output=True).stdout.strip()
-    logs = re.sub(
-        r"(?i)(authorization|bearer|access[_-]?token|refresh[_-]?token|secret|password|pepper|private[_-]?key|otp|code)(\s*[:=]\s*)([^\s,;\"']+)",
-        r"\1\2<redacted>",
-        logs,
-    )
+    logs = redact_sensitive(logs)
     raise TimeoutError(
         f"GHif API readiness timed out; liveness={last_liveness!r}, "
         f"readiness={last_readiness!r}. Published API port={ports or '<none>'}; API container={api_state or '<missing>'}; MinIO container={minio_state or '<missing>'}. Sanitized service logs:\n{logs[-6000:]}"
@@ -243,14 +257,10 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
 
 
 def read_local_otp() -> str:
-    result = compose("exec", "-T", "ghif-api", "cat", "/run/ghif-dev/otp.json", capture_output=True)
-    try:
-        envelope = json.loads(result.stdout)
-        code = envelope["code"]
-    except (ValueError, KeyError, TypeError):
-        raise RuntimeError("local OTP sink did not contain a valid challenge code") from None
-    if not isinstance(code, str) or re.fullmatch(r"[0-9]{6}", code) is None:
-        raise RuntimeError("local OTP sink contained an invalid challenge code")
+    result = compose("exec", "-T", "ghif-api", "/ghif", "local-otp-read", capture_output=True)
+    code = result.stdout.strip()
+    if re.fullmatch(r"[0-9]{6}", code) is None:
+        raise RuntimeError("local OTP reader returned an invalid challenge code")
     return code
 
 
@@ -323,15 +333,71 @@ def up() -> int:
     print(f"GHif test device: {device_id}")
     print(f"VoxPipe tenant: {values['VOXPIPE_TENANT_ID']} (independent of the GHif account ID)")
     print("No OTP, access token, refresh token, or service credential was printed.")
-    print("For the current local OTP only, read it inside the API container: docker compose --env-file .env.product.local -f compose.product.yaml exec ghif-api cat /run/ghif-dev/otp.json")
+    print("For native-app login, copy the current one-time code from the private tmpfs sink using the documented local-only command.")
     print("Stop with: python3 scripts/product_dev.py down")
     print("Erase only this disposable product stack and its volumes with: python3 scripts/product_dev.py reset")
+    print("Android Emulator API: http://10.0.2.2:8080")
+    print("iOS Simulator API: http://127.0.0.1:8080")
+    print("Android Ghif Local: (cd ../android-sim-call-recorder && ./gradlew :app:installGhifLocalDebug)")
+    print("iOS Ghif Local: (cd ../ios-sim-call-recorder && SIMULATOR_NAME='iPhone 16' bash scripts/ios/run_ghif_local_simulator.sh)")
+    print("Run the real local VoxPipe E2E with: python3 scripts/product_dev.py e2e")
+    return 0
+
+
+def logs() -> int:
+    result = compose("logs", "--no-color", "--tail", "100", check=False, capture_output=True)
+    output = redact_sensitive((result.stdout or "") + (result.stderr or ""))
+    if output:
+        print(output, end="" if output.endswith("\n") else "\n")
+    return result.returncode
+
+
+def identity() -> int:
+    if not ENV_FILE.is_file():
+        raise RuntimeError("local product environment is missing; run product_dev.py up first")
+    wait_for_api()
+    suffix = secrets.randbelow(96) + 1
+    if suffix >= 23:
+        suffix += 3
+    phone = f"+120255501{suffix:02d}"
+    client_device_id = str(uuid.uuid4())
+    account_id, device_id, _access_token = provision_test_identity(
+        phone=phone,
+        client_device_id=client_device_id,
+        display_name="Ghif Local Device",
+        platform=DEVICE_PLATFORM,
+    )
+    print("Disposable local Ghif identity and device are ready.")
+    print(f"GHif test phone: {phone} (reserved fictitious US test range)")
+    print(f"GHif test account: {account_id}")
+    print(f"GHif test device: {device_id}")
+    print("The access token and OTP were not printed.")
+    return 0
+
+
+def e2e() -> int:
+    if not ENV_FILE.is_file():
+        raise RuntimeError("local product environment is missing; run product_dev.py up first")
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "product_e2e.py")],
+        cwd=ROOT,
+        check=False,
+    )
+    return result.returncode
+
+
+def mobile() -> int:
+    print("Android Emulator API: http://10.0.2.2:8080")
+    print("iOS Simulator API: http://127.0.0.1:8080")
+    print("Android Ghif Local: (cd ../android-sim-call-recorder && ./gradlew :app:installGhifLocalDebug)")
+    print("iOS Ghif Local: (cd ../ios-sim-call-recorder && SIMULATOR_NAME='iPhone 16' bash scripts/ios/run_ghif_local_simulator.sh)")
+    print("Physical devices are not exposed by the default loopback-only stack; use a trusted HTTPS development proxy and runtime API configuration, never a hard-coded source URL.")
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Provision the local GHif + VoxPipe development product stack.")
-    parser.add_argument("command", choices=("up", "down", "reset", "status"))
+    parser.add_argument("command", choices=("up", "down", "reset", "status", "logs", "identity", "e2e", "mobile"))
     command = parser.parse_args().command
     if command == "up":
         return up()
@@ -343,8 +409,16 @@ def main() -> int:
         return 0
     if command == "down":
         cleanup_stack("down", "--remove-orphans")
-        print("The disposable GHif + VoxPipe services were stopped.")
+        print("The disposable GHif + VoxPipe services were stopped; local data and ephemeral configuration were preserved.")
         return 0
+    if command == "logs":
+        return logs()
+    if command == "identity":
+        return identity()
+    if command == "e2e":
+        return e2e()
+    if command == "mobile":
+        return mobile()
     cleanup_stack("down", "--volumes", "--remove-orphans", remove_environment=True)
     print("The disposable GHif + VoxPipe containers, named volumes, and local secrets were removed.")
     return 0
