@@ -200,6 +200,12 @@ services:
       - voxpipe-objects-data:/var/lib/voxpipe/objects:ro
       - voxpipe-model-data:/models:ro
     networks: !override [voxpipe-private]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; p='/tmp/voxpipe-workflow-worker.health'; sys.exit(0 if os.path.isfile(p) and time.time()-os.path.getmtime(p)<15 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
 
 volumes:
   ghif-postgres-data:
