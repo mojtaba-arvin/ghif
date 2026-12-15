@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import stat
+import subprocess
 import tempfile
 import unittest
 import uuid
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -113,7 +116,6 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         product_dev.read_local_otp()
 
-
     def test_reset_removes_missing_or_incomplete_environment_after_successful_teardown(self):
         for initial_content in (None, "BROKEN=1\\n"):
             with self.subTest(initial_content=initial_content), tempfile.TemporaryDirectory() as temporary:
@@ -170,6 +172,86 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
         self.assertEqual(product_dev.jwt_subject(token), subject)
         with self.assertRaises(RuntimeError):
             product_dev.jwt_subject("not-a-jwt")
+
+
+    def test_log_redaction_removes_bearer_and_ephemeral_environment_tokens(self):
+        raw = (
+            "Authorization: Bearer live-service-token\n"
+            "GHIF_VOXPIPE_LOCAL_BEARER_TOKEN=local-service-token\n"
+            "access_token=local-user-token\n"
+            '"access_token":"json-user-token"\n'
+            '"Authorization":"Bearer json-service-token"\n'
+        )
+        redacted = product_dev.redact_sensitive(raw)
+        self.assertNotIn("live-service-token", redacted)
+        self.assertNotIn("local-service-token", redacted)
+        self.assertNotIn("local-user-token", redacted)
+        self.assertNotIn("json-user-token", redacted)
+        self.assertNotIn("json-service-token", redacted)
+        self.assertIn("Authorization: Bearer <redacted>", redacted)
+
+    def test_logs_command_sanitizes_captured_service_output(self):
+        result = type("Result", (), {
+            "returncode": 0,
+            "stdout": "Authorization: Bearer live-service-token\n",
+            "stderr": "GHIF_VOXPIPE_LOCAL_BEARER_TOKEN=local-service-token\n",
+        })()
+        output = io.StringIO()
+        with patch.object(product_dev, "compose", return_value=result) as compose:
+            with redirect_stdout(output):
+                self.assertEqual(product_dev.logs(), 0)
+        compose.assert_called_once_with(
+            "logs", "--no-color", "--tail", "100", check=False, capture_output=True
+        )
+        self.assertNotIn("live-service-token", output.getvalue())
+        self.assertNotIn("local-service-token", output.getvalue())
+
+    def test_identity_command_prints_only_disposable_ids_not_access_token(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            env_path = Path(temporary) / ".env.product.local"
+            env_path.write_text("LOCAL=1\n", encoding="utf-8")
+            output = io.StringIO()
+            with patch.object(product_dev, "ENV_FILE", env_path):
+                with patch.object(product_dev, "wait_for_api"):
+                    with patch.object(
+                        product_dev,
+                        "provision_test_identity",
+                        return_value=("account-123", "device-456", "sensitive-access-token"),
+                    ) as provision:
+                        with patch("sys.argv", ["product_dev.py", "identity"]):
+                            with redirect_stdout(output):
+                                self.assertEqual(product_dev.main(), 0)
+            provision.assert_called_once()
+            self.assertTrue(provision.call_args.kwargs["phone"].startswith("+120255501"))
+            self.assertNotEqual(provision.call_args.kwargs["phone"], product_dev.TEST_PHONE)
+            self.assertEqual(provision.call_args.kwargs["display_name"], "Ghif Local Device")
+            self.assertIn("account-123", output.getvalue())
+            self.assertIn("device-456", output.getvalue())
+            self.assertNotIn("sensitive-access-token", output.getvalue())
+
+    def test_e2e_command_delegates_to_real_local_product_e2e_script(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            env_path = Path(temporary) / ".env.product.local"
+            env_path.write_text("LOCAL=1\n", encoding="utf-8")
+            result = type("Result", (), {"returncode": 17})()
+            with patch.object(product_dev, "ENV_FILE", env_path):
+                with patch.object(product_dev.subprocess, "run", return_value=result) as run:
+                    with patch("sys.argv", ["product_dev.py", "e2e"]):
+                        self.assertEqual(product_dev.main(), 17)
+            run.assert_called_once_with(
+                [product_dev.sys.executable, str(product_dev.ROOT / "scripts" / "product_e2e.py")],
+                cwd=product_dev.ROOT,
+                check=False,
+            )
+
+    def test_mobile_command_documents_emulator_and_simulator_host_routes(self):
+        output = io.StringIO()
+        with patch("sys.argv", ["product_dev.py", "mobile"]):
+            with redirect_stdout(output):
+                self.assertEqual(product_dev.main(), 0)
+        self.assertIn("http://10.0.2.2:8080", output.getvalue())
+        self.assertIn("http://127.0.0.1:8080", output.getvalue())
+        self.assertIn("trusted HTTPS development proxy", output.getvalue())
 
 
 if __name__ == "__main__":
