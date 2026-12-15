@@ -23,7 +23,7 @@ ENV_FILE = ROOT / ".env.product.local"
 COMPOSE_FILE = ROOT / "compose.product.yaml"
 API_BASE = "http://127.0.0.1:8080"
 LOCAL_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-TEST_PHONE = "+15555550100"
+TEST_PHONE = "+12025550123"
 CLIENT_DEVICE_ID = "ghif-local-development-device-v1"
 DEVICE_NAME = "GHif Local Development"
 DEVICE_PLATFORM = "android"
@@ -187,8 +187,12 @@ def request_json(path: str, payload: dict | None = None, bearer: str = "") -> di
     try:
         with LOCAL_HTTP.open(request, timeout=15) as response:
             raw = response.read(64 * 1024 + 1)
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError):
-        raise RuntimeError("local GHif API request failed; inspect docker compose logs ghif-api") from None
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"local GHif API returned HTTP {error.code} for {path}") from None
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"local GHif API connection failed for {path}: {error.reason}") from None
+    except TimeoutError:
+        raise RuntimeError(f"local GHif API request timed out for {path}") from None
     if len(raw) > 64 * 1024:
         raise RuntimeError("local GHif API returned an oversized response")
     try:
@@ -243,14 +247,10 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
 
 
 def read_local_otp() -> str:
-    result = compose("exec", "-T", "ghif-api", "cat", "/run/ghif-dev/otp.json", capture_output=True)
-    try:
-        envelope = json.loads(result.stdout)
-        code = envelope["code"]
-    except (ValueError, KeyError, TypeError):
-        raise RuntimeError("local OTP sink did not contain a valid challenge code") from None
-    if not isinstance(code, str) or re.fullmatch(r"[0-9]{6}", code) is None:
-        raise RuntimeError("local OTP sink contained an invalid challenge code")
+    result = compose("exec", "-T", "ghif-api", "/ghif", "local-otp-read", capture_output=True)
+    code = result.stdout.strip()
+    if re.fullmatch(r"[0-9]{6}", code) is None:
+        raise RuntimeError("local OTP reader returned an invalid challenge code")
     return code
 
 
@@ -323,7 +323,7 @@ def up() -> int:
     print(f"GHif test device: {device_id}")
     print(f"VoxPipe tenant: {values['VOXPIPE_TENANT_ID']} (independent of the GHif account ID)")
     print("No OTP, access token, refresh token, or service credential was printed.")
-    print("For the current local OTP only, read it inside the API container: docker compose --env-file .env.product.local -f compose.product.yaml exec ghif-api cat /run/ghif-dev/otp.json")
+    print("For native-app login, read the current one-time code with: docker compose --env-file .env.product.local -f compose.product.yaml exec -T ghif-api /ghif local-otp-read")
     print("Stop with: python3 scripts/product_dev.py down")
     print("Erase only this disposable product stack and its volumes with: python3 scripts/product_dev.py reset")
     return 0

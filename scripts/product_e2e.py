@@ -19,8 +19,8 @@ SPOKEN_TEXT = (
     "Local speech workflow verification. "
     "This recording is processed by the Faster Whisper model."
 )
-E2E_PHONE = "+15555550101"
-ISOLATION_PHONE = "+15555550102"
+E2E_PHONE = "+12025550124"
+ISOLATION_PHONE = "+12025550125"
 E2E_DEVICE = "ghif-local-e2e-device-v1"
 ISOLATION_DEVICE = "ghif-local-e2e-isolation-device-v1"
 

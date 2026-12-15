@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import stat
+import subprocess
 import tempfile
 import unittest
 import uuid
@@ -76,14 +77,34 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "local-only"):
                 product_dev.write_environment_file(path)
 
-    def test_otp_sink_parser_accepts_only_six_digit_codes(self):
-        with patch.object(product_dev, "compose", return_value=type("Result", (), {"stdout": json.dumps({"code": "123456"})})()):
+    def test_otp_reader_uses_the_local_api_binary_and_accepts_only_six_digits(self):
+        def read_code(code):
+            return type("Result", (), {"stdout": code + "\\n"})()
+
+        with patch.object(product_dev, "compose", return_value=read_code("123456")) as compose_mock:
             self.assertEqual(product_dev.read_local_otp(), "123456")
-        for raw in ('{"code":"12345"}', '{"code":"12345x"}', '{"destination":"+15555550100"}', "not-json"):
+        compose_mock.assert_called_once_with("exec", "-T", "ghif-api", "/ghif", "local-otp-read", capture_output=True)
+        for raw in ("12345", "12345x", "not-a-code"):
             with self.subTest(raw=raw):
-                with patch.object(product_dev, "compose", return_value=type("Result", (), {"stdout": raw})()):
+                with patch.object(product_dev, "compose", return_value=read_code(raw)):
                     with self.assertRaises(RuntimeError):
                         product_dev.read_local_otp()
+
+    def test_otp_sink_waits_for_atomic_delivery_before_failing(self):
+        calls = 0
+
+        def delayed_copy(*arguments, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls < 3:
+                raise subprocess.CalledProcessError(1, ["docker", "compose", "cp"])
+            destination = Path(arguments[2])
+            destination.write_text(json.dumps({"code": "123456"}), encoding="utf-8")
+
+        with patch.object(product_dev, "compose", side_effect=delayed_copy):
+            with patch.object(product_dev.time, "sleep"):
+                self.assertEqual(product_dev.read_local_otp(timeout_seconds=1), "123456")
+        self.assertEqual(calls, 3)
 
     def test_reset_removes_missing_or_incomplete_environment_after_successful_teardown(self):
         for initial_content in (None, "BROKEN=1\\n"):
