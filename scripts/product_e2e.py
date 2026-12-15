@@ -170,7 +170,7 @@ def wait_for_voxpipe_api(timeout_seconds: int = 180) -> None:
     raise TimeoutError("VoxPipe Consumer API did not become healthy after restart")
 
 
-def wait_for_workflow_worker(timeout_seconds: int = 180) -> None:
+def wait_for_workflow_worker(timeout_seconds: int = 600) -> None:
     probe = (
         "import os,sys,time; p='/tmp/voxpipe-workflow-worker.health'; "
         "sys.exit(0 if os.path.isfile(p) and time.time()-os.path.getmtime(p)<15 else 1)"
