@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -32,6 +33,20 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "configuration error:", err)
 		os.Exit(2)
+	}
+
+	if len(os.Args) == 2 && os.Args[1] == "local-otp-read" {
+		if cfg.RuntimeMode != "local" || cfg.OTPProvider != "local" || cfg.LocalOTPFile != "/run/ghif-dev/otp.json" {
+			fmt.Fprintln(os.Stderr, "local OTP reader is available only in the explicitly local runtime")
+			os.Exit(2)
+		}
+		code, readErr := identity.ReadLocalOTPCode(cfg.LocalOTPFile)
+		if readErr != nil {
+			fmt.Fprintln(os.Stderr, "local OTP challenge is unavailable or invalid")
+			os.Exit(1)
+		}
+		fmt.Fprintln(os.Stdout, code)
+		return
 	}
 
 	if cfg.RestoreReconciliationRequired {
