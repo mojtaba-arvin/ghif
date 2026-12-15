@@ -22,6 +22,10 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             self.assertEqual(set(product_dev.REQUIRED_ENV).difference(values), set())
             tenant = uuid.UUID(values["VOXPIPE_TENANT_ID"])
             self.assertEqual(str(tenant), values["GHIF_VOXPIPE_LOCAL_TENANT_ID"])
+            self.assertEqual(values["POSTGRES_PASSWORD"], values["VOXPIPE_POSTGRES_PASSWORD"])
+            self.assertEqual(values["APP_DB_PASSWORD"], values["VOXPIPE_APP_DB_PASSWORD"])
+            self.assertEqual(values["TENANT_ID"], values["VOXPIPE_TENANT_ID"])
+            self.assertEqual(values["API_TOKEN_HASHES"], values["VOXPIPE_API_TOKEN_HASHES"])
             service_token = values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"]
             digest = hashlib.sha256(service_token.encode("utf-8")).hexdigest()
             self.assertEqual(
