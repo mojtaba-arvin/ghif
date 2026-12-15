@@ -199,6 +199,7 @@ func (c *VoxPipeClient) Status(ctx context.Context, sessionID string) (Status, e
 	var result struct {
 		SessionID string    `json:"session_id"`
 		State     string    `json:"state"`
+		AssetID   string    `json:"asset_id"`
 		CreatedAt time.Time `json:"created_at"`
 		UpdatedAt time.Time `json:"updated_at"`
 		Job       *struct {
@@ -217,7 +218,8 @@ func (c *VoxPipeClient) Status(ctx context.Context, sessionID string) (Status, e
 		return Status{}, err
 	}
 	if result.SessionID != sessionID || !validSessionState(result.State) ||
-		result.CreatedAt.IsZero() || result.UpdatedAt.IsZero() || result.UpdatedAt.Before(result.CreatedAt) {
+		result.CreatedAt.IsZero() || result.UpdatedAt.IsZero() || result.UpdatedAt.Before(result.CreatedAt) ||
+		(result.State == "completed" && result.AssetID == "") || (result.State != "completed" && result.AssetID != "") {
 		return Status{}, ErrInvalidProviderResponse
 	}
 	status := Status{SessionID: result.SessionID, State: result.State}
