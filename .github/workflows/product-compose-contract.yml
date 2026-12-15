@@ -24,14 +24,15 @@ jobs:
         with:
           repository: mojtaba-arvin/voxpipe
           path: voxpipe
-          ref: main
+          # Validate the composed service against the VoxPipe local workflow candidate until PR #465 merges.
+          ref: feat/issue-461-schedule-local-speech-workflows
       - name: Validate composed topology
         working-directory: ghif
         env:
           POSTGRES_PASSWORD: ci-compose-placeholder
           APP_DB_PASSWORD: ci-compose-app-placeholder
           TENANT_ID: 00000000-0000-4000-8000-000000000001
-          API_TOKEN_HASHES: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00000000-0000-4000-8000-000000000001:ingestion:read,ingestion:write,transcript:read
+          API_TOKEN_HASHES: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00000000-0000-4000-8000-000000000001:ingestion:read,ingestion:write,transcript:result:read
           GHIF_POSTGRES_PASSWORD: ci-ghif-postgres-placeholder
           GHIF_MINIO_ROOT_USER: ci-ghif-minio
           GHIF_MINIO_ROOT_PASSWORD: ci-ghif-minio-placeholder
@@ -64,6 +65,7 @@ jobs:
           assert services["ghif-api"]["environment"]["GHIF_LOCAL_OTP_FILE"] == "/run/ghif-dev/otp.json"
           assert services["ghif-worker"]["environment"]["GHIF_VOXPIPE_BASE_URL"] == "http://voxpipe-api:8080"
           assert services["ghif-worker"]["depends_on"]["voxpipe-api"]["condition"] == "service_healthy"
+          assert services["ghif-worker"]["depends_on"]["voxpipe-workflow-worker"]["condition"] == "service_healthy"
           assert set(services["voxpipe-api"]["networks"]) == {"voxpipe-private", "ghif-voxpipe"}
           assert set(services["ghif-worker"]["networks"]) == {"ghif-private", "ghif-voxpipe"}
           assert set(services["voxpipe-model-init"]["networks"]) == {"voxpipe-model-download"}
