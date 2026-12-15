@@ -54,6 +54,12 @@ services:
       GHIF_S3_SECRET_KEY: ${GHIF_MINIO_ROOT_PASSWORD:?run the local product bootstrap}
       GHIF_RUNTIME_MODE: local
       GHIF_AUTH_ENABLED: "true"
+      GHIF_AUTH_OTP_PEPPER: ${GHIF_AUTH_OTP_PEPPER:?run the local product bootstrap}
+      GHIF_AUTH_REFRESH_PEPPER: ${GHIF_AUTH_REFRESH_PEPPER:?run the local product bootstrap}
+      GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: ${GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY:?run the local product bootstrap}
+      GHIF_AUTH_ACCESS_TOKEN_KEY_ID: ${GHIF_AUTH_ACCESS_TOKEN_KEY_ID:?run the local product bootstrap}
+      GHIF_AUTH_ISSUER: ${GHIF_AUTH_ISSUER:?run the local product bootstrap}
+      GHIF_AUTH_AUDIENCE: ${GHIF_AUTH_AUDIENCE:?run the local product bootstrap}
       GHIF_OTP_PROVIDER: local
       GHIF_LOCAL_OTP_FILE: /run/ghif-dev/otp.json
     depends_on: !override
@@ -88,6 +94,8 @@ services:
       ghif-minio-ready:
         condition: service_completed_successfully
       voxpipe-api:
+        condition: service_healthy
+      voxpipe-workflow-worker:
         condition: service_healthy
     volumes:
       - ghif-tombstone-data:/var/lib/ghif-independent:ro
