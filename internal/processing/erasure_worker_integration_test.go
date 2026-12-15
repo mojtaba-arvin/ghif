@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const testErasureID = "9a7f9d55-7d7a-4c8f-a01b-8c3d0a6d7f44"
@@ -52,11 +54,11 @@ func completedErasureStatus(sessionID string) ErasureStatus {
 	status := acceptedErasureStatus(sessionID)
 	status.State = "completed"
 	status.LocalState = "completed"
-	status.CompletedAt = timePointer(time.Now().UTC())
+	completedAt := time.Now().UTC()
+	status.CompletedAt = &completedAt
 	return status
 }
 
-func timePointer(value time.Time) *time.Time { return &value }
 
 func insertProviderErasureJob(t *testing.T, ctx context.Context, pool interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
