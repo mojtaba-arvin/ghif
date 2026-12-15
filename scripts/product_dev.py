@@ -247,15 +247,18 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
 
 
 def read_local_otp() -> str:
-    result = compose("exec", "-T", "ghif-api", "cat", "/run/ghif-dev/otp.json", capture_output=True)
-    try:
-        envelope = json.loads(result.stdout)
-        code = envelope["code"]
-    except (ValueError, KeyError, TypeError):
-        raise RuntimeError("local OTP sink did not contain a valid challenge code") from None
-    if not isinstance(code, str) or re.fullmatch(r"[0-9]{6}", code) is None:
-        raise RuntimeError("local OTP sink contained an invalid challenge code")
-    return code
+    with tempfile.TemporaryDirectory(prefix="ghif-local-otp-") as temporary:
+        destination = Path(temporary) / "otp.json"
+        compose("cp", "ghif-api:/run/ghif-dev/otp.json", str(destination))
+        os.chmod(destination, 0o600)
+        try:
+            envelope = json.loads(destination.read_text(encoding="utf-8"))
+            code = envelope["code"]
+        except (OSError, ValueError, KeyError, TypeError):
+            raise RuntimeError("local OTP sink did not contain a valid challenge code") from None
+        if not isinstance(code, str) or re.fullmatch(r"[0-9]{6}", code) is None:
+            raise RuntimeError("local OTP sink contained an invalid challenge code")
+        return code
 
 
 def jwt_subject(access_token: str) -> str:
