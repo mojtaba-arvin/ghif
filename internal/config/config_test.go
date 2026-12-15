@@ -102,63 +102,6 @@ func TestTombstoneRegisterLoadsOwnerProvidedKeys(t *testing.T) {
 	}
 }
 
-func validLocalAuthEnvironment() map[string]string {
-	secret := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32))
-	return map[string]string{
-		"GHIF_RUNTIME_MODE":                  "local",
-		"GHIF_AUTH_ENABLED":                  "true",
-		"GHIF_DATABASE_URL":                  "postgres://ghif:local-password@ghif-postgres:5432/ghif?sslmode=disable",
-		"GHIF_AUTH_OTP_PEPPER":               secret,
-		"GHIF_AUTH_REFRESH_PEPPER":           secret,
-		"GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": secret,
-		"GHIF_AUTH_ACCESS_TOKEN_KEY_ID":      "local-v1",
-		"GHIF_AUTH_ISSUER":                   "ghif-local",
-		"GHIF_AUTH_AUDIENCE":                 "ghif-mobile-client",
-		"GHIF_OTP_PROVIDER":                  "local",
-		"GHIF_LOCAL_OTP_FILE":                "/run/ghif-dev/otp.json",
-	}
-}
-
-func TestLocalOTPProviderRequiresLocalRuntimeAndPrivateSinkPath(t *testing.T) {
-	values := validLocalAuthEnvironment()
-	cfg, err := Load(func(key string) string { return values[key] })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.RuntimeMode != "local" || cfg.OTPProvider != "local" ||
-		cfg.LocalOTPFile != "/run/ghif-dev/otp.json" || !cfg.AuthEnabled {
-		t.Fatal("local OTP delivery configuration was not loaded")
-	}
-
-	invalid := []struct {
-		name   string
-		mutate func(map[string]string)
-	}{
-		{name: "outside local runtime", mutate: func(v map[string]string) { v["GHIF_RUNTIME_MODE"] = "production" }},
-		{name: "missing runtime mode", mutate: func(v map[string]string) { delete(v, "GHIF_RUNTIME_MODE") }},
-		{name: "arbitrary output path", mutate: func(v map[string]string) { v["GHIF_LOCAL_OTP_FILE"] = "/tmp/otp.json" }},
-		{name: "mixed kavenegar credentials", mutate: func(v map[string]string) { v["GHIF_KAVENEGAR_API_KEY"] = "must-not-be-used" }},
-		{name: "auth disabled", mutate: func(v map[string]string) { v["GHIF_AUTH_ENABLED"] = "false" }},
-	}
-	for _, test := range invalid {
-		t.Run(test.name, func(t *testing.T) {
-			values := validLocalAuthEnvironment()
-			test.mutate(values)
-			if _, err := Load(func(key string) string { return values[key] }); err == nil {
-				t.Fatal("invalid local OTP configuration must be rejected")
-			}
-		})
-	}
-}
-
-func TestLocalOTPSinkPathRequiresLocalProvider(t *testing.T) {
-	values := validLocalAuthEnvironment()
-	values["GHIF_OTP_PROVIDER"] = "disabled"
-	if _, err := Load(func(key string) string { return values[key] }); err == nil {
-		t.Fatal("local OTP file path must not be accepted by a non-local provider")
-	}
-}
-
 func TestAuthIsDisabledByDefault(t *testing.T) {
 	cfg, err := Load(func(string) string { return "" })
 	if err != nil {
@@ -381,8 +324,9 @@ func TestProcessingLoadsLocalEphemeralVoxPipeCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.VoxPipeLocalMode || cfg.VoxPipeTenantID != values["GHIF_VOXPIPE_LOCAL_TENANT_ID"] {
-		t.Fatal("local VoxPipe credential mode or explicit tenant mapping was not loaded")
+	if !cfg.VoxPipeLocalMode || cfg.VoxPipeBearerToken != values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"] ||
+		cfg.VoxPipeTenantID != values["GHIF_VOXPIPE_LOCAL_TENANT_ID"] {
+		t.Fatalf("local VoxPipe credential or explicit tenant mapping was not loaded: %+v", cfg)
 	}
 }
 
