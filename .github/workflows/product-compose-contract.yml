@@ -52,7 +52,7 @@ jobs:
           expected = {
               "ghif-postgres", "ghif-minio", "ghif-minio-ready", "ghif-api", "ghif-worker",
               "voxpipe-postgres", "voxpipe-bootstrap", "voxpipe-storage-init", "voxpipe-api", "voxpipe-worker",
-              "voxpipe-model-init", "voxpipe-workflow-worker",
+              "voxpipe-model-volume-init", "voxpipe-model-init", "voxpipe-workflow-worker",
           }
           assert set(services) == expected, (set(services), expected)
           exposed = {
@@ -72,6 +72,7 @@ jobs:
           assert set(services["voxpipe-workflow-worker"]["networks"]) == {"voxpipe-private"}
           assert services["voxpipe-workflow-worker"]["environment"]["VOXPIPE_WORKFLOW_DATABASE_DSN"].startswith("postgresql://voxpipe_app:")
           assert services["voxpipe-workflow-worker"]["environment"]["VOXPIPE_WORKFLOW_TENANT_ID"] == "00000000-0000-4000-8000-000000000001"
+          assert services["voxpipe-model-init"]["depends_on"]["voxpipe-model-volume-init"]["condition"] == "service_completed_successfully"
           assert services["voxpipe-workflow-worker"]["depends_on"]["voxpipe-model-init"]["condition"] == "service_completed_successfully"
           volumes = config["volumes"]
           assert len({v["name"] for v in volumes.values()}) == len(volumes), volumes
