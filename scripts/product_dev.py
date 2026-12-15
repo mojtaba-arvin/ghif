@@ -360,8 +360,16 @@ def identity() -> int:
     if not ENV_FILE.is_file():
         raise RuntimeError("local product environment is missing; run product_dev.py up first")
     wait_for_api()
-    account_id, device_id, _access_token = provision_test_identity()
-    print("Disposable local Ghif identity is ready.")
+    phone = f"+155555501{secrets.randbelow(99) + 1:02d}"
+    client_device_id = str(uuid.uuid4())
+    account_id, device_id, _access_token = provision_test_identity(
+        phone=phone,
+        client_device_id=client_device_id,
+        display_name="Ghif Local Device",
+        platform=DEVICE_PLATFORM,
+    )
+    print("Disposable local Ghif identity and device are ready.")
+    print(f"GHif test phone: {phone} (reserved fictitious US test range)")
     print(f"GHif test account: {account_id}")
     print(f"GHif test device: {device_id}")
     print("The access token and OTP were not printed.")
