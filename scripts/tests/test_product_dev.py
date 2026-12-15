@@ -193,7 +193,7 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
                             with redirect_stdout(output):
                                 self.assertEqual(product_dev.main(), 0)
             provision.assert_called_once()
-            self.assertTrue(provision.call_args.kwargs["phone"].startswith("+155555501"))
+            self.assertTrue(provision.call_args.kwargs["phone"].startswith("+120255501"))
             self.assertNotEqual(provision.call_args.kwargs["phone"], product_dev.TEST_PHONE)
             self.assertEqual(provision.call_args.kwargs["display_name"], "Ghif Local Device")
             self.assertIn("account-123", output.getvalue())
