@@ -38,6 +38,20 @@ The canonical, continuously reconciled task list and evidence are in [the delive
 
 Identity, telemetry, push and Remote Vault remain independently optional. None may gate offline/local recording, playback, export or deletion.
 
+## Local GHif + VoxPipe product composition
+
+For the integrated product path, use the [local product quickstart](docs/operations/local-product-quickstart.md). It starts GHif and VoxPipe with independent databases, storage and worker processes, provisions a disposable local account/device and runs a real local Faster-Whisper E2E. Android and iOS remain native clients and connect only to GHif; they are not Docker services. Remote Vault and credentialed external-provider acceptance #91 are not prerequisites.
+
+From a workspace with sibling `ghif/` and `voxpipe/` checkouts:
+
+```sh
+python3 scripts/product_dev.py up
+python3 scripts/product_dev.py e2e
+python3 scripts/product_dev.py down
+```
+
+Use `python3 scripts/product_dev.py reset` only when you intend to delete this product stack's local databases, media and model cache.
+
 ## Local self-hosted development
 
 Requirements: Go 1.24+, Docker Engine and Docker Compose.
