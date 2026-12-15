@@ -161,7 +161,7 @@ From the GHif checkout, run:
 python3 scripts/product_dev.py up
 ```
 
-The command creates a private `.env.product.local` file with mode `0600`, generates independent local-only GHif signing/OTP secrets and a random VoxPipe service token, starts the two products with independent PostgreSQL databases and storage volumes, and provisions a disposable GHif test account and device through the real local OTP flow. The reserved fictitious phone number is `+15555550100`. No SMS provider, production credential, cloud account, or permanent service secret is required.
+The command creates a private `.env.product.local` file with mode `0600`, generates independent local-only GHif signing/OTP secrets and a random VoxPipe service token, starts the two products with independent PostgreSQL databases and storage volumes, and provisions a disposable GHif test account and device through the real local OTP flow. The reserved fictitious phone number is `+12025550123`. No SMS provider, production credential, cloud account, or permanent service secret is required.
 
 The VoxPipe tenant UUID is generated independently from the GHif account UUID. The service token is generated in memory, stored only in the ignored local environment file for the lifetime of this disposable stack, and passed to VoxPipe as a SHA-256 digest with only `ingestion:read`, `ingestion:write`, and `transcript:result:read` scopes. It is never printed. GHif local OTP writes only the six-digit challenge code to the API container's private tmpfs; it does not persist the destination or write the code to application logs.
 
