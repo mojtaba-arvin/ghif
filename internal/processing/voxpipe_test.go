@@ -95,7 +95,9 @@ func TestVoxPipeConsumerAPIContract(t *testing.T) {
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/ingestions/"+testSessionID:
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"session_id": testSessionID, "state": "completed",
+				"session_id": testSessionID, "state": "completed", "asset_id": testSessionID,
+				"created_at": time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
+				"updated_at": time.Date(2026, 12, 15, 0, 1, 0, 0, time.UTC),
 				"job": map[string]any{
 					"job_id": testJobID, "state": "completed",
 					"attempts": 1, "max_attempts": 5, "last_error_code": nil,
@@ -139,6 +141,27 @@ func TestVoxPipeConsumerAPIContract(t *testing.T) {
 	}
 	if err = client.Cancel(context.Background(), session.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVoxPipeRejectsCompletedStatusWithoutAssetID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"session_id": testSessionID,
+			"state":      "completed",
+			"created_at": time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
+			"updated_at": time.Date(2026, 12, 15, 0, 1, 0, 0, time.UTC),
+			"job": map[string]any{
+				"job_id": testJobID, "state": "completed",
+				"attempts": 1, "max_attempts": 5, "last_error_code": nil,
+			},
+		})
+	}))
+	defer server.Close()
+	client := testClient(t, server, 4096, time.Second)
+	_, err := client.Status(context.Background(), testSessionID)
+	if !errors.Is(err, ErrInvalidProviderResponse) {
+		t.Fatalf("got %v, want invalid provider response for missing completed asset ID", err)
 	}
 }
 

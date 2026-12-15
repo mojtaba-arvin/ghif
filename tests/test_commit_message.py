@@ -48,6 +48,35 @@ class CommitMessageTests(unittest.TestCase):
             )
         )
 
+    def test_allows_standard_api_acronym_in_summary(self) -> None:
+        self.assertIsNone(
+            validate_commit_message(
+                "fix(processing): decode versioned Consumer API status timestamps"
+            )
+        )
+
+    def test_allows_faster_whisper_and_python_error_names_in_summary(self) -> None:
+        self.assertIsNone(
+            validate_commit_message(
+                "test(product): classify Faster-Whisper TypeError failures"
+            )
+        )
+
+    def test_allows_standard_e2e_acronym_in_summary(self) -> None:
+        self.assertIsNone(
+            validate_commit_message(
+                "ci(product): run live E2E when backend checkout changes"
+            )
+        )
+
+    def test_allows_standard_json_and_minio_names_in_summary(self) -> None:
+        for message in (
+            "fix(devex): retry transient MinIO registry pulls",
+            "test(e2e): cover non-JSON access-denial responses",
+        ):
+            with self.subTest(message=message):
+                self.assertIsNone(validate_commit_message(message))
+
     def test_rejects_unknown_type_and_malformed_header(self) -> None:
         for message in (
             "update(api): add a feature",
