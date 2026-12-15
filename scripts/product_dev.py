@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / ".env.product.local"
 COMPOSE_FILE = ROOT / "compose.product.yaml"
 API_BASE = "http://127.0.0.1:8080"
+MINIO_IMAGE = "ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9"
 LOCAL_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 TEST_PHONE = "+12025550123"
 CLIENT_DEVICE_ID = "ghif-local-development-device-v1"
@@ -182,6 +183,37 @@ def redact_sensitive(value: str) -> str:
         value,
     )
 
+
+def ensure_minio_image(attempts: int = 3) -> None:
+    transient_markers = (
+        "timeout awaiting response headers",
+        "i/o timeout",
+        "connection reset",
+        "unexpected eof",
+        "tls handshake timeout",
+        "temporary failure",
+        "request canceled",
+    )
+    last_output = ""
+    for attempt in range(1, attempts + 1):
+        result = subprocess.run(
+            ["docker", "pull", MINIO_IMAGE],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0:
+            return
+        last_output = redact_sensitive((result.stdout or "") + (result.stderr or ""))
+        if not any(marker in last_output.lower() for marker in transient_markers):
+            raise RuntimeError("unable to pull the pinned local MinIO image: " + last_output[-2000:])
+        if attempt < attempts:
+            time.sleep(5 * attempt)
+    raise RuntimeError(
+        f"unable to pull the pinned local MinIO image after {attempts} transient retries: "
+        + last_output[-2000:]
+    )
+
 def cleanup_stack(*arguments: str, remove_environment: bool = False) -> None:
     # Teardown must still work if the user deleted or damaged the local env file.
     # Compose project and volume names are fixed in compose.product.yaml, so a
@@ -323,6 +355,7 @@ def provision_test_identity(
 
 def up() -> int:
     values = write_environment_file()
+    ensure_minio_image()
     compose("up", "--build", "--detach")
     wait_for_api()
     account_id, device_id, _access_token = provision_test_identity()
