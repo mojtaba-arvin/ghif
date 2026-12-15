@@ -11,6 +11,7 @@ import re
 import secrets
 import stat
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -131,13 +132,30 @@ def read_environment_file(path: Path = ENV_FILE) -> dict[str, str]:
     return values
 
 
-def compose(*arguments: str, check: bool = True, capture_output: bool = False):
-    if not ENV_FILE.is_file():
+def compose(
+    *arguments: str,
+    check: bool = True,
+    capture_output: bool = False,
+    env_file: Path = ENV_FILE,
+):
+    if not env_file.is_file():
         raise RuntimeError("local product environment is missing; run product_dev.py up first")
     return subprocess.run(
-        ["docker", "compose", "--env-file", str(ENV_FILE), "-f", str(COMPOSE_FILE), *arguments],
+        ["docker", "compose", "--env-file", str(env_file), "-f", str(COMPOSE_FILE), *arguments],
         cwd=ROOT, check=check, capture_output=capture_output, text=capture_output,
     )
+
+
+def cleanup_stack(*arguments: str, remove_environment: bool = False) -> None:
+    # Teardown must still work if the user deleted or damaged the local env file.
+    # Compose project and volume names are fixed in compose.product.yaml, so a
+    # throwaway complete interpolation file is sufficient for down/reset.
+    with tempfile.TemporaryDirectory(prefix="ghif-product-cleanup-") as temporary:
+        cleanup_env = Path(temporary) / ".env.product.cleanup"
+        write_environment_file(cleanup_env)
+        compose(*arguments, env_file=cleanup_env)
+    if remove_environment and ENV_FILE.exists():
+        ENV_FILE.unlink()
 
 
 def request_json(path: str, payload: dict | None = None, bearer: str = "") -> dict:
@@ -266,17 +284,16 @@ def main() -> int:
     if command == "up":
         return up()
     if command == "status":
+        if not ENV_FILE.exists():
+            print("No local product environment exists.")
+            return 0
         compose("ps")
         return 0
     if command == "down":
-        if ENV_FILE.exists():
-            compose("down", "--remove-orphans")
-        else:
-            print("No local product environment exists.")
+        cleanup_stack("down", "--remove-orphans")
+        print("The disposable GHif + VoxPipe services were stopped.")
         return 0
-    if ENV_FILE.exists():
-        compose("down", "--volumes", "--remove-orphans")
-        ENV_FILE.unlink()
+    cleanup_stack("down", "--volumes", "--remove-orphans", remove_environment=True)
     print("The disposable GHif + VoxPipe containers, named volumes, and local secrets were removed.")
     return 0
 
