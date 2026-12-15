@@ -188,10 +188,14 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
                         product_dev,
                         "provision_test_identity",
                         return_value=("account-123", "device-456", "sensitive-access-token"),
-                    ):
+                    ) as provision:
                         with patch("sys.argv", ["product_dev.py", "identity"]):
                             with redirect_stdout(output):
                                 self.assertEqual(product_dev.main(), 0)
+            provision.assert_called_once()
+            self.assertTrue(provision.call_args.kwargs["phone"].startswith("+155555501"))
+            self.assertNotEqual(provision.call_args.kwargs["phone"], product_dev.TEST_PHONE)
+            self.assertEqual(provision.call_args.kwargs["display_name"], "Ghif Local Device")
             self.assertIn("account-123", output.getvalue())
             self.assertIn("device-456", output.getvalue())
             self.assertNotIn("sensitive-access-token", output.getvalue())
