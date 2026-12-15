@@ -413,6 +413,22 @@ func TestProcessingRejectsLocalVoxPipeCredentialForNonProductHost(t *testing.T) 
 	}
 }
 
+func TestProcessingAllowsOptionalOperatorManagedErasureScope(t *testing.T) {
+	values := validProcessingEnvironment()
+	values["GHIF_VOXPIPE_OIDC_SCOPE"] += " ingestion:erase"
+	cfg, err := Load(func(key string) string { return values[key] })
+	if err != nil {
+		t.Fatalf("explicit erasure scope was rejected: %v", err)
+	}
+	if !strings.Contains(cfg.VoxPipeScope, "ingestion:erase") {
+		t.Fatal("explicit erasure scope was not retained")
+	}
+	values["GHIF_VOXPIPE_OIDC_SCOPE"] += " transcript:read"
+	if _, err = Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("unapproved extra scope was accepted")
+	}
+}
+
 func TestProcessingRejectsUnsafeTenantScopeAndLease(t *testing.T) {
 	for name, mutate := range map[string]func(map[string]string){
 		"extra transcript permission": func(values map[string]string) {
