@@ -37,7 +37,7 @@ services:
     extends:
       file: ./compose.yaml
       service: minio-ready
-    depends_on:
+    depends_on: !override
       ghif-minio:
         condition: service_started
     networks: !override [ghif-private]
@@ -55,7 +55,7 @@ services:
       GHIF_AUTH_ENABLED: "true"
       GHIF_OTP_PROVIDER: local
       GHIF_LOCAL_OTP_FILE: /run/ghif-dev/otp.json
-    depends_on:
+    depends_on: !override
       ghif-postgres:
         condition: service_healthy
       ghif-minio-ready:
@@ -81,7 +81,7 @@ services:
       GHIF_VOXPIPE_BASE_URL: http://voxpipe-api:8080
       GHIF_VOXPIPE_LOCAL_BEARER_TOKEN: ${GHIF_VOXPIPE_LOCAL_BEARER_TOKEN:?run the local product bootstrap}
       GHIF_VOXPIPE_LOCAL_TENANT_ID: ${VOXPIPE_TENANT_ID:?run the local product bootstrap}
-    depends_on:
+    depends_on: !override
       ghif-postgres:
         condition: service_healthy
       ghif-minio-ready:
@@ -112,7 +112,7 @@ services:
     environment:
       VOXPIPE_ADMIN_DATABASE_DSN: postgresql://postgres:${VOXPIPE_POSTGRES_PASSWORD:?run the local product bootstrap}@voxpipe-postgres:5432/voxpipe_dev
       VOXPIPE_LOCAL_APP_PASSWORD: ${VOXPIPE_APP_DB_PASSWORD:?run the local product bootstrap}
-    depends_on:
+    depends_on: !override
       voxpipe-postgres:
         condition: service_healthy
     networks: !override [voxpipe-private]
@@ -121,7 +121,7 @@ services:
     extends:
       file: ../voxpipe/compose.yaml
       service: storage-init
-    depends_on:
+    depends_on: !override
       voxpipe-bootstrap:
         condition: service_completed_successfully
     volumes:
@@ -137,7 +137,7 @@ services:
       VOXPIPE_DATABASE_DSN: postgresql://voxpipe_app:${VOXPIPE_APP_DB_PASSWORD:?run the local product bootstrap}@voxpipe-postgres:5432/voxpipe_dev
       VOXPIPE_API_TOKEN_HASHES: ${VOXPIPE_API_TOKEN_HASHES:?run the local product bootstrap}
     ports: !reset []
-    depends_on:
+    depends_on: !override
       voxpipe-storage-init:
         condition: service_completed_successfully
     volumes:
@@ -157,7 +157,7 @@ services:
     environment:
       VOXPIPE_DATABASE_DSN: postgresql://voxpipe_app:${VOXPIPE_APP_DB_PASSWORD:?run the local product bootstrap}@voxpipe-postgres:5432/voxpipe_dev
       VOXPIPE_TENANT_IDS: ${VOXPIPE_TENANT_ID:?run the local product bootstrap}
-    depends_on:
+    depends_on: !override
       voxpipe-storage-init:
         condition: service_completed_successfully
     volumes:
