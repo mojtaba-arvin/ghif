@@ -24,8 +24,7 @@ jobs:
         with:
           repository: mojtaba-arvin/voxpipe
           path: voxpipe
-          # Validate the composed service against the VoxPipe local workflow candidate until PR #465 merges.
-          ref: feat/issue-461-schedule-local-speech-workflows
+          ref: main
       - name: Validate composed topology
         working-directory: ghif
         env:
