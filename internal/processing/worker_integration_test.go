@@ -274,7 +274,6 @@ func TestWorkerRetryReusesProviderIdempotencyKeyAfterRestart(t *testing.T) {
 	}
 }
 
-
 func TestWorkerReconcilesAmbiguousProviderCreateAfterRestart(t *testing.T) {
 	ctx, pool := processingTestDB(t)
 	repository, err := NewRepository(pool)
