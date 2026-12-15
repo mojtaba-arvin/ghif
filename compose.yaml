@@ -51,7 +51,7 @@ services:
         VCS_REF: ${GHIF_IMAGE_REVISION:-local}
     environment:
       GHIF_PROCESSING_ENABLED: "true"
-      GHIF_HTTP_ADDR: "0.0.0.0:8080"
+      GHIF_HTTP_ADDR: ":8080"
       GHIF_SHUTDOWN_TIMEOUT: ${GHIF_SHUTDOWN_TIMEOUT:-10s}
       GHIF_LOG_LEVEL: ${GHIF_LOG_LEVEL:-info}
       GHIF_DATABASE_URL: postgres://ghif:${POSTGRES_PASSWORD:-ghif-local-only}@postgres:5432/ghif?sslmode=disable
@@ -111,7 +111,7 @@ services:
       args:
         VCS_REF: ${GHIF_IMAGE_REVISION:-local}
     environment:
-      GHIF_HTTP_ADDR: ":8080"
+      GHIF_HTTP_ADDR: "0.0.0.0:8080"
       GHIF_SHUTDOWN_TIMEOUT: ${GHIF_SHUTDOWN_TIMEOUT:-10s}
       GHIF_LOG_LEVEL: ${GHIF_LOG_LEVEL:-info}
       GHIF_DATABASE_URL: postgres://ghif:${POSTGRES_PASSWORD:-ghif-local-only}@postgres:5432/ghif?sslmode=disable
