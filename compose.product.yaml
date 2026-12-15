@@ -1,0 +1,258 @@
+name: ghif-product
+
+# Requires Docker Compose v2.24.4+ for !reset. Run from the GHif checkout;
+# ../voxpipe must be a sibling checkout. Each service is extended from its
+# owning repository's standalone Compose definition and retains that source
+# tree's Dockerfile/build context.
+
+services:
+  ghif-postgres:
+    extends:
+      file: ./compose.yaml
+      service: postgres
+    environment:
+      POSTGRES_PASSWORD: ${GHIF_POSTGRES_PASSWORD:?run the local product bootstrap}
+    ports: !reset []
+    volumes:
+      - ghif-postgres-data:/var/lib/postgresql/data
+    networks: !override
+      ghif-private:
+        aliases: [postgres]
+
+  ghif-minio:
+    extends:
+      file: ./compose.yaml
+      service: minio
+    environment:
+      MINIO_ROOT_USER: ${GHIF_MINIO_ROOT_USER:?run the local product bootstrap}
+      MINIO_ROOT_PASSWORD: ${GHIF_MINIO_ROOT_PASSWORD:?run the local product bootstrap}
+    ports: !reset []
+    volumes:
+      - ghif-minio-data:/data
+    networks: !override
+      ghif-private:
+        aliases: [minio]
+
+  ghif-minio-ready:
+    extends:
+      file: ./compose.yaml
+      service: minio-ready
+    depends_on: !override
+      ghif-minio:
+        condition: service_started
+    networks: !override [ghif-private]
+
+  ghif-api:
+    extends:
+      file: ./compose.yaml
+      service: api
+    ports: !override ["127.0.0.1:8080:8080"]
+    environment:
+      GHIF_DATABASE_URL: postgres://ghif:${GHIF_POSTGRES_PASSWORD:?run the local product bootstrap}@ghif-postgres:5432/ghif?sslmode=disable
+      GHIF_S3_ENDPOINT: ghif-minio:9000
+      GHIF_S3_ACCESS_KEY: ${GHIF_MINIO_ROOT_USER:?run the local product bootstrap}
+      GHIF_S3_SECRET_KEY: ${GHIF_MINIO_ROOT_PASSWORD:?run the local product bootstrap}
+      GHIF_RUNTIME_MODE: local
+      GHIF_AUTH_ENABLED: "true"
+      GHIF_AUTH_OTP_PEPPER: ${GHIF_AUTH_OTP_PEPPER:?run the local product bootstrap}
+      GHIF_AUTH_REFRESH_PEPPER: ${GHIF_AUTH_REFRESH_PEPPER:?run the local product bootstrap}
+      GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: ${GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY:?run the local product bootstrap}
+      GHIF_AUTH_ACCESS_TOKEN_KEY_ID: ${GHIF_AUTH_ACCESS_TOKEN_KEY_ID:?run the local product bootstrap}
+      GHIF_AUTH_ISSUER: ${GHIF_AUTH_ISSUER:?run the local product bootstrap}
+      GHIF_AUTH_AUDIENCE: ${GHIF_AUTH_AUDIENCE:?run the local product bootstrap}
+      GHIF_OTP_PROVIDER: local
+      GHIF_LOCAL_OTP_FILE: /run/ghif-dev/otp.json
+    depends_on: !override
+      ghif-postgres:
+        condition: service_healthy
+      ghif-minio-ready:
+        condition: service_completed_successfully
+    volumes:
+      - ghif-tombstone-data:/var/lib/ghif-independent
+    tmpfs:
+      - /run/ghif-dev:rw,noexec,nosuid,nodev,size=1m,mode=0700,uid=65532,gid=65532
+    networks: !override [ghif-private]
+
+  ghif-worker:
+    extends:
+      file: ./compose.yaml
+      service: worker
+    profiles: !reset []
+    ports: !reset []
+    environment:
+      GHIF_RUNTIME_MODE: local
+      GHIF_DATABASE_URL: postgres://ghif:${GHIF_POSTGRES_PASSWORD:?run the local product bootstrap}@ghif-postgres:5432/ghif?sslmode=disable
+      GHIF_S3_ENDPOINT: ghif-minio:9000
+      GHIF_S3_ACCESS_KEY: ${GHIF_MINIO_ROOT_USER:?run the local product bootstrap}
+      GHIF_S3_SECRET_KEY: ${GHIF_MINIO_ROOT_PASSWORD:?run the local product bootstrap}
+      GHIF_VOXPIPE_BASE_URL: http://voxpipe-api:8080
+      GHIF_VOXPIPE_LOCAL_BEARER_TOKEN: ${GHIF_VOXPIPE_LOCAL_BEARER_TOKEN:?run the local product bootstrap}
+      GHIF_VOXPIPE_LOCAL_TENANT_ID: ${VOXPIPE_TENANT_ID:?run the local product bootstrap}
+    depends_on: !override
+      ghif-postgres:
+        condition: service_healthy
+      ghif-minio-ready:
+        condition: service_completed_successfully
+      voxpipe-api:
+        condition: service_healthy
+      voxpipe-workflow-worker:
+        condition: service_healthy
+    volumes:
+      - ghif-tombstone-data:/var/lib/ghif-independent:ro
+    networks: !override [ghif-private, ghif-voxpipe]
+
+  voxpipe-postgres:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: postgres
+    environment:
+      POSTGRES_PASSWORD: ${VOXPIPE_POSTGRES_PASSWORD:?run the local product bootstrap}
+    ports: !reset []
+    volumes:
+      - voxpipe-postgres-data:/var/lib/postgresql/data
+    networks: !override
+      voxpipe-private:
+        aliases: [postgres]
+
+  voxpipe-bootstrap:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: bootstrap
+    environment:
+      VOXPIPE_ADMIN_DATABASE_DSN: postgresql://postgres:${VOXPIPE_POSTGRES_PASSWORD:?run the local product bootstrap}@voxpipe-postgres:5432/voxpipe_dev
+      VOXPIPE_LOCAL_APP_PASSWORD: ${VOXPIPE_APP_DB_PASSWORD:?run the local product bootstrap}
+    depends_on: !override
+      voxpipe-postgres:
+        condition: service_healthy
+    networks: !override [voxpipe-private]
+
+  voxpipe-storage-init:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: storage-init
+    depends_on: !override
+      voxpipe-bootstrap:
+        condition: service_completed_successfully
+    volumes:
+      - voxpipe-staging-data:/staging
+      - voxpipe-objects-data:/objects
+    networks: [voxpipe-private]
+
+  voxpipe-api:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: api
+    environment:
+      VOXPIPE_DATABASE_DSN: postgresql://voxpipe_app:${VOXPIPE_APP_DB_PASSWORD:?run the local product bootstrap}@voxpipe-postgres:5432/voxpipe_dev
+      VOXPIPE_API_TOKEN_HASHES: ${VOXPIPE_API_TOKEN_HASHES:?run the local product bootstrap}
+    ports: !reset []
+    depends_on: !override
+      voxpipe-storage-init:
+        condition: service_completed_successfully
+    volumes:
+      - voxpipe-staging-data:/var/lib/voxpipe/staging
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/voxpipe-api", "healthcheck"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+    networks: !override [voxpipe-private, ghif-voxpipe]
+
+  voxpipe-worker:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: worker
+    environment:
+      VOXPIPE_DATABASE_DSN: postgresql://voxpipe_app:${VOXPIPE_APP_DB_PASSWORD:?run the local product bootstrap}@voxpipe-postgres:5432/voxpipe_dev
+      VOXPIPE_TENANT_IDS: ${VOXPIPE_TENANT_ID:?run the local product bootstrap}
+    depends_on: !override
+      voxpipe-storage-init:
+        condition: service_completed_successfully
+    volumes:
+      - voxpipe-staging-data:/var/lib/voxpipe/staging
+      - voxpipe-objects-data:/var/lib/voxpipe/objects
+    networks: [voxpipe-private]
+
+
+  voxpipe-model-volume-init:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: workflow-model-volume-init
+    profiles: !reset []
+    volumes: !override
+      - voxpipe-model-data:/models
+
+  voxpipe-model-init:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: workflow-model-init
+    profiles: !reset []
+    depends_on: !override
+      voxpipe-model-volume-init:
+        condition: service_completed_successfully
+    volumes: !override
+      - voxpipe-model-data:/models
+    networks: !override [voxpipe-model-download]
+
+  voxpipe-workflow-worker:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: workflow-worker
+    profiles: !reset []
+    environment:
+      VOXPIPE_WORKFLOW_DATABASE_DSN: postgresql://voxpipe_app:${VOXPIPE_APP_DB_PASSWORD:?run the local product bootstrap}@voxpipe-postgres:5432/voxpipe_dev
+      VOXPIPE_WORKFLOW_TENANT_ID: ${VOXPIPE_TENANT_ID:?run the local product bootstrap}
+      VOXPIPE_OBJECT_STORE_ROOT: /var/lib/voxpipe/objects
+      VOXPIPE_STT_MODEL_NAME: /models/faster-whisper-tiny
+      VOXPIPE_STT_MODEL_CACHE: /models
+      VOXPIPE_STT_DEVICE: cpu
+      VOXPIPE_STT_COMPUTE_TYPE: int8
+      VOXPIPE_WORKFLOW_SCHEDULER_INTERVAL_SECONDS: "2"
+      VOXPIPE_WORKFLOW_STEP_MAX_ATTEMPTS: "3"
+      VOXPIPE_WORKFLOW_HEALTH_FILE: /tmp/voxpipe-workflow-worker.health
+    depends_on: !override
+      voxpipe-storage-init:
+        condition: service_completed_successfully
+      voxpipe-model-init:
+        condition: service_completed_successfully
+    volumes: !override
+      - voxpipe-objects-data:/var/lib/voxpipe/objects:ro
+      - voxpipe-model-data:/models:ro
+    networks: !override [voxpipe-private]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; p='/tmp/voxpipe-workflow-worker.health'; sys.exit(0 if os.path.isfile(p) and time.time()-os.path.getmtime(p)<15 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  ghif-postgres-data:
+    name: ghif-product-ghif-postgres
+  ghif-minio-data:
+    name: ghif-product-ghif-minio
+  ghif-tombstone-data:
+    name: ghif-product-ghif-tombstones
+  voxpipe-postgres-data:
+    name: ghif-product-voxpipe-postgres
+  voxpipe-staging-data:
+    name: ghif-product-voxpipe-staging
+  voxpipe-objects-data:
+    name: ghif-product-voxpipe-objects
+  voxpipe-model-data:
+    name: ghif-product-voxpipe-model-cache
+
+networks:
+  ghif-private:
+    name: ghif-product-ghif-private
+    internal: true
+  voxpipe-private:
+    name: ghif-product-voxpipe-private
+    internal: true
+  ghif-voxpipe:
+    name: ghif-product-ghif-voxpipe
+    internal: true
+  voxpipe-model-download:
+    name: ghif-product-voxpipe-model-download
+    driver: bridge
