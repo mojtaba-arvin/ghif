@@ -92,6 +92,11 @@ jobs:
           assert len({v["name"] for v in volumes.values()}) == len(volumes), volumes
           networks = config["networks"]
           assert networks["ghif-private"].get("internal") is True
+          assert networks["ghif-edge"].get("internal") is not True
+          assert networks["voxpipe-private"].get("internal") is True
+          assert networks["ghif-voxpipe"].get("internal") is True
+          assert "ghif-edge" in services["ghif-api"].get("networks", {})
+          assert "ghif-edge" not in services["ghif-worker"].get("networks", {})
           assert networks["voxpipe-private"].get("internal") is True
           assert networks["ghif-voxpipe"].get("internal") is True
           print("Product Compose topology contract passed.")
