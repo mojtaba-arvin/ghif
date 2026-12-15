@@ -71,6 +71,53 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         product_dev.read_local_otp()
 
+    def test_reset_removes_missing_or_incomplete_environment_after_successful_teardown(self):
+        for initial_content in (None, "BROKEN=1\\n"):
+            with self.subTest(initial_content=initial_content), tempfile.TemporaryDirectory() as temporary:
+                env_path = Path(temporary) / ".env.product.local"
+                if initial_content is not None:
+                    env_path.write_text(initial_content, encoding="utf-8")
+                    env_path.chmod(0o600)
+
+                def compose_teardown(*arguments, env_file):
+                    self.assertEqual(arguments, ("down", "--volumes", "--remove-orphans"))
+                    self.assertTrue(env_file.is_file())
+                    self.assertEqual(stat.S_IMODE(env_file.stat().st_mode), 0o600)
+                    self.assertNotEqual(env_file, env_path)
+
+                with patch.object(product_dev, "ENV_FILE", env_path):
+                    with patch.object(product_dev, "compose", side_effect=compose_teardown):
+                        with patch("sys.argv", ["product_dev.py", "reset"]):
+                            self.assertEqual(product_dev.main(), 0)
+                self.assertFalse(env_path.exists())
+
+    def test_reset_preserves_existing_environment_if_compose_teardown_fails(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            env_path = Path(temporary) / ".env.product.local"
+            env_path.write_text("BROKEN=1\\n", encoding="utf-8")
+            env_path.chmod(0o600)
+            with patch.object(product_dev, "ENV_FILE", env_path):
+                with patch.object(product_dev, "compose", side_effect=RuntimeError("docker unavailable")):
+                    with patch("sys.argv", ["product_dev.py", "reset"]):
+                        with self.assertRaisesRegex(RuntimeError, "docker unavailable"):
+                            product_dev.main()
+            self.assertTrue(env_path.is_file())
+
+    def test_down_works_without_a_persistent_environment_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            env_path = Path(temporary) / ".env.product.local"
+
+            def compose_teardown(*arguments, env_file):
+                self.assertEqual(arguments, ("down", "--remove-orphans"))
+                self.assertTrue(env_file.is_file())
+                self.assertNotEqual(env_file, env_path)
+
+            with patch.object(product_dev, "ENV_FILE", env_path):
+                with patch.object(product_dev, "compose", side_effect=compose_teardown):
+                    with patch("sys.argv", ["product_dev.py", "down"]):
+                        self.assertEqual(product_dev.main(), 0)
+            self.assertFalse(env_path.exists())
+
     def test_jwt_subject_is_extracted_without_emitting_the_token(self):
         subject = str(uuid.uuid4())
         payload = base64.urlsafe_b64encode(
