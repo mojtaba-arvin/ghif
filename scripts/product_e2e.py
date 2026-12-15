@@ -19,8 +19,8 @@ except ModuleNotFoundError:
     import product_dev
 
 SPOKEN_TEXT = (
-    "Local speech workflow verification. "
-    "This recording is processed by the Faster Whisper model."
+    "Hello world. This is a local speech test. "
+    "Please transcribe this audio. Hello world."
 )
 E2E_PHONE = "+12025550124"
 ISOLATION_PHONE = "+12025550125"
@@ -208,9 +208,12 @@ def wait_for_transcript(recording_id: str, token: str, expected_digest: str) -> 
             if not isinstance(text, str) or not text.strip():
                 raise RuntimeError("VoxPipe completed without a non-empty transcript projected by Ghif")
             normalized = " ".join(text.lower().split())
-            required = ("local", "speech", "workflow", "verification")
+            required = ("hello", "world", "local", "speech", "test")
             if not all(word in normalized for word in required):
-                raise RuntimeError("the real local speech transcript did not contain the expected spoken verification words")
+                raise RuntimeError(
+                    "the real local speech transcript did not contain the expected spoken words; "
+                    f"actual transcript={normalized[:240]!r}"
+                )
             if result.get("sha256") not in (None, expected_digest):
                 raise RuntimeError("Ghif result checksum does not match the original uploaded WAV bytes")
             if status.get("state") != "completed":
