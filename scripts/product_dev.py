@@ -201,15 +201,41 @@ def request_json(path: str, payload: dict | None = None, bearer: str = "") -> di
 
 def wait_for_api(timeout_seconds: int = 180) -> None:
     deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline:
+    last_liveness = (0, "not checked")
+    last_readiness = (0, "not checked")
+
+    def probe(path: str) -> tuple[int, str]:
         try:
-            request = urllib.request.Request(API_BASE + "/readyz", headers={"Accept": "application/json"})
+            request = urllib.request.Request(API_BASE + path, headers={"Accept": "application/json"})
             with urllib.request.urlopen(request, timeout=3) as response:
-                if response.status == 200:
-                    return
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError):
-            time.sleep(2)
-    raise TimeoutError("GHif API did not become ready within 180 seconds")
+                return response.status, response.read(2048).decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as error:
+            return error.code, error.read(2048).decode("utf-8", errors="replace")
+        except (urllib.error.URLError, TimeoutError):
+            return 0, "connection unavailable"
+
+    while time.monotonic() < deadline:
+        last_liveness = probe("/healthz")
+        if last_liveness[0] == 200:
+            last_readiness = probe("/readyz")
+            if last_readiness[0] == 200:
+                return
+        time.sleep(2)
+
+    logs = compose(
+        "logs", "--no-color", "--tail", "80",
+        "ghif-api", "ghif-postgres", "ghif-minio", "ghif-minio-ready",
+        check=False, capture_output=True,
+    ).stdout
+    logs = re.sub(
+        r"(?i)(authorization|bearer|access[_-]?token|refresh[_-]?token|secret|password|pepper|private[_-]?key|otp|code)(\\s*[:=]\\s*)([^\\s,;\"']+)",
+        r"\\1\\2<redacted>",
+        logs,
+    )
+    raise TimeoutError(
+        f"GHif API readiness timed out; liveness={last_liveness!r}, "
+        f"readiness={last_readiness!r}. Sanitized service logs:\\n{logs[-12000:]}"
+    )
 
 
 def read_local_otp() -> str:
