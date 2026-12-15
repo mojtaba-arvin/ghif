@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Exercise the real local GHif -> VoxPipe -> GHif speech path."""
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+import wave
+from pathlib import Path
+
+from scripts import product_dev
+
+SPOKEN_TEXT = (
+    "Local speech workflow verification. "
+    "This recording is processed by the Faster Whisper model."
+)
+E2E_PHONE = "+15555550101"
+ISOLATION_PHONE = "+15555550102"
+E2E_DEVICE = "ghif-local-e2e-device-v1"
+ISOLATION_DEVICE = "ghif-local-e2e-isolation-device-v1"
+
+
+def api_request(
+    method: str,
+    path: str,
+    token: str,
+    *,
+    body: bytes | None = None,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, dict]:
+    request_headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
+    if headers:
+        request_headers.update(headers)
+    request = urllib.request.Request(
+        product_dev.API_BASE + path,
+        data=body,
+        headers=request_headers,
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            status = response.status
+            raw = response.read(64 * 1024 + 1)
+    except urllib.error.HTTPError as error:
+        status = error.code
+        raw = error.read(64 * 1024 + 1)
+    except (urllib.error.URLError, TimeoutError):
+        raise RuntimeError("local GHif API request failed; inspect the local Compose services") from None
+    if len(raw) > 64 * 1024:
+        raise RuntimeError("local GHif API returned an oversized response")
+    if not raw:
+        return status, {}
+    try:
+        value = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        raise RuntimeError("local GHif API returned an invalid response") from None
+    if not isinstance(value, dict):
+        raise RuntimeError("local GHif API returned an unexpected response")
+    return status, value
+
+
+def create_speech_fixture(destination: Path) -> tuple[int, str]:
+    fixture_id = uuid.uuid4().hex
+    source_path = f"/tmp/ghif-product-e2e-{fixture_id}-source.wav"
+    normalized_path = f"/tmp/ghif-product-e2e-{fixture_id}.wav"
+    command = (
+        f"espeak-ng -w {source_path} '{SPOKEN_TEXT}' "
+        f"&& ffmpeg -hide_banner -loglevel error -y -i {source_path} "
+        f"-ar 16000 -ac 1 -c:a pcm_s16le {normalized_path}"
+    )
+    try:
+        product_dev.compose(
+            "exec", "-T", "voxpipe-workflow-worker", "sh", "-ec", command
+        )
+        product_dev.compose(
+            "cp", f"voxpipe-workflow-worker:{normalized_path}", str(destination)
+        )
+    finally:
+        product_dev.compose(
+            "exec", "-T", "voxpipe-workflow-worker", "rm", "-f",
+            source_path, normalized_path, check=False,
+        )
+    with wave.open(str(destination), "rb") as audio:
+        if audio.getnchannels() != 1 or audio.getframerate() != 16000 or audio.getsampwidth() != 2:
+            raise RuntimeError("the local speech fixture is not normalized mono 16 kHz PCM WAV")
+        duration_ms = round(audio.getnframes() * 1000 / audio.getframerate())
+    digest = hashlib.sha256(destination.read_bytes()).hexdigest()
+    if destination.stat().st_size < 4096 or duration_ms < 1000:
+        raise RuntimeError("the generated local speech fixture is unexpectedly small or short")
+    return duration_ms, digest
+
+
+def upload_recording(audio_path: Path, duration_ms: int, digest: str, token: str) -> tuple[str, str]:
+    content = audio_path.read_bytes()
+    idempotency_key = secrets.token_urlsafe(24)
+    payload = json.dumps({
+        "content_type": "audio/wav",
+        "expected_size": len(content),
+        "expected_sha256": digest,
+        "duration_ms": duration_ms,
+    }).encode("utf-8")
+    headers = {"Content-Type": "application/json", "Idempotency-Key": idempotency_key}
+    status, session = api_request("POST", "/v1/recordings/uploads", token, body=payload, headers=headers)
+    if status != 201:
+        raise RuntimeError(f"GHif upload-session creation returned HTTP {status}")
+    replay_status, replay = api_request("POST", "/v1/recordings/uploads", token, body=payload, headers=headers)
+    if replay_status != 201 or replay.get("id") != session.get("id") or replay.get("recording_id") != session.get("recording_id"):
+        raise RuntimeError("GHif upload-session idempotency did not return the same durable session")
+
+    session_id = session.get("id")
+    recording_id = session.get("recording_id")
+    part_size = session.get("part_size")
+    expected_parts = session.get("expected_parts")
+    if not isinstance(session_id, str) or not isinstance(recording_id, str) or not isinstance(part_size, int) or part_size < 16:
+        raise RuntimeError("GHif returned an invalid upload-session contract")
+    actual_parts = (len(content) + part_size - 1) // part_size
+    if expected_parts != actual_parts:
+        raise RuntimeError("GHif upload-session part count does not match the source bytes")
+
+    for index, offset in enumerate(range(0, len(content), part_size), start=1):
+        part = content[offset:offset + part_size]
+        part_digest = hashlib.sha256(part).hexdigest()
+        part_headers = {
+            "Content-Type": "application/octet-stream",
+            "X-Part-SHA256": part_digest,
+        }
+        part_path = f"/v1/recordings/uploads/{session_id}/parts/{index}"
+        part_status, receipt = api_request("PUT", part_path, token, body=part, headers=part_headers)
+        if part_status != 200 or receipt.get("part_number") != index or receipt.get("sha256") != part_digest or receipt.get("size") != len(part):
+            raise RuntimeError(f"GHif did not persist the expected receipt for upload part {index}")
+        retry_status, retry_receipt = api_request("PUT", part_path, token, body=part, headers=part_headers)
+        if retry_status != 200 or retry_receipt != receipt:
+            raise RuntimeError(f"identical retry of upload part {index} was not idempotent")
+
+    product_dev.compose("stop", "ghif-worker", "voxpipe-workflow-worker")
+    finalize_path = f"/v1/recordings/uploads/{session_id}/finalize"
+    finalize_status, recording = api_request("POST", finalize_path, token, body=b"")
+    if finalize_status not in (200, 202) or recording.get("id") != recording_id:
+        raise RuntimeError("GHif did not durably finalize the uploaded recording")
+    replay_status, replayed_recording = api_request("POST", finalize_path, token, body=b"")
+    if replay_status not in (200, 202) or replayed_recording.get("id") != recording_id:
+        raise RuntimeError("repeated GHif finalization did not preserve the same recording")
+
+    product_dev.compose("start", "voxpipe-workflow-worker")
+    wait_for_workflow_worker()
+    product_dev.compose("start", "ghif-worker")
+    return recording_id, idempotency_key
+
+
+def wait_for_workflow_worker(timeout_seconds: int = 180) -> None:
+    probe = (
+        "import os,sys,time; p='/tmp/voxpipe-workflow-worker.health'; "
+        "sys.exit(0 if os.path.isfile(p) and time.time()-os.path.getmtime(p)<15 else 1)"
+    )
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        result = product_dev.compose(
+            "exec", "-T", "voxpipe-workflow-worker", "python", "-c", probe,
+            check=False, capture_output=True,
+        )
+        if result.returncode == 0:
+            return
+        time.sleep(2)
+    raise TimeoutError("VoxPipe local speech worker did not become healthy after restart")
+
+
+def wait_for_transcript(recording_id: str, token: str, expected_digest: str) -> dict:
+    deadline = time.monotonic() + 900
+    result_path = f"/v1/recordings/{recording_id}/processing/result"
+    status_path = f"/v1/recordings/{recording_id}/processing"
+    while time.monotonic() < deadline:
+        status_code, status = api_request("GET", status_path, token)
+        if status_code != 200:
+            raise RuntimeError(f"Ghif processing status returned HTTP {status_code}")
+        result_code, result = api_request("GET", result_path, token)
+        if result_code not in (200, 202):
+            raise RuntimeError(f"Ghif processing result returned HTTP {result_code}")
+        state = result.get("state")
+        if state == "completed":
+            transcript = result.get("result")
+            text = transcript.get("text") if isinstance(transcript, dict) else None
+            if not isinstance(text, str) or not text.strip():
+                raise RuntimeError("VoxPipe completed without a non-empty transcript projected by Ghif")
+            normalized = " ".join(text.lower().split())
+            required = ("local", "speech", "workflow", "verification")
+            if not all(word in normalized for word in required):
+                raise RuntimeError("the real local speech transcript did not contain the expected spoken verification words")
+            if result.get("sha256") not in (None, expected_digest):
+                raise RuntimeError("Ghif result checksum does not match the original uploaded WAV bytes")
+            if status.get("state") != "completed":
+                raise RuntimeError("Ghif status and result projections disagree")
+            return result
+        if state in ("failed", "cancelled"):
+            raise RuntimeError(f"local VoxPipe processing ended in state {state}")
+        time.sleep(2)
+    raise TimeoutError("the real local VoxPipe transcript did not complete within 15 minutes")
+
+
+def run() -> int:
+    if not product_dev.ENV_FILE.is_file():
+        raise RuntimeError("local product stack is not configured; run python3 scripts/product_dev.py up first")
+    with tempfile.TemporaryDirectory(prefix="ghif-product-e2e-") as temporary:
+        audio_path = Path(temporary) / "spoken-verification.wav"
+        duration_ms, digest = create_speech_fixture(audio_path)
+        owner_id, _device_id, owner_token = product_dev.provision_test_identity(
+            phone=E2E_PHONE, client_device_id=E2E_DEVICE, display_name="GHif E2E Owner"
+        )
+        if owner_id == product_dev.read_environment_file()["VOXPIPE_TENANT_ID"]:
+            raise RuntimeError("GHif owner and VoxPipe tenant identifiers are not independent")
+        recording_id, _idempotency_key = upload_recording(audio_path, duration_ms, digest, owner_token)
+        result = wait_for_transcript(recording_id, owner_token, digest)
+
+        _other_owner, _other_device, other_token = product_dev.provision_test_identity(
+            phone=ISOLATION_PHONE,
+            client_device_id=ISOLATION_DEVICE,
+            display_name="GHif E2E Isolation",
+        )
+        isolation_status, _ = api_request(
+            "GET", f"/v1/recordings/{recording_id}/processing/result", other_token
+        )
+        if isolation_status != 404:
+            raise RuntimeError("a different GHif owner could read another tenant's transcript")
+
+        deletion_status, _ = api_request("DELETE", f"/v1/recordings/{recording_id}", owner_token)
+        if deletion_status != 202:
+            raise RuntimeError(f"GHif recording deletion returned HTTP {deletion_status}")
+        post_delete_status, _ = api_request(
+            "GET", f"/v1/recordings/{recording_id}/processing/result", owner_token
+        )
+        if post_delete_status != 404:
+            raise RuntimeError("deleted recording transcript remained readable")
+
+        print("REAL LOCAL VOXPIPE E2E PASSED")
+        print(f"recording_id={recording_id}")
+        print(f"source_sha256={digest}")
+        print(f"transcript_characters={len(result['result']['text'])}")
+        print("verified: separate owner/tenant IDs, versioned Ghif upload, byte and part checksums,")
+        print("idempotent session/part/finalize retries, durable dispatch across worker restart,")
+        print("real local Faster-Whisper transcript, cross-owner denial, and deletion invalidation.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())
