@@ -361,6 +361,45 @@ func (s *Service) processCleanup(ctx context.Context, onlyRecordingID string) er
 	return nil
 }
 
+// ReconcileDeletionFinalization completes recordings whose GHif media cleanup
+// succeeded earlier but whose local VoxPipe erasure receipt arrived afterward.
+func (s *Service) ReconcileDeletionFinalization(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `SELECT rec.user_id::text,rec.device_id::text,rec.id::text
+		FROM recordings rec
+		WHERE rec.status='deletion_pending'
+			AND NOT EXISTS (
+				SELECT 1 FROM recording_cleanup_jobs j
+				WHERE j.recording_id=rec.id AND j.state<>'succeeded'
+			)
+		ORDER BY rec.updated_at
+		LIMIT 100`)
+	if err != nil {
+		return err
+	}
+	type candidate struct{ userID, deviceID, recordingID string }
+	candidates := make([]candidate, 0)
+	for rows.Next() {
+		var item candidate
+		if err = rows.Scan(&item.userID, &item.deviceID, &item.recordingID); err != nil {
+			rows.Close()
+			return err
+		}
+		candidates = append(candidates, item)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, item := range candidates {
+		if err = s.FinalizeDeletionWithoutObject(ctx, item.userID, item.deviceID, item.recordingID); err != nil &&
+			!errors.Is(err, ErrCleanupPending) && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Service) RecoverFinalizations(ctx context.Context) error {
 	rows, err := s.pool.Query(ctx, `SELECT user_id::text,device_id::text,id::text FROM upload_sessions
 		WHERE status='finalizing' AND finalize_lease_until<=now() ORDER BY updated_at LIMIT 10`)
@@ -417,6 +456,9 @@ func (s *Service) RunWorkers(ctx context.Context, logger *slog.Logger) {
 				}
 				break
 			}
+		}
+		if err := s.ReconcileDeletionFinalization(ctx); err != nil && logger != nil {
+			logger.Warn("recording deletion finalization recovery failed")
 		}
 		select {
 		case <-ctx.Done():
