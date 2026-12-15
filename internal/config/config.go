@@ -301,7 +301,7 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("processing requires GHIF_VOXPIPE_BASE_URL and an OIDC client credential with explicit issuer, audience and tenant UUID mapping")
 		}
 		if !validIngestionScopes(cfg.VoxPipeScope) {
-			return Config{}, fmt.Errorf("GHIF_VOXPIPE_OIDC_SCOPE must contain exactly ingestion:read, ingestion:write and transcript:result:read")
+			return Config{}, fmt.Errorf("GHIF_VOXPIPE_OIDC_SCOPE must contain ingestion:read, ingestion:write and transcript:result:read; ingestion:erase is optional and operator-managed")
 		}
 		if cfg.ProcessingLeaseDuration <= cfg.VoxPipeRequestTimeout+30*time.Second {
 			return Config{}, fmt.Errorf("GHIF_PROCESSING_LEASE_DURATION must exceed GHIF_VOXPIPE_REQUEST_TIMEOUT by at least 30s")
@@ -523,7 +523,7 @@ func validUUID(value string) bool {
 
 func validIngestionScopes(value string) bool {
 	scopes := strings.Fields(value)
-	if len(scopes) != 3 {
+	if len(scopes) != 3 && len(scopes) != 4 {
 		return false
 	}
 	seen := map[string]bool{}
@@ -531,9 +531,15 @@ func validIngestionScopes(value string) bool {
 		if seen[scope] {
 			return false
 		}
+		switch scope {
+		case "ingestion:read", "ingestion:write", "transcript:result:read", "ingestion:erase":
+		default:
+			return false
+		}
 		seen[scope] = true
 	}
-	return seen["ingestion:read"] && seen["ingestion:write"] && seen["transcript:result:read"]
+	required := seen["ingestion:read"] && seen["ingestion:write"] && seen["transcript:result:read"]
+	return required && (len(scopes) == 3 || seen["ingestion:erase"])
 }
 
 func valueOr(value, fallback string) string {
