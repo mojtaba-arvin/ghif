@@ -129,7 +129,7 @@ func (r *Repository) ApplyErasureStatus(ctx context.Context, job ErasureJob, sta
 		SET provider_session_id=$3,provider_erasure_id=COALESCE(provider_erasure_id,$4),
 			state=$5,provider_local_state=$6,provider_end_to_end_state=$7,
 			provider_state=$8,backup_retention_state=$9,legal_hold_state=$10,
-			last_error_code=COALESCE(NULLIF($11,''),last_error_code),
+			last_error_code=NULLIF($11,''),
 			next_attempt_at=$12,lease_token=NULL,lease_until=NULL,
 			completed_at=CASE WHEN $5='completed' THEN COALESCE($13,now()) ELSE completed_at END,
 			updated_at=now()
