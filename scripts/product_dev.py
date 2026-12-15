@@ -256,16 +256,30 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
     )
 
 
-def read_local_otp() -> str:
-    result = compose("exec", "-T", "ghif-api", "cat", "/run/ghif-dev/otp.json", capture_output=True)
-    try:
-        envelope = json.loads(result.stdout)
-        code = envelope["code"]
-    except (ValueError, KeyError, TypeError):
-        raise RuntimeError("local OTP sink did not contain a valid challenge code") from None
-    if not isinstance(code, str) or re.fullmatch(r"[0-9]{6}", code) is None:
-        raise RuntimeError("local OTP sink contained an invalid challenge code")
-    return code
+def read_local_otp(timeout_seconds: float = 10.0) -> str:
+    # Docker may report the API healthy just before local OTP delivery finishes
+    # its atomic rename into tmpfs. Retry only a missing-file/copy race;
+    # malformed content remains a hard failure.
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        with tempfile.TemporaryDirectory(prefix="ghif-local-otp-") as temporary:
+            destination = Path(temporary) / "otp.json"
+            try:
+                compose("cp", "ghif-api:/run/ghif-dev/otp.json", str(destination))
+            except subprocess.CalledProcessError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("local OTP challenge was not available in the private container sink") from None
+                time.sleep(0.2)
+                continue
+            os.chmod(destination, 0o600)
+            try:
+                envelope = json.loads(destination.read_text(encoding="utf-8"))
+                code = envelope["code"]
+            except (OSError, ValueError, KeyError, TypeError):
+                raise RuntimeError("local OTP sink did not contain a valid challenge code") from None
+            if not isinstance(code, str) or re.fullmatch(r"[0-9]{6}", code) is None:
+                raise RuntimeError("local OTP sink contained an invalid challenge code")
+            return code
 
 
 def jwt_subject(access_token: str) -> str:
@@ -337,7 +351,7 @@ def up() -> int:
     print(f"GHif test device: {device_id}")
     print(f"VoxPipe tenant: {values['VOXPIPE_TENANT_ID']} (independent of the GHif account ID)")
     print("No OTP, access token, refresh token, or service credential was printed.")
-    print("For the current local OTP only, read it inside the API container: docker compose --env-file .env.product.local -f compose.product.yaml exec ghif-api cat /run/ghif-dev/otp.json")
+    print("For native-app login, copy the current one-time code from the private tmpfs sink using the documented local-only command.")
     print("Stop with: python3 scripts/product_dev.py down")
     print("Erase only this disposable product stack and its volumes with: python3 scripts/product_dev.py reset")
     print("Android Emulator API: http://10.0.2.2:8080")
