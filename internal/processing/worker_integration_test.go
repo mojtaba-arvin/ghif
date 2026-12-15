@@ -15,11 +15,11 @@ import (
 type fakeProvider struct {
 	uploaded       []byte
 	status         Status
-	createKeys     []string
-	acceptedSessions map[string]Session
-	acceptedCreateCount int
+	createKeys              []string
+	acceptedSessions        map[string]Session
+	acceptedCreateCount     int
 	ambiguousCreateFailures int
-	uploadFailures int
+	uploadFailures          int
 	resultCalls    int
 	cancelCalls    int
 	finalizeCalls  int
