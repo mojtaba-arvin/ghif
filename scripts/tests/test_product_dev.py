@@ -81,7 +81,7 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
 
     def test_otp_reader_uses_the_local_api_binary_and_accepts_only_six_digits(self):
         def read_code(code):
-            return type("Result", (), {"stdout": code + "\\n"})()
+            return type("Result", (), {"stdout": code + "\n"})()
 
         with patch.object(product_dev, "compose", return_value=read_code("123456")) as compose_mock:
             self.assertEqual(product_dev.read_local_otp(), "123456")
