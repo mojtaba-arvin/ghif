@@ -165,6 +165,42 @@ services:
       - voxpipe-objects-data:/var/lib/voxpipe/objects
     networks: [voxpipe-private]
 
+
+  voxpipe-model-init:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: workflow-model-init
+    profiles: !reset []
+    volumes: !override
+      - voxpipe-model-data:/models
+    networks: !override [voxpipe-model-download]
+
+  voxpipe-workflow-worker:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: workflow-worker
+    profiles: !reset []
+    environment:
+      VOXPIPE_WORKFLOW_DATABASE_DSN: postgresql://voxpipe_app:${VOXPIPE_APP_DB_PASSWORD:?run the local product bootstrap}@voxpipe-postgres:5432/voxpipe_dev
+      VOXPIPE_WORKFLOW_TENANT_ID: ${VOXPIPE_TENANT_ID:?run the local product bootstrap}
+      VOXPIPE_OBJECT_STORE_ROOT: /var/lib/voxpipe/objects
+      VOXPIPE_STT_MODEL_NAME: /models/faster-whisper-tiny
+      VOXPIPE_STT_MODEL_CACHE: /models
+      VOXPIPE_STT_DEVICE: cpu
+      VOXPIPE_STT_COMPUTE_TYPE: int8
+      VOXPIPE_WORKFLOW_SCHEDULER_INTERVAL_SECONDS: "2"
+      VOXPIPE_WORKFLOW_STEP_MAX_ATTEMPTS: "3"
+      VOXPIPE_WORKFLOW_HEALTH_FILE: /tmp/voxpipe-workflow-worker.health
+    depends_on: !override
+      voxpipe-storage-init:
+        condition: service_completed_successfully
+      voxpipe-model-init:
+        condition: service_completed_successfully
+    volumes: !override
+      - voxpipe-objects-data:/var/lib/voxpipe/objects:ro
+      - voxpipe-model-data:/models:ro
+    networks: !override [voxpipe-private]
+
 volumes:
   ghif-postgres-data:
     name: ghif-product-ghif-postgres
@@ -178,6 +214,8 @@ volumes:
     name: ghif-product-voxpipe-staging
   voxpipe-objects-data:
     name: ghif-product-voxpipe-objects
+  voxpipe-model-data:
+    name: ghif-product-voxpipe-model-cache
 
 networks:
   ghif-private:
@@ -189,3 +227,6 @@ networks:
   ghif-voxpipe:
     name: ghif-product-ghif-voxpipe
     internal: true
+  voxpipe-model-download:
+    name: ghif-product-voxpipe-model-download
+    driver: bridge
