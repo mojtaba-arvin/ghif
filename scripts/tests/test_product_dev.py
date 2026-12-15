@@ -57,7 +57,7 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             digest = hashlib.sha256(service_token.encode("utf-8")).hexdigest()
             self.assertEqual(
                 values["VOXPIPE_API_TOKEN_HASHES"],
-                f"{digest}:{tenant}:ingestion:read,ingestion:write,transcript:result:read",
+                f"{digest}:{tenant}:ingestion:read,ingestion:write,ingestion:erase,transcript:result:read",
             )
             self.assertNotIn(service_token, values["VOXPIPE_API_TOKEN_HASHES"])
             self.assertEqual(values["GHIF_RUNTIME_MODE"], "local")
