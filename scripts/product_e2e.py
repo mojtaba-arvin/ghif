@@ -201,6 +201,42 @@ def wait_for_transcript(recording_id: str, token: str, expected_digest: str) -> 
     raise TimeoutError("the real local VoxPipe transcript did not complete within 15 minutes")
 
 
+def verify_single_durable_workflow(recording_id: str, tenant_id: str) -> None:
+    recording_uuid = str(uuid.UUID(recording_id))
+    tenant_uuid = str(uuid.UUID(tenant_id))
+    ghif_sql = (
+        "SELECT count(*), count(*) FILTER (WHERE state='succeeded' AND provider_session_id IS NOT NULL) "
+        f"FROM processing_jobs WHERE recording_id='{recording_uuid}'"
+    )
+    outbox_sql = (
+        "SELECT count(*), count(*) FILTER (WHERE o.state='completed') "
+        "FROM processing_outbox o JOIN processing_jobs j ON j.id=o.job_id "
+        f"WHERE j.recording_id='{recording_uuid}'"
+    )
+    voxpipe_sql = (
+        "SELECT count(*), count(*) FILTER (WHERE state='completed') "
+        f"FROM workflow_runs WHERE tenant_id='{tenant_uuid}'"
+    )
+    ghif_jobs = product_dev.compose(
+        "exec", "-T", "ghif-postgres", "psql", "-U", "ghif", "-d", "ghif", "-Atc", ghif_sql,
+        capture_output=True,
+    ).stdout.strip()
+    ghif_outbox = product_dev.compose(
+        "exec", "-T", "ghif-postgres", "psql", "-U", "ghif", "-d", "ghif", "-Atc", outbox_sql,
+        capture_output=True,
+    ).stdout.strip()
+    voxpipe_workflows = product_dev.compose(
+        "exec", "-T", "voxpipe-postgres", "psql", "-U", "postgres", "-d", "voxpipe_dev", "-Atc", voxpipe_sql,
+        capture_output=True,
+    ).stdout.strip()
+    if ghif_jobs != "1|1" or ghif_outbox != "1|1" or voxpipe_workflows != "1|1":
+        raise RuntimeError(
+            "durable dispatch was not exactly-once: "
+            f"ghif_jobs={ghif_jobs!r}, ghif_outbox={ghif_outbox!r}, "
+            f"voxpipe_workflows={voxpipe_workflows!r}"
+        )
+
+
 def run() -> int:
     if not product_dev.ENV_FILE.is_file():
         raise RuntimeError("local product stack is not configured; run python3 scripts/product_dev.py up first")
@@ -214,6 +250,8 @@ def run() -> int:
             raise RuntimeError("GHif owner and VoxPipe tenant identifiers are not independent")
         recording_id, _idempotency_key = upload_recording(audio_path, duration_ms, digest, owner_token)
         result = wait_for_transcript(recording_id, owner_token, digest)
+        tenant_id = product_dev.read_environment_file()["VOXPIPE_TENANT_ID"]
+        verify_single_durable_workflow(recording_id, tenant_id)
 
         _other_owner, _other_device, other_token = product_dev.provision_test_identity(
             phone=ISOLATION_PHONE,
