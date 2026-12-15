@@ -73,7 +73,7 @@ services:
       - ghif-tombstone-data:/var/lib/ghif-independent
     tmpfs:
       - /run/ghif-dev:rw,noexec,nosuid,nodev,size=1m,mode=0700,uid=65532,gid=65532
-    networks: !override [ghif-private]
+    networks: !override [ghif-private, ghif-edge]
 
   ghif-worker:
     extends:
@@ -249,6 +249,9 @@ networks:
   ghif-private:
     name: ghif-product-ghif-private
     internal: true
+  ghif-edge:
+    name: ghif-product-ghif-edge
+    driver: bridge
   voxpipe-private:
     name: ghif-product-voxpipe-private
     internal: true
