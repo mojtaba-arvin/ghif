@@ -42,11 +42,10 @@ The product stack starts GHif API/worker, GHif PostgreSQL/MinIO, VoxPipe API/ing
 Read the current local OTP only when signing in, by copying the tmpfs file from the distroless API container into a private temporary directory:
 
 \`\`\`sh
-otp_dir="$(mktemp -d)"
-chmod 700 "$otp_dir"
-docker compose --env-file .env.product.local -f compose.product.yaml cp ghif-api:/run/ghif-dev/otp.json "$otp_dir/otp.json"
-python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["code"])' "$otp_dir/otp.json"
-rm -rf "$otp_dir"
+otp_file="$(mktemp)"
+chmod 600 "$otp_file"
+docker compose --env-file .env.product.local -f compose.product.yaml cp ghif-api:/run/ghif-dev/otp.json "$otp_file"
+python3 -c 'import json,os,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["code"]); os.remove(sys.argv[1])' "$otp_file"
 \`\`\`
 
 The command prints the one-time code to the local terminal and removes the temporary copy. Treat the code as a local credential; do not copy it into source files, issue comments, screenshots or CI artifacts.
