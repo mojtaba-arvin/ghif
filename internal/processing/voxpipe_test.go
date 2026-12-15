@@ -145,7 +145,6 @@ func TestVoxPipeConsumerAPIContract(t *testing.T) {
 	}
 }
 
-
 func TestVoxPipeCreateReplaysAcceptedRequestAfterLostResponse(t *testing.T) {
 	var requests int
 	var acceptedCount int
