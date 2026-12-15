@@ -420,7 +420,7 @@ func TestProcessingAllowsOptionalOperatorManagedErasureScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("explicit erasure scope was rejected: %v", err)
 	}
-	if !strings.Contains(cfg.VoxPipeScope, "ingestion:erase") {
+	if cfg.VoxPipeScope != "ingestion:read ingestion:write transcript:result:read ingestion:erase" {
 		t.Fatal("explicit erasure scope was not retained")
 	}
 	values["GHIF_VOXPIPE_OIDC_SCOPE"] += " transcript:read"
