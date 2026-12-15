@@ -360,7 +360,10 @@ def identity() -> int:
     if not ENV_FILE.is_file():
         raise RuntimeError("local product environment is missing; run product_dev.py up first")
     wait_for_api()
-    phone = f"+155555501{secrets.randbelow(99) + 1:02d}"
+    suffix = secrets.randbelow(96) + 1
+    if suffix >= 23:
+        suffix += 3
+    phone = f"+120255501{suffix:02d}"
     client_device_id = str(uuid.uuid4())
     account_id, device_id, _access_token = provision_test_identity(
         phone=phone,
