@@ -1,5 +1,23 @@
 # Ghif roadmap (2026-12)
 
+## Live audit correction — 2026-12-15 (GHif local product composition)
+
+Protected `main` is `d8c84e696a98f2408f2be195c970dc1a7b4e100c` after GHif PR #344 merged from exact tested head `e049fe85ec1de940d8ead7aa4084b15cd9c478d7`.
+
+- PR [#344](https://github.com/mojtaba-arvin/ghif/pull/344) delivers the GHif-owned product Compose stack, loopback-only GHif API exposure, private VoxPipe service network, disposable local identity/tenant bootstrap, local-only OTP reader, one-command developer quickstart, and real local VoxPipe speech integration.
+- Exact-head CI passed: Pull request policy gate, Go tests, Compose E2E, container images, documentation, branch/commit policy, local bootstrap, real local VoxPipe speech E2E, identity conformance, receipt/cursor vectors, IDN vectors, and Kotlin/Swift adapter conformance. The real speech E2E produced a non-empty local Faster-Whisper transcript and verified separate GHif/VoxPipe databases, durable dispatch, upload/finalize idempotency, worker/API restart recovery, cross-owner denial, and deleted-recording result invalidation.
+- The merged `main` Git tree is identical to the tested PR tree. GHif #307 (product Compose), #309 (local test identity), and #311 (developer quickstart) are closed as completed. PR #345 was closed unmerged; its quickstart docs and CLI behavior are included in PR #344, while its earlier versions of the product scripts/tests are superseded by the merged versions.
+- Keep GHif #308 and #310 open for the explicit ambiguous-create acceptance case: VoxPipe accepts `POST /v1/ingestions` but its response is lost, then GHif retries/reconciles with the same idempotency key and proves exactly one ingestion/job exists. Current tests prove upload-failure retry and restart recovery, but not this accepted-create/lost-response boundary.
+- GHif #346 remains open for durable GHif-owned orchestration of VoxPipe's tenant-scoped local erasure API. User-facing result invalidation is verified; provider-side local erasure and historical backup expiry are not claimed complete.
+- Native mobile acceptance remains separate: Android #243 and iOS #248 are open; their current integration PRs must validate against this merged GHif `main` and preserve the GHif-only client boundary. Android PR #307 now pins GHif commit `d8c84e696a98f2408f2be195c970dc1a7b4e100c` and its native Emulator E2E is rerunning. iOS PR #290 now pins the same GHif commit and sanitizes temporary xcodebuild/Docker logs before artifact upload; its prior run failed before Simulator build because the Linux/amd64 Go 1.26.12 compiler crashed inside Docker Desktop on macOS 15 Intel. That external builder issue is tracked in [VoxPipe #481](https://github.com/mojtaba-arvin/voxpipe/issues/481), separate from the security update in VoxPipe #479. The product epic #306 remains open until the ambiguous-create recovery proof, local erasure orchestration, and native Android/iOS end-to-end gates pass.
+
+### Branch-lifecycle reconciliation after PR #344
+
+- `fix/issue-310-product-stack` was removed automatically after its PR merged.
+- `feat/issue-311-product-quickstart` remains at `4c4d5285ce3378e320c97b4658646e1d41527f75`; no open PR references it and all its unique quickstart content is represented in `main`. The quickstart guide, README, CLI and identity changes are blob-identical; its older product scripts/workflow/tests are superseded by the tested merged versions. All Actions runs for the branch are terminal and the branch is unprotected.
+- Retiring that final branch uses Gateway GH-005, whose compare-and-delete is not atomic. Do not delete it until the owner confirms the exact ref/SHA and acknowledges the race window.
+
+
 ## Live audit correction — 2026-12-14 (stable telemetry replacement)
 
 Protected `main` is `9568f4fa974b25bc5c6beeae5ea237640332afca` after documentation refresh PR #292; the latest container publication source remains `ec8f76372c730d4985865833eaadb799a7455bf6`. PR #290 receipt-binding results and immutable release evidence are recorded immediately below and in [RELEASE_POLICY.md](operations/RELEASE_POLICY.md).
