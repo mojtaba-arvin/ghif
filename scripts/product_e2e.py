@@ -61,6 +61,8 @@ def api_request(
     try:
         value = json.loads(raw)
     except (ValueError, UnicodeDecodeError):
+        if status >= 400:
+            return status, {"error": "non_json_error"}
         raise RuntimeError("local GHif API returned an invalid response") from None
     if not isinstance(value, dict):
         raise RuntimeError("local GHif API returned an unexpected response")
