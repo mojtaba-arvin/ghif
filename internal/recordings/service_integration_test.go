@@ -907,6 +907,16 @@ func TestDeleteRecordingWaitsForLocalVoxPipeErasureThenReconciles(t *testing.T) 
 		t.Fatal(err)
 	}
 
+	if err = service.DeleteRecording(ctx, other.userID, other.deviceID, recordingID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-tenant recording deletion=%v, want not found", err)
+	}
+	var crossTenantErasureCount int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_provider_erasure_jobs WHERE recording_id=$1", recordingID).Scan(&crossTenantErasureCount); err != nil {
+		t.Fatal(err)
+	}
+	if crossTenantErasureCount != 0 {
+		t.Fatalf("cross-tenant deletion created %d provider erasure jobs", crossTenantErasureCount)
+	}
 	if err = service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID); err != nil {
 		t.Fatal(err)
 	}
