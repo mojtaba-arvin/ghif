@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mojtaba-arvin/voxpipe
-          ref: fix/issue-474-local-faster-whisper-invalid-audio
+          ref: fix/issue-474-faster-whisper-stage-diagnostics
           path: voxpipe
           persist-credentials: false
       - name: Set up Python
