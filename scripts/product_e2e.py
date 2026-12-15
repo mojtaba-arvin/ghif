@@ -190,7 +190,7 @@ def wait_for_workflow_worker(timeout_seconds: int = 600) -> None:
     raise TimeoutError("VoxPipe local speech worker did not become healthy after restart")
 
 
-def wait_for_transcript(recording_id: str, token: str, expected_digest: str) -> dict:
+def wait_for_transcript(recording_id: str, token: str) -> dict:
     deadline = time.monotonic() + 900
     result_path = f"/v1/recordings/{recording_id}/processing/result"
     status_path = f"/v1/recordings/{recording_id}/processing"
@@ -214,8 +214,13 @@ def wait_for_transcript(recording_id: str, token: str, expected_digest: str) -> 
                     "the real local speech transcript did not contain the expected spoken words; "
                     f"actual transcript={normalized[:240]!r}"
                 )
-            if result.get("sha256") not in (None, expected_digest):
-                raise RuntimeError("Ghif result checksum does not match the original uploaded WAV bytes")
+            result_digest = result.get("sha256")
+            if (
+                not isinstance(result_digest, str)
+                or len(result_digest) != 64
+                or any(character not in "0123456789abcdef" for character in result_digest)
+            ):
+                raise RuntimeError("Ghif public result integrity checksum is missing or invalid")
             if status.get("state") != "completed":
                 raise RuntimeError("Ghif status and result projections disagree")
             return result
@@ -226,7 +231,7 @@ def wait_for_transcript(recording_id: str, token: str, expected_digest: str) -> 
     raise TimeoutError("the real local VoxPipe transcript did not complete within 15 minutes")
 
 
-def verify_single_durable_workflow(recording_id: str, tenant_id: str) -> None:
+def verify_single_durable_workflow(recording_id: str, tenant_id: str, expected_audio_digest: str) -> None:
     recording_uuid = str(uuid.UUID(recording_id))
     tenant_uuid = str(uuid.UUID(tenant_id))
     ghif_sql = (
@@ -237,6 +242,10 @@ def verify_single_durable_workflow(recording_id: str, tenant_id: str) -> None:
         "SELECT count(*), count(*) FILTER (WHERE o.state='completed') "
         "FROM processing_outbox o JOIN processing_jobs j ON j.id=o.job_id "
         f"WHERE j.recording_id='{recording_uuid}'"
+    )
+    audio_hash_sql = (
+        "SELECT count(*), count(*) FILTER (WHERE audio_sha256='"
+        f"{expected_audio_digest}') FROM processing_results WHERE recording_id='{recording_uuid}'"
     )
     voxpipe_sql = (
         "SELECT count(*), count(*) FILTER (WHERE state='completed') "
@@ -250,15 +259,19 @@ def verify_single_durable_workflow(recording_id: str, tenant_id: str) -> None:
         "exec", "-T", "ghif-postgres", "psql", "-U", "ghif", "-d", "ghif", "-Atc", outbox_sql,
         capture_output=True,
     ).stdout.strip()
+    ghif_audio_hash = product_dev.compose(
+        "exec", "-T", "ghif-postgres", "psql", "-U", "ghif", "-d", "ghif", "-Atc", audio_hash_sql,
+        capture_output=True,
+    ).stdout.strip()
     voxpipe_workflows = product_dev.compose(
         "exec", "-T", "voxpipe-postgres", "psql", "-U", "postgres", "-d", "voxpipe_dev", "-Atc", voxpipe_sql,
         capture_output=True,
     ).stdout.strip()
-    if ghif_jobs != "1|1" or ghif_outbox != "1|1" or voxpipe_workflows != "1|1":
+    if ghif_jobs != "1|1" or ghif_outbox != "1|1" or ghif_audio_hash != "1|1" or voxpipe_workflows != "1|1":
         raise RuntimeError(
-            "durable dispatch was not exactly-once: "
+            "durable dispatch or source integrity was not verified: "
             f"ghif_jobs={ghif_jobs!r}, ghif_outbox={ghif_outbox!r}, "
-            f"voxpipe_workflows={voxpipe_workflows!r}"
+            f"ghif_audio_hash={ghif_audio_hash!r}, voxpipe_workflows={voxpipe_workflows!r}"
         )
 
 
@@ -277,12 +290,12 @@ def run() -> int:
         if owner_id == product_dev.read_environment_file()["VOXPIPE_TENANT_ID"]:
             raise RuntimeError("GHif owner and VoxPipe tenant identifiers are not independent")
         recording_id, _idempotency_key = upload_recording(audio_path, duration_ms, digest, owner_token)
-        result = wait_for_transcript(recording_id, owner_token, digest)
+        result = wait_for_transcript(recording_id, owner_token)
         recording_status, recording = api_request("GET", f"/v1/recordings/{recording_id}", owner_token)
         if recording_status != 200 or recording.get("sha256") != digest or recording.get("size") != audio_path.stat().st_size:
             raise RuntimeError("GHif recording metadata does not match the original uploaded WAV bytes")
         tenant_id = product_dev.read_environment_file()["VOXPIPE_TENANT_ID"]
-        verify_single_durable_workflow(recording_id, tenant_id)
+        verify_single_durable_workflow(recording_id, tenant_id, digest)
 
         _other_owner, _other_device, other_token = product_dev.provision_test_identity(
             phone=ISOLATION_PHONE,
