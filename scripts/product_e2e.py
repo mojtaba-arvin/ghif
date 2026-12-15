@@ -258,6 +258,9 @@ def verify_single_durable_workflow(recording_id: str, tenant_id: str) -> None:
 def run() -> int:
     if not product_dev.ENV_FILE.is_file():
         raise RuntimeError("local product stack is not configured; run python3 scripts/product_dev.py up first")
+    product_dev.wait_for_api()
+    wait_for_voxpipe_api()
+    wait_for_workflow_worker()
     with tempfile.TemporaryDirectory(prefix="ghif-product-e2e-") as temporary:
         audio_path = Path(temporary) / "spoken-verification.wav"
         duration_ms, digest = create_speech_fixture(audio_path)
