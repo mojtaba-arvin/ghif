@@ -150,11 +150,15 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             "Authorization: Bearer live-service-token\n"
             "GHIF_VOXPIPE_LOCAL_BEARER_TOKEN=local-service-token\n"
             "access_token=local-user-token\n"
+            '"access_token":"json-user-token"\n'
+            '"Authorization":"Bearer json-service-token"\n'
         )
         redacted = product_dev.redact_sensitive(raw)
         self.assertNotIn("live-service-token", redacted)
         self.assertNotIn("local-service-token", redacted)
         self.assertNotIn("local-user-token", redacted)
+        self.assertNotIn("json-user-token", redacted)
+        self.assertNotIn("json-service-token", redacted)
         self.assertIn("Authorization: Bearer <redacted>", redacted)
 
     def test_logs_command_sanitizes_captured_service_output(self):
