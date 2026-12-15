@@ -70,7 +70,7 @@ services:
     volumes:
       - ghif-tombstone-data:/var/lib/ghif-independent
     tmpfs:
-      - /run/ghif-dev:rw,noexec,nosuid,nodev,size=1m,mode=0700,uid=10001,gid=10001
+      - /run/ghif-dev:rw,noexec,nosuid,nodev,size=1m,mode=0700,uid=65532,gid=65532
     networks: !override [ghif-private]
 
   ghif-worker:
