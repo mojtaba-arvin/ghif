@@ -253,6 +253,41 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
         self.assertIn("http://127.0.0.1:8080", output.getvalue())
         self.assertIn("trusted HTTPS development proxy", output.getvalue())
 
+    def test_minio_pull_retries_transient_registry_timeout(self):
+        failed = type("Result", (), {
+            "returncode": 1,
+            "stdout": "",
+            "stderr": "net/http: timeout awaiting response headers",
+        })()
+        succeeded = type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        with patch.object(product_dev.subprocess, "run", side_effect=[failed, succeeded]) as run:
+            with patch.object(product_dev.time, "sleep") as sleep:
+                product_dev.ensure_minio_image()
+        self.assertEqual(run.call_count, 2)
+        sleep.assert_called_once_with(5)
+        run.assert_called_with(
+            ["docker", "pull", product_dev.MINIO_IMAGE],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_minio_pull_does_not_retry_non_transient_registry_errors(self):
+        failed = type("Result", (), {
+            "returncode": 1,
+            "stdout": "",
+            "stderr": "manifest unknown",
+        })()
+        with patch.object(product_dev.subprocess, "run", return_value=failed) as run:
+            with self.assertRaisesRegex(RuntimeError, "manifest unknown"):
+                product_dev.ensure_minio_image()
+        run.assert_called_once()
+
+    def test_minio_image_digest_is_the_compose_pinned_image(self):
+        self.assertIn(product_dev.MINIO_IMAGE, product_dev.COMPOSE_FILE.read_text(encoding="utf-8"))
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
