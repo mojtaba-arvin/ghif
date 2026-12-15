@@ -50,6 +50,18 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "permissions are too broad"):
                 product_dev.write_environment_file(path)
 
+    def test_existing_environment_cannot_enable_production_mode(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / ".env.product.local"
+            product_dev.write_environment_file(path)
+            content = path.read_text(encoding="utf-8").replace(
+                "GHIF_RUNTIME_MODE=local", "GHIF_RUNTIME_MODE=production"
+            )
+            path.write_text(content, encoding="utf-8")
+            path.chmod(0o600)
+            with self.assertRaisesRegex(RuntimeError, "local-only"):
+                product_dev.write_environment_file(path)
+
     def test_otp_sink_parser_accepts_only_six_digit_codes(self):
         with patch.object(product_dev, "compose", return_value=type("Result", (), {"stdout": json.dumps({"code": "123456"})})()):
             self.assertEqual(product_dev.read_local_otp(), "123456")
