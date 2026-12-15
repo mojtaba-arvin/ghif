@@ -144,3 +144,53 @@ curl --fail http://localhost:8080/readyz
 The API, PostgreSQL and MinIO run as containers. Authentication and processing remain disabled by default; health/readiness and infrastructure are available without paid services. To run the worker, supply the operator-owned VoxPipe client configuration in the untracked `.env` and explicitly select the `processing` profile. The worker image is separate and contains no source bind mount.
 
 CI builds both targets, verifies their non-root image configuration, validates Compose, starts the disposable API/PostgreSQL/MinIO stack and checks API health/readiness. Main-branch container publication is configured in `.github/workflows/publish-containers.yml`: it publishes API and worker OCI images to GHCR with multi-architecture manifests, full-source-SHA tags, SBOM, provenance and GitHub attestations. No product SemVer release or GitHub Release is currently declared; deployments must pin the verified OCI digest. See [RELEASE_POLICY.md](operations/RELEASE_POLICY.md).
+
+## Disposable GHif + VoxPipe product stack (Issues #307–#310)
+
+The product-level local stack is separate from the standalone GHif and VoxPipe Compose stacks. Check out both repositories as sibling directories:
+
+```text
+workspace/
+  ghif/
+  voxpipe/
+```
+
+From the GHif checkout, run:
+
+```sh
+python3 scripts/product_dev.py up
+```
+
+The command creates a private `.env.product.local` file with mode `0600`, generates independent local-only GHif signing/OTP secrets and a random VoxPipe service token, starts the two products with independent PostgreSQL databases and storage volumes, and provisions a disposable GHif test account and device through the real local OTP flow. The reserved fictitious phone number is `+15555550100`. No SMS provider, production credential, cloud account, or permanent service secret is required.
+
+The VoxPipe tenant UUID is generated independently from the GHif account UUID. The service token is generated in memory, stored only in the ignored local environment file for the lifetime of this disposable stack, and passed to VoxPipe as a SHA-256 digest with only `ingestion:read`, `ingestion:write`, and `transcript:result:read` scopes. It is never printed. GHif local OTP writes only the six-digit challenge code to the API container's private tmpfs; it does not persist the destination or write the code to application logs.
+
+To run the real local speech acceptance path after the stack is ready, run:
+
+```sh
+python3 scripts/product_e2e.py
+```
+
+This generates a temporary spoken WAV inside the VoxPipe workflow-worker image, uploads it through the authenticated GHif recording API, and verifies a non-empty transcript returned by GHif after the real local Faster-Whisper model processes it. The check repeats the same upload-session, part and finalize requests to verify idempotency; restarts the GHif API/worker and both VoxPipe workers before dispatch; checks one durable GHif job/outbox and one VoxPipe workflow in their separate databases; verifies another GHif owner receives 404; and confirms deletion makes the derived transcript unreadable. It uses no fake provider, hosted STT credential or permanent secret. The temporary audio file is removed and is not included in CI artifacts.
+
+The command prints the test account and device identifiers, but never prints the OTP or any bearer token. To inspect the current local OTP challenge for a native-app login, explicitly read the private sink inside the API container:
+
+```sh
+docker compose --env-file .env.product.local -f compose.product.yaml exec ghif-api cat /run/ghif-dev/otp.json
+```
+
+Stop the containers while preserving disposable data and local secrets:
+
+```sh
+python3 scripts/product_dev.py down
+```
+
+Erase only this product stack's named volumes and its local secrets:
+
+```sh
+python3 scripts/product_dev.py reset
+```
+
+Do not use the standalone `docker compose down -v` commands from either repository to reset the combined product. The product Compose file uses explicitly named GHif and VoxPipe volumes so their databases, object bytes, model cache and tenant mapping remain separate. The optional Remote Vault service is not part of this quickstart.
+
+The bootstrap fails closed unless the API is configured with `GHIF_RUNTIME_MODE=local` and `GHIF_OTP_PROVIDER=local`. Local OTP is rejected in production mode. The test account is a local development fixture, not a production identity or an external SMS integration.

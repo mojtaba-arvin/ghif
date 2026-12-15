@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Provision and operate a disposable local GHif + VoxPipe product stack."""
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import stat
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ENV_FILE = ROOT / ".env.product.local"
+COMPOSE_FILE = ROOT / "compose.product.yaml"
+API_BASE = "http://127.0.0.1:8080"
+TEST_PHONE = "+15555550100"
+CLIENT_DEVICE_ID = "ghif-local-development-device-v1"
+DEVICE_NAME = "GHif Local Development"
+DEVICE_PLATFORM = "android"
+REQUIRED_ENV = {
+    "GHIF_POSTGRES_PASSWORD", "GHIF_MINIO_ROOT_USER", "GHIF_MINIO_ROOT_PASSWORD",
+    "GHIF_AUTH_OTP_PEPPER", "GHIF_AUTH_REFRESH_PEPPER",
+    "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY", "GHIF_AUTH_ACCESS_TOKEN_KEY_ID",
+    "GHIF_AUTH_ISSUER", "GHIF_AUTH_AUDIENCE", "GHIF_RUNTIME_MODE",
+    "GHIF_AUTH_ENABLED", "GHIF_OTP_PROVIDER", "GHIF_LOCAL_OTP_FILE",
+    "GHIF_VOXPIPE_BASE_URL", "GHIF_VOXPIPE_LOCAL_BEARER_TOKEN",
+    "GHIF_VOXPIPE_LOCAL_TENANT_ID", "VOXPIPE_TENANT_ID",
+    "POSTGRES_PASSWORD", "APP_DB_PASSWORD", "TENANT_ID", "API_TOKEN_HASHES",
+    "VOXPIPE_POSTGRES_PASSWORD", "VOXPIPE_APP_DB_PASSWORD",
+    "VOXPIPE_API_TOKEN_HASHES",
+}
+
+
+def _b64secret() -> str:
+    return base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+
+
+def generate_environment() -> dict[str, str]:
+    service_token = secrets.token_urlsafe(48)
+    tenant_id = str(uuid.uuid4())
+    voxpipe_postgres_password = secrets.token_urlsafe(32)
+    voxpipe_app_db_password = secrets.token_urlsafe(32)
+    token_digest = hashlib.sha256(service_token.encode("utf-8")).hexdigest()
+    api_token_hashes = f"{token_digest}:{tenant_id}:ingestion:read,ingestion:write,transcript:result:read"
+    return {
+        "GHIF_POSTGRES_PASSWORD": secrets.token_urlsafe(32),
+        "GHIF_MINIO_ROOT_USER": "ghif-local",
+        "GHIF_MINIO_ROOT_PASSWORD": secrets.token_urlsafe(32),
+        "GHIF_AUTH_OTP_PEPPER": _b64secret(),
+        "GHIF_AUTH_REFRESH_PEPPER": _b64secret(),
+        "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY": _b64secret(),
+        "GHIF_AUTH_ACCESS_TOKEN_KEY_ID": "local-ephemeral-1",
+        "GHIF_AUTH_ISSUER": "ghif-local",
+        "GHIF_AUTH_AUDIENCE": "ghif-api",
+        "GHIF_RUNTIME_MODE": "local",
+        "GHIF_AUTH_ENABLED": "true",
+        "GHIF_OTP_PROVIDER": "local",
+        "GHIF_LOCAL_OTP_FILE": "/run/ghif-dev/otp.json",
+        "GHIF_VOXPIPE_BASE_URL": "http://voxpipe-api:8080",
+        "GHIF_VOXPIPE_LOCAL_BEARER_TOKEN": service_token,
+        "GHIF_VOXPIPE_LOCAL_TENANT_ID": tenant_id,
+        "VOXPIPE_TENANT_ID": tenant_id,
+        # Compose interpolates the upstream VoxPipe file before applying product overrides.
+        # These aliases satisfy its required placeholders; the actual services still receive
+        # the explicitly namespaced values below and retain independent credentials.
+        "POSTGRES_PASSWORD": voxpipe_postgres_password,
+        "APP_DB_PASSWORD": voxpipe_app_db_password,
+        "TENANT_ID": tenant_id,
+        "API_TOKEN_HASHES": api_token_hashes,
+        "VOXPIPE_POSTGRES_PASSWORD": voxpipe_postgres_password,
+        "VOXPIPE_APP_DB_PASSWORD": voxpipe_app_db_password,
+        "VOXPIPE_API_TOKEN_HASHES": api_token_hashes,
+    }
+
+
+def validate_environment(values: dict[str, str]) -> None:
+    try:
+        tenant_id = str(uuid.UUID(values["VOXPIPE_TENANT_ID"]))
+        service_token = values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"]
+        digest = hashlib.sha256(service_token.encode("utf-8")).hexdigest()
+        expected_grant = f"{digest}:{tenant_id}:ingestion:read,ingestion:write,transcript:result:read"
+        for key in (
+            "GHIF_AUTH_OTP_PEPPER", "GHIF_AUTH_REFRESH_PEPPER",
+            "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY",
+        ):
+            if len(base64.b64decode(values[key], validate=True)) != 32:
+                raise ValueError
+    except (KeyError, ValueError, TypeError):
+        raise RuntimeError("local product secrets or tenant mapping are invalid") from None
+    if (
+        values.get("GHIF_RUNTIME_MODE") != "local"
+        or values.get("GHIF_OTP_PROVIDER") != "local"
+        or values.get("GHIF_AUTH_ENABLED") != "true"
+        or values.get("GHIF_LOCAL_OTP_FILE") != "/run/ghif-dev/otp.json"
+        or values.get("GHIF_VOXPIPE_BASE_URL") != "http://voxpipe-api:8080"
+        or values.get("GHIF_VOXPIPE_LOCAL_TENANT_ID") != tenant_id
+        or values.get("POSTGRES_PASSWORD") != values.get("VOXPIPE_POSTGRES_PASSWORD")
+        or values.get("APP_DB_PASSWORD") != values.get("VOXPIPE_APP_DB_PASSWORD")
+        or values.get("TENANT_ID") != tenant_id
+        or values.get("API_TOKEN_HASHES") != expected_grant
+        or values.get("VOXPIPE_API_TOKEN_HASHES") != expected_grant
+        or len(service_token) < 32
+    ):
+        raise RuntimeError("local product environment failed its local-only and least-privilege checks")
+
+
+def write_environment_file(path: Path = ENV_FILE) -> dict[str, str]:
+    if path.is_symlink():
+        raise RuntimeError("local product environment must not be a symlink")
+    if path.exists():
+        if not path.is_file():
+            raise RuntimeError("local product environment must be a regular file")
+        mode = stat.S_IMODE(path.stat().st_mode)
+        if mode & 0o077:
+            raise RuntimeError("local product environment permissions are too broad; run chmod 600 .env.product.local")
+        values = read_environment_file(path)
+        missing = REQUIRED_ENV.difference(values)
+        if missing:
+            raise RuntimeError("local product environment is incomplete; run product_dev.py reset before recreating it")
+        validate_environment(values)
+        return values
+    values = generate_environment()
+    validate_environment(values)
+    data = "".join(f"{key}={value}\n" for key, value in values.items())
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return values
+
+
+def read_environment_file(path: Path = ENV_FILE) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line or line.lstrip().startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key] = value
+    return values
+
+
+def compose(
+    *arguments: str,
+    check: bool = True,
+    capture_output: bool = False,
+    env_file: Path = ENV_FILE,
+):
+    if not env_file.is_file():
+        raise RuntimeError("local product environment is missing; run product_dev.py up first")
+    return subprocess.run(
+        ["docker", "compose", "--env-file", str(env_file), "-f", str(COMPOSE_FILE), *arguments],
+        cwd=ROOT, check=check, capture_output=capture_output, text=capture_output,
+    )
+
+
+def cleanup_stack(*arguments: str, remove_environment: bool = False) -> None:
+    # Teardown must still work if the user deleted or damaged the local env file.
+    # Compose project and volume names are fixed in compose.product.yaml, so a
+    # throwaway complete interpolation file is sufficient for down/reset.
+    with tempfile.TemporaryDirectory(prefix="ghif-product-cleanup-") as temporary:
+        cleanup_env = Path(temporary) / ".env.product.cleanup"
+        write_environment_file(cleanup_env)
+        compose(*arguments, env_file=cleanup_env)
+    if remove_environment and ENV_FILE.exists():
+        ENV_FILE.unlink()
+
+
+def request_json(path: str, payload: dict | None = None, bearer: str = "") -> dict:
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    headers = {"Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    if bearer:
+        headers["Authorization"] = f"Bearer {bearer}"
+    request = urllib.request.Request(API_BASE + path, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            raw = response.read(64 * 1024 + 1)
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError):
+        raise RuntimeError("local GHif API request failed; inspect docker compose logs ghif-api") from None
+    if len(raw) > 64 * 1024:
+        raise RuntimeError("local GHif API returned an oversized response")
+    try:
+        value = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        raise RuntimeError("local GHif API returned an invalid response") from None
+    if not isinstance(value, dict):
+        raise RuntimeError("local GHif API returned an unexpected response")
+    return value
+
+
+def wait_for_api(timeout_seconds: int = 180) -> None:
+    deadline = time.monotonic() + timeout_seconds
+    last_liveness = (0, "not checked")
+    last_readiness = (0, "not checked")
+
+    def probe(path: str) -> tuple[int, str]:
+        try:
+            request = urllib.request.Request(API_BASE + path, headers={"Accept": "application/json"})
+            with urllib.request.urlopen(request, timeout=3) as response:
+                return response.status, response.read(2048).decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as error:
+            return error.code, error.read(2048).decode("utf-8", errors="replace")
+        except (urllib.error.URLError, TimeoutError):
+            return 0, "connection unavailable"
+
+    while time.monotonic() < deadline:
+        last_liveness = probe("/healthz")
+        if last_liveness[0] == 200:
+            last_readiness = probe("/readyz")
+            if last_readiness[0] == 200:
+                return
+        time.sleep(2)
+
+    logs = compose(
+        "logs", "--no-color", "--tail", "80",
+        "ghif-api", "ghif-postgres", "ghif-minio", "ghif-minio-ready",
+        check=False, capture_output=True,
+    ).stdout
+    logs = re.sub(
+        r"(?i)(authorization|bearer|access[_-]?token|refresh[_-]?token|secret|password|pepper|private[_-]?key|otp|code)(\s*[:=]\s*)([^\s,;\"']+)",
+        r"\1\2<redacted>",
+        logs,
+    )
+    raise TimeoutError(
+        f"GHif API readiness timed out; liveness={last_liveness!r}, "
+        f"readiness={last_readiness!r}. Sanitized service logs:\n{logs[-12000:]}"
+    )
+
+
+def read_local_otp() -> str:
+    result = compose("exec", "-T", "ghif-api", "cat", "/run/ghif-dev/otp.json", capture_output=True)
+    try:
+        envelope = json.loads(result.stdout)
+        code = envelope["code"]
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError("local OTP sink did not contain a valid challenge code") from None
+    if not isinstance(code, str) or re.fullmatch(r"[0-9]{6}", code) is None:
+        raise RuntimeError("local OTP sink contained an invalid challenge code")
+    return code
+
+
+def jwt_subject(access_token: str) -> str:
+    try:
+        parts = access_token.split(".")
+        if len(parts) != 3:
+            raise ValueError
+        payload = parts[1] + "=" * (-len(parts[1]) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")))
+        subject = claims["sub"]
+        uuid.UUID(subject)
+        return subject
+    except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+        raise RuntimeError("GHif issued a token without a valid local account subject") from None
+
+
+def provision_test_identity(
+    phone: str = TEST_PHONE,
+    client_device_id: str = CLIENT_DEVICE_ID,
+    display_name: str = DEVICE_NAME,
+    platform: str = DEVICE_PLATFORM,
+) -> tuple[str, str, str]:
+    challenge = request_json(
+        "/v1/auth/otp/challenges",
+        {"phone": phone, "region": "US"},
+    )
+    challenge_id = challenge.get("challenge_id")
+    if not isinstance(challenge_id, str) or not challenge_id:
+        raise RuntimeError("GHif did not issue a local OTP challenge")
+    code = read_local_otp()
+    tokens = request_json(
+        "/v1/auth/otp/verify",
+        {
+            "challenge_id": challenge_id,
+            "code": code,
+            "client_device_id": client_device_id,
+            "display_name": display_name,
+            "platform": platform,
+        },
+    )
+    access_token = tokens.get("access_token")
+    if not isinstance(access_token, str) or len(access_token) < 32:
+        raise RuntimeError("GHif did not issue an access token for the local test identity")
+    session = request_json("/v1/auth/session", bearer=access_token)
+    device_id = session.get("device_id")
+    if not isinstance(device_id, str) or not device_id:
+        raise RuntimeError("GHif did not bind the local test session to a device")
+    devices = request_json("/v1/devices", bearer=access_token).get("devices")
+    if not isinstance(devices, list) or not any(
+        isinstance(item, dict) and item.get("id") == device_id and
+        item.get("client_device_id") == client_device_id and item.get("revoked_at") in (None, "")
+        for item in devices
+    ):
+        raise RuntimeError("GHif did not persist the expected local test device")
+    return jwt_subject(access_token), device_id, access_token
+
+
+def up() -> int:
+    values = write_environment_file()
+    compose("up", "--build", "--detach")
+    wait_for_api()
+    account_id, device_id, _access_token = provision_test_identity()
+    if account_id == values["VOXPIPE_TENANT_ID"]:
+        raise RuntimeError("GHif account and VoxPipe tenant identifiers must remain independent")
+    print("Local GHif + VoxPipe product stack is ready.")
+    print(f"GHif API: {API_BASE}")
+    print(f"Test phone: {TEST_PHONE} (reserved fictitious US test number)")
+    print(f"GHif test account: {account_id}")
+    print(f"GHif test device: {device_id}")
+    print(f"VoxPipe tenant: {values['VOXPIPE_TENANT_ID']} (independent of the GHif account ID)")
+    print("No OTP, access token, refresh token, or service credential was printed.")
+    print("For the current local OTP only, read it inside the API container: docker compose --env-file .env.product.local -f compose.product.yaml exec ghif-api cat /run/ghif-dev/otp.json")
+    print("Stop with: python3 scripts/product_dev.py down")
+    print("Erase only this disposable product stack and its volumes with: python3 scripts/product_dev.py reset")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Provision the local GHif + VoxPipe development product stack.")
+    parser.add_argument("command", choices=("up", "down", "reset", "status"))
+    command = parser.parse_args().command
+    if command == "up":
+        return up()
+    if command == "status":
+        if not ENV_FILE.exists():
+            print("No local product environment exists.")
+            return 0
+        compose("ps")
+        return 0
+    if command == "down":
+        cleanup_stack("down", "--remove-orphans")
+        print("The disposable GHif + VoxPipe services were stopped.")
+        return 0
+    cleanup_stack("down", "--volumes", "--remove-orphans", remove_environment=True)
+    print("The disposable GHif + VoxPipe containers, named volumes, and local secrets were removed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
