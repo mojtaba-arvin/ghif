@@ -1,0 +1,1 @@
+DROP TABLE recording_provider_erasure_jobs;
