@@ -166,11 +166,22 @@ services:
     networks: [voxpipe-private]
 
 
+  voxpipe-model-volume-init:
+    extends:
+      file: ../voxpipe/compose.yaml
+      service: workflow-model-volume-init
+    profiles: !reset []
+    volumes: !override
+      - voxpipe-model-data:/models
+
   voxpipe-model-init:
     extends:
       file: ../voxpipe/compose.yaml
       service: workflow-model-init
     profiles: !reset []
+    depends_on: !override
+      voxpipe-model-volume-init:
+        condition: service_completed_successfully
     volumes: !override
       - voxpipe-model-data:/models
     networks: !override [voxpipe-model-download]
