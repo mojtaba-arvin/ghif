@@ -16,7 +16,31 @@ from unittest.mock import patch
 from scripts import product_dev
 
 
+class ReadyResponse:
+    status = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, _limit):
+        return b"{}"
+
+
 class ProductDevelopmentBootstrapTests(unittest.TestCase):
+    def test_wait_for_api_retries_a_connection_reset_during_restart(self):
+        responses = [
+            ConnectionResetError("API container is restarting"),
+            ReadyResponse(),
+            ReadyResponse(),
+        ]
+        with patch.object(product_dev.LOCAL_HTTP, "open", side_effect=responses) as opener:
+            with patch.object(product_dev.time, "sleep"):
+                product_dev.wait_for_api(timeout_seconds=5)
+        self.assertEqual(opener.call_count, 3)
+
     def test_environment_is_ephemeral_private_and_maps_a_distinct_voxpipe_tenant(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / ".env.product.local"
