@@ -54,8 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mojtaba-arvin/voxpipe
-          # Track VoxPipe's local workflow implementation until PR #465 lands on main.
-          ref: feat/issue-461-schedule-local-speech-workflows
+          ref: main
           path: voxpipe
           persist-credentials: false
       - name: Set up Python
