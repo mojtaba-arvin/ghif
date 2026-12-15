@@ -41,6 +41,13 @@ func (w *ErasureWorker) RunOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	activeHold, err := w.repository.HasActiveRetentionHold(ctx, job.RecordingID)
+	if err != nil {
+		return err
+	}
+	if activeHold {
+		return w.repository.RetryErasure(ctx, job.ID, job.LeaseToken, "recording_retention_hold", w.config.Retry.MaxDelay)
+	}
 	if job.ProviderSessionID == "" {
 		if job.ExpectedSizeBytes < 1 || !validDigest(job.ExpectedSHA256) {
 			return w.repository.FailErasure(ctx, job.ID, job.LeaseToken, "recording_metadata_invalid")
