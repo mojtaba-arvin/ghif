@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -141,6 +142,85 @@ func TestVoxPipeConsumerAPIContract(t *testing.T) {
 	}
 	if err = client.Cancel(context.Background(), session.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVoxPipeCreateReplaysAcceptedRequestAfterLostResponse(t *testing.T) {
+	var requests int
+	var acceptedCount int
+	var acceptedSession Session
+	var acceptedKey string
+	var mu sync.Mutex
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/ingestions" {
+			http.NotFound(w, r)
+			return
+		}
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Errorf("read create request body: %v", err)
+			return
+		}
+		key := r.Header.Get("Idempotency-Key")
+		mu.Lock()
+		requests++
+		firstRequest := requests == 1
+		if acceptedKey == "" {
+			acceptedKey = key
+			acceptedSession = Session{
+				ID: testSessionID, State: "created", UploadURL: "/v1/ingestions/" + testSessionID + "/content",
+				ExpectedSizeBytes: 1, ExpectedSHA256: testDigest,
+			}
+			acceptedCount++
+		}
+		session := acceptedSession
+		acceptedKeySnapshot := acceptedKey
+		mu.Unlock()
+
+		if firstRequest {
+			hijacker, ok := w.(http.Hijacker)
+			if !ok {
+				t.Error("test server does not support connection hijacking")
+				return
+			}
+			connection, _, err := hijacker.Hijack()
+			if err != nil {
+				t.Errorf("hijack accepted create response: %v", err)
+				return
+			}
+			_ = connection.Close()
+			return
+		}
+		if key != acceptedKeySnapshot {
+			t.Errorf("retry idempotency key=%q, want %q", key, acceptedKeySnapshot)
+		}
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"session_id": session.ID, "state": session.State,
+			"expected_size_bytes": session.ExpectedSizeBytes, "expected_sha256": session.ExpectedSHA256,
+			"upload_url": session.UploadURL,
+		})
+	}))
+	defer server.Close()
+
+	client := testClient(t, server, 4096, time.Second)
+	request := CreateRequest{ExpectedSizeBytes: 1, ExpectedSHA256: testDigest, SourceKind: "file_upload"}
+	_, err := client.Create(context.Background(), request, "stable-job-key-0001")
+	var providerErr *ProviderError
+	if !errors.As(err, &providerErr) || !providerErr.Retryable {
+		t.Fatalf("first accepted create response loss error=%v, want retryable provider error", err)
+	}
+
+	session, err := client.Create(context.Background(), request, "stable-job-key-0001")
+	if err != nil {
+		t.Fatalf("retry did not reconcile the accepted create: %v", err)
+	}
+	if session.ID != testSessionID || session.ExpectedSizeBytes != 1 || session.ExpectedSHA256 != testDigest {
+		t.Fatalf("retry returned unexpected provider session: %+v", session)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if requests != 2 || acceptedCount != 1 || acceptedKey != "stable-job-key-0001" {
+		t.Fatalf("requests=%d accepted=%d key=%q; want two requests, one accepted session and the same key", requests, acceptedCount, acceptedKey)
 	}
 }
 
