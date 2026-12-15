@@ -13,18 +13,18 @@ import (
 )
 
 type fakeProvider struct {
-	uploaded       []byte
-	status         Status
+	uploaded                []byte
+	status                  Status
 	createKeys              []string
 	acceptedSessions        map[string]Session
 	acceptedCreateCount     int
 	ambiguousCreateFailures int
 	uploadFailures          int
-	resultCalls    int
-	cancelCalls    int
-	finalizeCalls  int
-	beforeUpload   func() error
-	resultPages    map[int]TranscriptResult
+	resultCalls             int
+	cancelCalls             int
+	finalizeCalls           int
+	beforeUpload            func() error
+	resultPages             map[int]TranscriptResult
 }
 
 func (p *fakeProvider) Create(_ context.Context, request CreateRequest, idempotencyKey string) (Session, error) {
@@ -289,7 +289,7 @@ func TestWorkerReconcilesAmbiguousProviderCreateAfterRestart(t *testing.T) {
 	audio := []byte("verified-audio-after-ambiguous-create")
 	provider := &fakeProvider{
 		ambiguousCreateFailures: 1,
-		status: Status{SessionID: "9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01", State: "receiving"},
+		status:                  Status{SessionID: "9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01", State: "receiving"},
 	}
 	workerConfig := WorkerConfig{
 		LeaseDuration: time.Minute,
