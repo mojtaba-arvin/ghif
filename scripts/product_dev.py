@@ -225,10 +225,15 @@ def jwt_subject(access_token: str) -> str:
         raise RuntimeError("GHif issued a token without a valid local account subject") from None
 
 
-def provision_test_identity() -> tuple[str, str]:
+def provision_test_identity(
+    phone: str = TEST_PHONE,
+    client_device_id: str = CLIENT_DEVICE_ID,
+    display_name: str = DEVICE_NAME,
+    platform: str = DEVICE_PLATFORM,
+) -> tuple[str, str, str]:
     challenge = request_json(
         "/v1/auth/otp/challenges",
-        {"phone": TEST_PHONE, "region": "US"},
+        {"phone": phone, "region": "US"},
     )
     challenge_id = challenge.get("challenge_id")
     if not isinstance(challenge_id, str) or not challenge_id:
@@ -239,9 +244,9 @@ def provision_test_identity() -> tuple[str, str]:
         {
             "challenge_id": challenge_id,
             "code": code,
-            "client_device_id": CLIENT_DEVICE_ID,
-            "display_name": DEVICE_NAME,
-            "platform": DEVICE_PLATFORM,
+            "client_device_id": client_device_id,
+            "display_name": display_name,
+            "platform": platform,
         },
     )
     access_token = tokens.get("access_token")
@@ -254,18 +259,18 @@ def provision_test_identity() -> tuple[str, str]:
     devices = request_json("/v1/devices", bearer=access_token).get("devices")
     if not isinstance(devices, list) or not any(
         isinstance(item, dict) and item.get("id") == device_id and
-        item.get("client_device_id") == CLIENT_DEVICE_ID and item.get("revoked_at") in (None, "")
+        item.get("client_device_id") == client_device_id and item.get("revoked_at") in (None, "")
         for item in devices
     ):
         raise RuntimeError("GHif did not persist the expected local test device")
-    return jwt_subject(access_token), device_id
+    return jwt_subject(access_token), device_id, access_token
 
 
 def up() -> int:
     values = write_environment_file()
     compose("up", "--build", "--detach")
     wait_for_api()
-    account_id, device_id = provision_test_identity()
+    account_id, device_id, _access_token = provision_test_identity()
     if account_id == values["VOXPIPE_TENANT_ID"]:
         raise RuntimeError("GHif account and VoxPipe tenant identifiers must remain independent")
     print("Local GHif + VoxPipe product stack is ready.")
