@@ -217,6 +217,7 @@ def wait_for_transcript(recording_id: str, token: str, expected_digest: str) -> 
                 raise RuntimeError("Ghif status and result projections disagree")
             return result
         if state in ("failed", "cancelled"):
+            print("GHIF_PROCESSING_FAILURE_DIAGNOSTICS=" + json.dumps({"status": status, "result": result}, sort_keys=True, default=str))
             raise RuntimeError(f"local VoxPipe processing ended in state {state}")
         time.sleep(2)
     raise TimeoutError("the real local VoxPipe transcript did not complete within 15 minutes")
