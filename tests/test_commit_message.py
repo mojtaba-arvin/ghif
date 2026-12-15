@@ -69,6 +69,14 @@ class CommitMessageTests(unittest.TestCase):
             )
         )
 
+    def test_allows_standard_json_and_minio_names_in_summary(self) -> None:
+        for message in (
+            "fix(devex): retry transient MinIO registry pulls",
+            "test(e2e): cover non-JSON access-denial responses",
+        ):
+            with self.subTest(message=message):
+                self.assertIsNone(validate_commit_message(message))
+
     def test_rejects_unknown_type_and_malformed_header(self) -> None:
         for message in (
             "update(api): add a feature",
