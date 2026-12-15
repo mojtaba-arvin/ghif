@@ -77,20 +77,16 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "local-only"):
                 product_dev.write_environment_file(path)
 
-    def test_otp_sink_parser_copies_from_distroless_container_and_accepts_only_six_digits(self):
-        def copy_otp(raw):
-            def compose_copy(*arguments, **kwargs):
-                self.assertEqual(arguments[:2], ("cp", "ghif-api:/run/ghif-dev/otp.json"))
-                destination = Path(arguments[2])
-                destination.write_text(raw, encoding="utf-8")
-                return None
-            return compose_copy
+    def test_otp_reader_uses_the_local_api_binary_and_accepts_only_six_digits(self):
+        def read_code(code):
+            return type("Result", (), {"stdout": code + "\\n"})()
 
-        with patch.object(product_dev, "compose", side_effect=copy_otp(json.dumps({"code": "123456"}))):
+        with patch.object(product_dev, "compose", return_value=read_code("123456")) as compose_mock:
             self.assertEqual(product_dev.read_local_otp(), "123456")
-        for raw in ('{"code":"12345"}', '{"code":"12345x"}', '{"destination":"+12025550123"}', "not-json"):
+        compose_mock.assert_called_once_with("exec", "-T", "ghif-api", "/ghif", "local-otp-read", capture_output=True)
+        for raw in ("12345", "12345x", "not-a-code"):
             with self.subTest(raw=raw):
-                with patch.object(product_dev, "compose", side_effect=copy_otp(raw)):
+                with patch.object(product_dev, "compose", return_value=read_code(raw)):
                     with self.assertRaises(RuntimeError):
                         product_dev.read_local_otp()
 
