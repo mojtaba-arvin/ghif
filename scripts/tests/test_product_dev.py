@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import stat
+import subprocess
 import tempfile
 import unittest
 import uuid
@@ -79,13 +80,36 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
                 product_dev.write_environment_file(path)
 
     def test_otp_sink_parser_accepts_only_six_digit_codes(self):
-        with patch.object(product_dev, "compose", return_value=type("Result", (), {"stdout": json.dumps({"code": "123456"})})()):
+        def copy_otp(raw):
+            def compose_copy(*arguments, **kwargs):
+                self.assertEqual(arguments[:2], ("cp", "ghif-api:/run/ghif-dev/otp.json"))
+                destination = Path(arguments[2])
+                destination.write_text(raw, encoding="utf-8")
+                return None
+            return compose_copy
+
+        with patch.object(product_dev, "compose", side_effect=copy_otp(json.dumps({"code": "123456"}))):
             self.assertEqual(product_dev.read_local_otp(), "123456")
-        for raw in ('{"code":"12345"}', '{"code":"12345x"}', '{"destination":"+15555550100"}', "not-json"):
+        for raw in ('{"code":"12345"}', '{"code":"12345x"}', '{"destination":"+12025550123"}', "not-json"):
             with self.subTest(raw=raw):
-                with patch.object(product_dev, "compose", return_value=type("Result", (), {"stdout": raw})()):
+                with patch.object(product_dev, "compose", side_effect=copy_otp(raw)):
                     with self.assertRaises(RuntimeError):
                         product_dev.read_local_otp()
+
+    def test_otp_sink_waits_for_atomic_delivery_before_failing(self):
+        calls = 0
+
+        def delayed_copy(*arguments, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls < 3:
+                raise subprocess.CalledProcessError(1, ["docker", "compose", "cp"])
+            Path(arguments[2]).write_text(json.dumps({"code": "123456"}), encoding="utf-8")
+
+        with patch.object(product_dev, "compose", side_effect=delayed_copy):
+            with patch.object(product_dev.time, "sleep"):
+                self.assertEqual(product_dev.read_local_otp(timeout_seconds=1), "123456")
+        self.assertEqual(calls, 3)
 
     def test_reset_removes_missing_or_incomplete_environment_after_successful_teardown(self):
         for initial_content in (None, "BROKEN=1\\n"):
