@@ -148,7 +148,7 @@ func TestVoxPipeRejectsCompletedStatusWithoutAssetID(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"session_id": testSessionID,
-			"state": "completed",
+			"state":      "completed",
 			"created_at": time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
 			"updated_at": time.Date(2026, 12, 15, 0, 1, 0, 0, time.UTC),
 			"job": map[string]any{
