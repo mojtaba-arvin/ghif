@@ -6,74 +6,74 @@ This guide starts the integrated local backend product. GHif remains the product
 
 The product Compose file builds both repositories from sibling checkouts:
 
-\`\`\`text
+```text
 workspace/
   ghif/
   voxpipe/
   android-sim-call-recorder/   # optional for Android native runs
   ios-sim-call-recorder/       # optional for iOS native runs
-\`\`\`
+```
 
-The two backend directories must be siblings named \`ghif\` and \`voxpipe\`. Run the commands below from \`workspace/ghif\`.
+The two backend directories must be siblings named `ghif` and `voxpipe`. Run the commands below from `workspace/ghif`.
 
 ## Prerequisites
 
 - Docker Engine or Docker Desktop with the Compose plugin (Compose v2.24.4 or newer; the topology uses Compose merge tags).
 - Python 3.11 or newer.
 - Git and outbound network access for the first image build and the one-time public model-cache initialization.
-- Enough local CPU, memory and disk for PostgreSQL, MinIO, Docker images and CPU int8 Faster-Whisper inference. The model is the public MIT \`Systran/faster-whisper-tiny\` revision pinned by VoxPipe; consult [VoxPipe's local speech workflow requirements](https://github.com/mojtaba-arvin/voxpipe/blob/main/docs/operations/local-speech-workflow.md).
+- Enough local CPU, memory and disk for PostgreSQL, MinIO, Docker images and CPU int8 Faster-Whisper inference. The model is the public MIT `Systran/faster-whisper-tiny` revision pinned by VoxPipe; consult [VoxPipe's local speech workflow requirements](https://github.com/mojtaba-arvin/voxpipe/blob/main/docs/operations/local-speech-workflow.md).
 
 No Go, Android SDK or Xcode installation is needed to start the backend. Those toolchains are required only for native client runs.
 
 ## Start the backend product
 
-From \`workspace/ghif\`:
+From `workspace/ghif`:
 
-\`\`\`sh
+```sh
 python3 scripts/product_dev.py up
-\`\`\`
+```
 
-The command creates \`.env.product.local\` with file mode \`0600\` if it does not exist, builds and starts the integrated Compose topology, waits for GHif readiness and provisions one disposable GHif account/device. It generates random local database credentials, authentication keys and a short-lived local service bearer token. VoxPipe receives only the token digest and an explicit tenant mapping; the VoxPipe tenant UUID is independent of the GHif account UUID.
+The command creates `.env.product.local` with file mode `0600` if it does not exist, builds and starts the integrated Compose topology, waits for GHif readiness and provisions one disposable GHif account/device. It generates random local database credentials, authentication keys and a short-lived local service bearer token. VoxPipe receives only the token digest and an explicit tenant mapping; the VoxPipe tenant UUID is independent of the GHif account UUID.
 
-The OTP delivery sink is local-only and mounted in a size-limited tmpfs. The command prints account/device/tenant identifiers but never prints the OTP, access token or service credential. The reserved local test number is \`+12025550123\`.
+The OTP delivery sink is local-only and mounted in a size-limited tmpfs. The command prints account/device/tenant identifiers but never prints the OTP, access token or service credential. The reserved local test number is `+12025550123`.
 
-The product stack starts GHif API/worker, GHif PostgreSQL/MinIO, VoxPipe API/ingestion worker, VoxPipe model initialization and the separately supervised VoxPipe workflow worker, plus VoxPipe's independent PostgreSQL database and model-cache volume. Only the GHif user-facing API is published to the host, on loopback \`127.0.0.1:8080\`. VoxPipe APIs, databases and internal services are not host-published.
+The product stack starts GHif API/worker, GHif PostgreSQL/MinIO, VoxPipe API/ingestion worker, VoxPipe model initialization and the separately supervised VoxPipe workflow worker, plus VoxPipe's independent PostgreSQL database and model-cache volume. Only the GHif user-facing API is published to the host, on loopback `127.0.0.1:8080`. VoxPipe APIs, databases and internal services are not host-published.
 
 Read the current local OTP only when signing in, by copying the tmpfs file from the distroless API container into a private temporary directory:
 
-\`\`\`sh
+```sh
 otp_dir="$(mktemp -d)"
 chmod 700 "$otp_dir"
 docker compose --env-file .env.product.local -f compose.product.yaml cp ghif-api:/run/ghif-dev/otp.json "$otp_dir/otp.json"
 python3 -c 'import json,os,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["code"]); os.remove(sys.argv[1]); os.rmdir(os.path.dirname(sys.argv[1]))' "$otp_dir/otp.json"
-\`\`\`
+```
 
 The command prints the one-time code to the local terminal and removes the temporary copy. Treat the code as a local credential; do not copy it into source files, issue comments, screenshots or CI artifacts.
 
 ## Operator commands
 
-Run these from \`workspace/ghif\`:
+Run these from `workspace/ghif`:
 
 | Command | Behavior |
 |---|---|
-| \`python3 scripts/product_dev.py up\` | Build/start the stack and provision the initial disposable account/device. |
-| \`python3 scripts/product_dev.py status\` | Show service/container health and state. |
-| \`python3 scripts/product_dev.py logs\` | Show the last 100 lines of service logs with credential-like values redacted. |
-| \`python3 scripts/product_dev.py identity\` | Provision another disposable local account/device without printing its token. |
-| \`python3 scripts/product_dev.py e2e\` | Run the real local GHif → VoxPipe → GHif result E2E. |
-| \`python3 scripts/product_dev.py mobile\` | Print native Android Emulator/iOS Simulator API routes and launch commands. |
-| \`python3 scripts/product_dev.py down\` | Stop services while preserving local volumes and the private local environment file. |
-| \`python3 scripts/product_dev.py reset\` | Destructively remove this product stack's containers, volumes and local environment file. |
+| `python3 scripts/product_dev.py up` | Build/start the stack and provision the initial disposable account/device. |
+| `python3 scripts/product_dev.py status` | Show service/container health and state. |
+| `python3 scripts/product_dev.py logs` | Show the last 100 lines of service logs with credential-like values redacted. |
+| `python3 scripts/product_dev.py identity` | Provision another disposable local account/device without printing its token. |
+| `python3 scripts/product_dev.py e2e` | Run the real local GHif → VoxPipe → GHif result E2E. |
+| `python3 scripts/product_dev.py mobile` | Print native Android Emulator/iOS Simulator API routes and launch commands. |
+| `python3 scripts/product_dev.py down` | Stop services while preserving local volumes and the private local environment file. |
+| `python3 scripts/product_dev.py reset` | Destructively remove this product stack's containers, volumes and local environment file. |
 
-\`reset\` permanently deletes the disposable GHif/VoxPipe databases, media objects, model cache and local credentials. It does not target standalone Compose projects or any hosted environment.
+`reset` permanently deletes the disposable GHif/VoxPipe databases, media objects, model cache and local credentials. It does not target standalone Compose projects or any hosted environment.
 
 ## Real local VoxPipe end-to-end test
 
 Run:
 
-\`\`\`sh
+```sh
 python3 scripts/product_dev.py e2e
-\`\`\`
+```
 
 This is not the deterministic fake-provider test suite. It starts from a generated synthetic speech WAV, sends the audio through GHif's authenticated recording API and worker, calls the real local VoxPipe Consumer API v1, and waits for the real local Faster-Whisper model to produce a transcript. GHif then projects that transcript through its own processing-result API.
 
@@ -90,35 +90,35 @@ Keep the backend running. Mobile clients communicate only with GHif's versioned 
 
 ### Android Emulator
 
-From \`workspace/android-sim-call-recorder\`:
+From `workspace/android-sim-call-recorder`:
 
-\`\`\`sh
+```sh
 ./gradlew :app:installGhifLocalDebug
-\`\`\`
+```
 
-The debug-only \`GhifLocal\` flavor uses \`http://10.0.2.2:8080\`, the Android Emulator host-gateway address. It has a clearly local app identity and does not use production branding or signing inputs. Open the installed Ghif Local app, sign in with the reserved test number and current local OTP, import a WAV from the emulator's Downloads/Files picker, and wait for the GHif processing result view.
+The debug-only `GhifLocal` flavor uses `http://10.0.2.2:8080`, the Android Emulator host-gateway address. It has a clearly local app identity and does not use production branding or signing inputs. Open the installed Ghif Local app, sign in with the reserved test number and current local OTP, import a WAV from the emulator's Downloads/Files picker, and wait for the GHif processing result view.
 
 ### iOS Simulator
 
-From \`workspace/ios-sim-call-recorder\`:
+From `workspace/ios-sim-call-recorder`:
 
-\`\`\`sh
+```sh
 SIMULATOR_NAME="iPhone 16" bash scripts/ios/run_ghif_local_simulator.sh
-\`\`\`
+```
 
-The native runner checks that the GHif API is ready at \`http://127.0.0.1:8080\`, builds the Ghif app and Share Extension with local-only test identifiers, boots the selected iOS Simulator and launches the app. Sign in with the same reserved test number/current OTP, import a WAV through the app's document/import flow, and wait for the Ghif-owned transcript result.
+The native runner checks that the GHif API is ready at `http://127.0.0.1:8080`, builds the Ghif app and Share Extension with local-only test identifiers, boots the selected iOS Simulator and launches the app. Sign in with the same reserved test number/current OTP, import a WAV through the app's document/import flow, and wait for the Ghif-owned transcript result.
 
-To create a small synthetic speech WAV for manual native import, use the already-built VoxPipe workflow-worker image (from \`workspace/ghif\`):
+To create a small synthetic speech WAV for manual native import, use the already-built VoxPipe workflow-worker image (from `workspace/ghif`):
 
-\`\`\`sh
+```sh
 docker compose --env-file .env.product.local -f compose.product.yaml run --rm --no-deps --entrypoint espeak-ng voxpipe-workflow-worker --stdout "This is a local Ghif recording integration test." > /tmp/ghif-local-sample.wav
-\`\`\`
+```
 
 On Android Emulator, copy it into Downloads with:
 
-\`\`\`sh
+```sh
 adb push /tmp/ghif-local-sample.wav /sdcard/Download/ghif-local-sample.wav
-\`\`\`
+```
 
 On iOS Simulator, place the same WAV in the simulator's Files app (On My iPhone) using the Simulator's file-sharing/drag-and-drop workflow, then select it from the Ghif import picker. The local speech model produces the transcript; no fixture transcript is injected into the app.
 
@@ -128,9 +128,9 @@ The native launch commands are real simulator/emulator builds and launches, but 
 
 The default backend bind is intentionally loopback-only:
 
-- Android Emulator: \`http://10.0.2.2:8080\` maps to the host's loopback-published GHif API.
-- iOS Simulator: \`http://127.0.0.1:8080\` reaches the host GHif API directly.
-- Physical devices are not exposed by the default stack. Do not change the bind to \`0.0.0.0\` or commit a LAN address. If physical-device testing is explicitly needed, place a trusted HTTPS development proxy on the selected host LAN interface, firewall it to the test device, and supply that HTTPS origin through the existing build-time/runtime API configuration (\`ghifApiBaseUrl\` for Android or \`GHIF_API_BASE_URL\` for iOS). Do not hard-code device/host addresses in app source and do not send local bearer tokens to the device.
+- Android Emulator: `http://10.0.2.2:8080` maps to the host's loopback-published GHif API.
+- iOS Simulator: `http://127.0.0.1:8080` reaches the host GHif API directly.
+- Physical devices are not exposed by the default stack. Do not change the bind to `0.0.0.0` or commit a LAN address. If physical-device testing is explicitly needed, place a trusted HTTPS development proxy on the selected host LAN interface, firewall it to the test device, and supply that HTTPS origin through the existing build-time/runtime API configuration (`ghifApiBaseUrl` for Android or `GHIF_API_BASE_URL` for iOS). Do not hard-code device/host addresses in app source and do not send local bearer tokens to the device.
 
 The default native runner intentionally supports Emulator/Simulator loopback only. Production app configuration must use an owner-controlled HTTPS endpoint and a public client identifier; it must never embed a service credential.
 
@@ -144,10 +144,10 @@ The default native runner intentionally supports Emulator/Simulator loopback onl
 
 ## Troubleshooting
 
-- **GHif API is not ready:** run \`python3 scripts/product_dev.py status\`, then \`python3 scripts/product_dev.py logs\`. Check that port 8080 is not already occupied; the local API binds to \`127.0.0.1:8080\`.
-- **Model initialization is still running:** inspect the logs and wait for \`voxpipe-model-init\` and \`voxpipe-workflow-worker\` health. The first run downloads the pinned public model; later restarts reuse the separate model-cache volume.
-- **Transcript remains pending:** verify \`voxpipe-workflow-worker\` and GHif \`ghif-worker\` are healthy, then inspect sanitized logs. The API does not run inference inline.
-- **Credentials or tenant mapping are stale:** run \`python3 scripts/product_dev.py reset\` and then \`up\` to generate a fresh disposable environment. Reset destroys only this named product stack.
+- **GHif API is not ready:** run `python3 scripts/product_dev.py status`, then `python3 scripts/product_dev.py logs`. Check that port 8080 is not already occupied; the local API binds to `127.0.0.1:8080`.
+- **Model initialization is still running:** inspect the logs and wait for `voxpipe-model-init` and `voxpipe-workflow-worker` health. The first run downloads the pinned public model; later restarts reuse the separate model-cache volume.
+- **Transcript remains pending:** verify `voxpipe-workflow-worker` and GHif `ghif-worker` are healthy, then inspect sanitized logs. The API does not run inference inline.
+- **Credentials or tenant mapping are stale:** run `python3 scripts/product_dev.py reset` and then `up` to generate a fresh disposable environment. Reset destroys only this named product stack.
 - **Contract or route mismatch:** use the pinned [VoxPipe Consumer API v1.5.0 integration contract](https://github.com/mojtaba-arvin/ghif/blob/main/docs/design/PROCESSING_WORKER_IMPLEMENTATION.md) and GHif's [Mobile Client API v1.0.0](https://github.com/mojtaba-arvin/ghif/blob/main/docs/contracts/MOBILE_CLIENT_API_V1.yaml). Mobile clients must not call VoxPipe directly.
 
 This guide describes a local development product, not a production deployment, external provider acceptance, App Store/Play Store publication or physical-device certification.
