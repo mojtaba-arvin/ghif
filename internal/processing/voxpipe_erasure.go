@@ -2,7 +2,6 @@ package processing
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -169,4 +168,3 @@ func oneOf(value string, allowed ...string) bool {
 }
 
 var _ ErasureProvider = (*VoxPipeClient)(nil)
-var _ = errors.Is
