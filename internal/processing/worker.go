@@ -526,6 +526,21 @@ func (w *Worker) fail(ctx context.Context, job Job, cause error) error {
 		errors.Is(cause, ErrProviderResponseTooLarge) {
 		retryable = false
 		code = "provider_contract_error"
+		if errors.Is(cause, ErrInvalidProviderResponse) {
+			stage := strings.TrimPrefix(cause.Error(), ErrInvalidProviderResponse.Error()+": ")
+			if stage != cause.Error() && len(stage) > 0 && len(stage) <= 40 {
+				validStage := true
+				for _, character := range stage {
+					if (character < 'a' || character > 'z') && character != '_' {
+						validStage = false
+						break
+					}
+				}
+				if validStage {
+					code = "provider_contract_" + stage
+				}
+			}
+		}
 	}
 	delay := w.retryDelay(job.Attempts, 0)
 	if errors.As(cause, &providerErr) && providerErr.RetryAfter > delay {
