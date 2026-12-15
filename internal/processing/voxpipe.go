@@ -216,7 +216,8 @@ func (c *VoxPipeClient) Status(ctx context.Context, sessionID string) (Status, e
 	if err = decodeBounded(response.Body, c.maxResponseBytes, &result); err != nil {
 		return Status{}, err
 	}
-	if result.SessionID != sessionID || !validSessionState(result.State) {
+	if result.SessionID != sessionID || !validSessionState(result.State) ||
+		result.CreatedAt.IsZero() || result.UpdatedAt.IsZero() || result.UpdatedAt.Before(result.CreatedAt) {
 		return Status{}, ErrInvalidProviderResponse
 	}
 	status := Status{SessionID: result.SessionID, State: result.State}
