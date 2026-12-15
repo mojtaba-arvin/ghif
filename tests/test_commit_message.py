@@ -55,6 +55,13 @@ class CommitMessageTests(unittest.TestCase):
             )
         )
 
+    def test_allows_faster_whisper_and_python_error_names_in_summary(self) -> None:
+        self.assertIsNone(
+            validate_commit_message(
+                "test(product): classify Faster-Whisper TypeError failures"
+            )
+        )
+
     def test_rejects_unknown_type_and_malformed_header(self) -> None:
         for message in (
             "update(api): add a feature",
