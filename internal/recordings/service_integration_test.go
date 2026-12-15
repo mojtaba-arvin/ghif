@@ -876,3 +876,90 @@ func TestDeleteMetadataOnlyRecordingCompletesImmediately(t *testing.T) {
 		t.Fatalf("metadata-only deletion created %d storage cleanup jobs, want 0", cleanupJobs)
 	}
 }
+
+func TestDeleteRecordingWaitsForLocalVoxPipeErasureThenReconciles(t *testing.T) {
+	service, _, store, pool, owner, _, ctx, _ := newRecordingIntegrationWithAuth(t)
+	recordingID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	processingJobID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio := syntheticWAV()
+	digest := sha256.Sum256(audio)
+	hash := hex.EncodeToString(digest[:])
+	objectKey := "recordings/final/" + recordingID
+	if _, err = store.Put(ctx, objectKey, bytes.NewReader(audio), int64(len(audio)), "audio/wav", map[string]string{"sha256": hash}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO recordings(
+		id,user_id,device_id,status,content_type,expected_size,actual_size,expected_sha256,sha256_hex,object_key,duration_ms,uploaded_at
+	) VALUES($1,$2,$3,'uploaded','audio/wav',$4,$4,$5,$5,$6,1000,now())`,
+		recordingID, owner.userID, owner.deviceID, len(audio), hash, objectKey); err != nil {
+		t.Fatal(err)
+	}
+	ingestionKey := "ingestion-idempotency-" + processingJobID
+	if _, err = pool.Exec(ctx, `INSERT INTO processing_jobs(
+		id,recording_id,workflow_version,provider,state,attempts,max_attempts,idempotency_key
+	) VALUES($1,$2,'speech-v1','voxpipe','dispatching',1,5,$3)`, processingJobID, recordingID, ingestionKey); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID); err != nil {
+		t.Fatal(err)
+	}
+	var providerSessionID, erasureKey, erasureState string
+	if err = pool.QueryRow(ctx, `SELECT COALESCE(provider_session_id::text,''),erasure_idempotency_key,state
+		FROM recording_provider_erasure_jobs WHERE processing_job_id=$1`, processingJobID).
+		Scan(&providerSessionID, &erasureKey, &erasureState); err != nil {
+		t.Fatal(err)
+	}
+	if providerSessionID != "" || erasureKey != "ghif-erasure:"+processingJobID || erasureState != "pending" {
+		t.Fatalf("ambiguous in-flight create was not durably captured: session=%q key=%q state=%q",
+			providerSessionID, erasureKey, erasureState)
+	}
+
+	if err = service.ProcessCleanup(ctx); err != nil {
+		t.Fatalf("delete original GHif media: %v", err)
+	}
+	var status string
+	if err = pool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", recordingID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "deletion_pending" {
+		t.Fatalf("recording was marked deleted before VoxPipe local erasure: %s", status)
+	}
+
+	erasureID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE recording_provider_erasure_jobs
+		SET provider_erasure_id=$2,state='completed',provider_local_state='completed',
+			provider_end_to_end_state='pending',provider_state='pending',completed_at=now(),updated_at=now()
+		WHERE processing_job_id=$1`, processingJobID, erasureID); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.ReconcileDeletionFinalization(ctx); err != nil {
+		t.Fatalf("reconcile deletion after local provider erasure: %v", err)
+	}
+	var deletedAt *time.Time
+	if err = pool.QueryRow(ctx, "SELECT status,deleted_at FROM recordings WHERE id=$1", recordingID).Scan(&status, &deletedAt); err != nil {
+		t.Fatal(err)
+	}
+	if status != "deleted" || deletedAt == nil {
+		t.Fatalf("recording was not finalized after both local erasure gates: status=%s deleted_at=%v", status, deletedAt)
+	}
+	var localState, endToEndState, providerState string
+	if err = pool.QueryRow(ctx, `SELECT provider_local_state,provider_end_to_end_state,provider_state
+		FROM recording_provider_erasure_jobs WHERE processing_job_id=$1`, processingJobID).
+		Scan(&localState, &endToEndState, &providerState); err != nil {
+		t.Fatal(err)
+	}
+	if localState != "completed" || endToEndState != "pending" || providerState != "pending" {
+		t.Fatalf("local deletion incorrectly claimed external provider/backup completion: local=%s e2e=%s provider=%s",
+			localState, endToEndState, providerState)
+	}
+}
