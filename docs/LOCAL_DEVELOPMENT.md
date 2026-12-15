@@ -165,6 +165,14 @@ The command creates a private `.env.product.local` file with mode `0600`, genera
 
 The VoxPipe tenant UUID is generated independently from the GHif account UUID. The service token is generated in memory, stored only in the ignored local environment file for the lifetime of this disposable stack, and passed to VoxPipe as a SHA-256 digest with only `ingestion:read`, `ingestion:write`, and `transcript:result:read` scopes. It is never printed. GHif local OTP writes only the six-digit challenge code to the API container's private tmpfs; it does not persist the destination or write the code to application logs.
 
+To run the real local speech acceptance path after the stack is ready, run:
+
+```sh
+python3 scripts/product_e2e.py
+```
+
+This generates a temporary spoken WAV inside the VoxPipe workflow-worker image, uploads it through the authenticated GHif recording API, and verifies a non-empty transcript returned by GHif after the real local Faster-Whisper model processes it. The check repeats the same upload-session, part and finalize requests to verify idempotency; restarts the GHif API/worker and both VoxPipe workers before dispatch; checks one durable GHif job/outbox and one VoxPipe workflow in their separate databases; verifies another GHif owner receives 404; and confirms deletion makes the derived transcript unreadable. It uses no fake provider, hosted STT credential or permanent secret. The temporary audio file is removed and is not included in CI artifacts.
+
 The command prints the test account and device identifiers, but never prints the OTP or any bearer token. To inspect the current local OTP challenge for a native-app login, explicitly read the private sink inside the API container:
 
 ```sh
