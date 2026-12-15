@@ -66,6 +66,11 @@ jobs:
               if service.get("ports")
           }
           assert set(exposed) == {"ghif-api"}, exposed
+          ghif_api_ports = services["ghif-api"].get("ports", [])
+          assert len(ghif_api_ports) == 1, ghif_api_ports
+          assert ghif_api_ports[0].get("target") == 8080, ghif_api_ports
+          assert str(ghif_api_ports[0].get("published")) == "8080", ghif_api_ports
+          assert ghif_api_ports[0].get("host_ip") == "127.0.0.1", ghif_api_ports
           assert services["ghif-api"]["environment"]["GHIF_OTP_PROVIDER"] == "local"
           assert services["ghif-api"]["environment"]["GHIF_LOCAL_OTP_FILE"] == "/run/ghif-dev/otp.json"
           assert any("uid=65532,gid=65532" in item for item in services["ghif-api"].get("tmpfs", []))
