@@ -284,7 +284,7 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
         run.assert_called_once()
 
     def test_minio_image_digest_is_the_compose_pinned_image(self):
-        self.assertIn(product_dev.MINIO_IMAGE, product_dev.COMPOSE_FILE.read_text(encoding="utf-8"))
+        self.assertIn(product_dev.MINIO_IMAGE, (product_dev.ROOT / "compose.yaml").read_text(encoding="utf-8"))
 
 
 
