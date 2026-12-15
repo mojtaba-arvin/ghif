@@ -268,6 +268,9 @@ def run() -> int:
             raise RuntimeError("GHif owner and VoxPipe tenant identifiers are not independent")
         recording_id, _idempotency_key = upload_recording(audio_path, duration_ms, digest, owner_token)
         result = wait_for_transcript(recording_id, owner_token, digest)
+        recording_status, recording = api_request("GET", f"/v1/recordings/{recording_id}", owner_token)
+        if recording_status != 200 or recording.get("sha256") != digest or recording.get("size") != audio_path.stat().st_size:
+            raise RuntimeError("GHif recording metadata does not match the original uploaded WAV bytes")
         tenant_id = product_dev.read_environment_file()["VOXPIPE_TENANT_ID"]
         verify_single_durable_workflow(recording_id, tenant_id)
 
