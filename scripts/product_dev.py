@@ -53,7 +53,7 @@ def generate_environment() -> dict[str, str]:
     voxpipe_postgres_password = secrets.token_urlsafe(32)
     voxpipe_app_db_password = secrets.token_urlsafe(32)
     token_digest = hashlib.sha256(service_token.encode("utf-8")).hexdigest()
-    api_token_hashes = f"{token_digest}:{tenant_id}:ingestion:read,ingestion:write,transcript:result:read"
+    api_token_hashes = f"{token_digest}:{tenant_id}:ingestion:read,ingestion:write,ingestion:erase,transcript:result:read"
     return {
         "GHIF_POSTGRES_PASSWORD": secrets.token_urlsafe(32),
         "GHIF_MINIO_ROOT_USER": "ghif-local",
@@ -90,7 +90,7 @@ def validate_environment(values: dict[str, str]) -> None:
         tenant_id = str(uuid.UUID(values["VOXPIPE_TENANT_ID"]))
         service_token = values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"]
         digest = hashlib.sha256(service_token.encode("utf-8")).hexdigest()
-        expected_grant = f"{digest}:{tenant_id}:ingestion:read,ingestion:write,transcript:result:read"
+        expected_grant = f"{digest}:{tenant_id}:ingestion:read,ingestion:write,ingestion:erase,transcript:result:read"
         for key in (
             "GHIF_AUTH_OTP_PEPPER", "GHIF_AUTH_REFRESH_PEPPER",
             "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY",
