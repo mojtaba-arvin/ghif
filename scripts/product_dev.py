@@ -101,7 +101,11 @@ def validate_environment(values: dict[str, str]) -> None:
 
 
 def write_environment_file(path: Path = ENV_FILE) -> dict[str, str]:
+    if path.is_symlink():
+        raise RuntimeError("local product environment must not be a symlink")
     if path.exists():
+        if not path.is_file():
+            raise RuntimeError("local product environment must be a regular file")
         mode = stat.S_IMODE(path.stat().st_mode)
         if mode & 0o077:
             raise RuntimeError("local product environment permissions are too broad; run chmod 600 .env.product.local")
