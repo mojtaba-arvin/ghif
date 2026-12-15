@@ -72,6 +72,33 @@ def generate_environment() -> dict[str, str]:
     }
 
 
+def validate_environment(values: dict[str, str]) -> None:
+    try:
+        tenant_id = str(uuid.UUID(values["VOXPIPE_TENANT_ID"]))
+        service_token = values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"]
+        digest = hashlib.sha256(service_token.encode("utf-8")).hexdigest()
+        expected_grant = f"{digest}:{tenant_id}:ingestion:read,ingestion:write,transcript:result:read"
+        for key in (
+            "GHIF_AUTH_OTP_PEPPER", "GHIF_AUTH_REFRESH_PEPPER",
+            "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY",
+        ):
+            if len(base64.b64decode(values[key], validate=True)) != 32:
+                raise ValueError
+    except (KeyError, ValueError, TypeError):
+        raise RuntimeError("local product secrets or tenant mapping are invalid") from None
+    if (
+        values.get("GHIF_RUNTIME_MODE") != "local"
+        or values.get("GHIF_OTP_PROVIDER") != "local"
+        or values.get("GHIF_AUTH_ENABLED") != "true"
+        or values.get("GHIF_LOCAL_OTP_FILE") != "/run/ghif-dev/otp.json"
+        or values.get("GHIF_VOXPIPE_BASE_URL") != "http://voxpipe-api:8080"
+        or values.get("GHIF_VOXPIPE_LOCAL_TENANT_ID") != tenant_id
+        or values.get("VOXPIPE_API_TOKEN_HASHES") != expected_grant
+        or len(service_token) < 32
+    ):
+        raise RuntimeError("local product environment failed its local-only and least-privilege checks")
+
+
 def write_environment_file(path: Path = ENV_FILE) -> dict[str, str]:
     if path.exists():
         mode = stat.S_IMODE(path.stat().st_mode)
@@ -81,8 +108,10 @@ def write_environment_file(path: Path = ENV_FILE) -> dict[str, str]:
         missing = REQUIRED_ENV.difference(values)
         if missing:
             raise RuntimeError("local product environment is incomplete; run product_dev.py reset before recreating it")
+        validate_environment(values)
         return values
     values = generate_environment()
+    validate_environment(values)
     data = "".join(f"{key}={value}\n" for key, value in values.items())
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
@@ -215,6 +244,8 @@ def up() -> int:
     compose("up", "--build", "--detach")
     wait_for_api()
     account_id, device_id = provision_test_identity()
+    if account_id == values["VOXPIPE_TENANT_ID"]:
+        raise RuntimeError("GHif account and VoxPipe tenant identifiers must remain independent")
     print("Local GHif + VoxPipe product stack is ready.")
     print(f"GHif API: {API_BASE}")
     print(f"Test phone: {TEST_PHONE} (reserved fictitious US test number)")
