@@ -35,7 +35,7 @@ python3 scripts/product_dev.py up
 
 The command creates \`.env.product.local\` with file mode \`0600\` if it does not exist, builds and starts the integrated Compose topology, waits for GHif readiness and provisions one disposable GHif account/device. It generates random local database credentials, authentication keys and a short-lived local service bearer token. VoxPipe receives only the token digest and an explicit tenant mapping; the VoxPipe tenant UUID is independent of the GHif account UUID.
 
-The OTP delivery sink is local-only and mounted in a size-limited tmpfs. The command prints account/device/tenant identifiers but never prints the OTP, access token or service credential. The reserved local test number is \`+15555550100\`.
+The OTP delivery sink is local-only and mounted in a size-limited tmpfs. The command prints account/device/tenant identifiers but never prints the OTP, access token or service credential. The reserved local test number is \`+12025550123\`.
 
 The product stack starts GHif API/worker, GHif PostgreSQL/MinIO, VoxPipe API/ingestion worker, VoxPipe model initialization and the separately supervised VoxPipe workflow worker, plus VoxPipe's independent PostgreSQL database and model-cache volume. Only the GHif user-facing API is published to the host, on loopback \`127.0.0.1:8080\`. VoxPipe APIs, databases and internal services are not host-published.
 
