@@ -173,16 +173,14 @@ python3 scripts/product_e2e.py
 
 This generates a temporary spoken WAV inside the VoxPipe workflow-worker image, uploads it through the authenticated GHif recording API, and verifies a non-empty transcript returned by GHif after the real local Faster-Whisper model processes it. The check repeats the same upload-session, part and finalize requests to verify idempotency; restarts the GHif API/worker and both VoxPipe workers before dispatch; checks one durable GHif job/outbox and one VoxPipe workflow in their separate databases; verifies another GHif owner receives 404; and confirms deletion makes the derived transcript unreadable. It uses no fake provider, hosted STT credential or permanent secret. The temporary audio file is removed and is not included in CI artifacts.
 
-The command prints the test account and device identifiers, but never prints the OTP or any bearer token. To inspect the current local OTP challenge for a native-app login, explicitly copy the tmpfs sink from the distroless API container into a private temporary directory:
+The command prints the test account and device identifiers, but never prints the OTP or any bearer token. To inspect the current local OTP challenge for a native-app login, use the local-only reader command; it verifies the private file mode and six-digit format:
 
 \`\`\`sh
-otp_dir="$(mktemp -d)"
-chmod 700 "$otp_dir"
-docker compose --env-file .env.product.local -f compose.product.yaml cp ghif-api:/run/ghif-dev/otp.json "$otp_dir/otp.json"
-python3 -c 'import json,os,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["code"]); os.remove(sys.argv[1]); os.rmdir(os.path.dirname(sys.argv[1]))' "$otp_dir/otp.json"
+docker compose --env-file .env.product.local -f compose.product.yaml exec -T ghif-api /ghif local-otp-read
+
 \`\`\`
 
-This prints the one-time code only to the local terminal and removes the temporary copy. Never put it in source, issue comments, screenshots or CI artifacts.
+This prints the one-time code only to the local terminal. Never put it in source, issue comments, screenshots or CI artifacts. Never put it in source, issue comments, screenshots or CI artifacts.
 
 Stop the containers while preserving disposable data and local secrets:
 
