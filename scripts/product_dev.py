@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / ".env.product.local"
 COMPOSE_FILE = ROOT / "compose.product.yaml"
 API_BASE = "http://127.0.0.1:8080"
+LOCAL_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 TEST_PHONE = "+15555550100"
 CLIENT_DEVICE_ID = "ghif-local-development-device-v1"
 DEVICE_NAME = "GHif Local Development"
@@ -184,7 +185,7 @@ def request_json(path: str, payload: dict | None = None, bearer: str = "") -> di
         headers["Authorization"] = f"Bearer {bearer}"
     request = urllib.request.Request(API_BASE + path, data=data, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with LOCAL_HTTP.open(request, timeout=15) as response:
             raw = response.read(64 * 1024 + 1)
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError):
         raise RuntimeError("local GHif API request failed; inspect docker compose logs ghif-api") from None
@@ -207,7 +208,7 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
     def probe(path: str) -> tuple[int, str]:
         try:
             request = urllib.request.Request(API_BASE + path, headers={"Accept": "application/json"})
-            with urllib.request.urlopen(request, timeout=3) as response:
+            with LOCAL_HTTP.open(request, timeout=3) as response:
                 return response.status, response.read(2048).decode("utf-8", errors="replace")
         except urllib.error.HTTPError as error:
             return error.code, error.read(2048).decode("utf-8", errors="replace")
