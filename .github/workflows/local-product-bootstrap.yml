@@ -1,0 +1,37 @@
+name: Local product bootstrap
+
+on:
+  pull_request:
+    branches: [main, "build/issue-307-product-stack-v2"]
+    paths:
+      - "scripts/product_dev.py"
+      - "scripts/tests/test_product_dev.py"
+      - "docs/LOCAL_DEVELOPMENT.md"
+      - ".gitignore"
+      - ".github/workflows/local-product-bootstrap.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/product_dev.py"
+      - "scripts/tests/test_product_dev.py"
+      - ".github/workflows/local-product-bootstrap.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  local-product-bootstrap:
+    name: local-product-bootstrap
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+      - name: Compile local bootstrap
+        run: python -m py_compile scripts/product_dev.py
+      - name: Test disposable secrets, OTP handling and tenant mapping
+        run: python -m unittest scripts.tests.test_product_dev -v
