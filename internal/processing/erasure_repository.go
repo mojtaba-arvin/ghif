@@ -50,8 +50,15 @@ func (r *Repository) ClaimNextErasure(ctx context.Context, lease time.Duration) 
 		FROM recording_provider_erasure_jobs e
 		JOIN processing_jobs j ON j.id=e.processing_job_id
 		JOIN recordings r ON r.id=e.recording_id
-		WHERE (e.state='pending' AND e.next_attempt_at<=now())
-			OR (e.state='running' AND e.lease_until<=now())
+		WHERE (
+				(e.state='pending' AND e.next_attempt_at<=now())
+				OR (e.state='running' AND e.lease_until<=now())
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM recording_retention_exceptions h
+				WHERE h.recording_id=e.recording_id AND h.released_at IS NULL
+					AND (h.expires_at IS NULL OR h.expires_at>now())
+			)
 		ORDER BY e.next_attempt_at,e.created_at
 		LIMIT 1 FOR UPDATE OF e SKIP LOCKED`).Scan(
 		&job.ID,&job.RecordingID,&job.ProcessingJobID,&job.UserID,&job.DeviceID,
@@ -170,4 +177,17 @@ func (r *Repository) FailErasure(ctx context.Context, jobID, leaseToken, code st
 		return ErrLeaseLost
 	}
 	return nil
+}
+
+func (r *Repository) HasActiveRetentionHold(ctx context.Context, recordingID string) (bool, error) {
+	if !validUUID(recordingID) {
+		return false, ErrNotEligible
+	}
+	var active bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM recording_retention_exceptions
+		WHERE recording_id=$1 AND released_at IS NULL
+			AND (expires_at IS NULL OR expires_at>now())
+	)`, recordingID).Scan(&active)
+	return active, err
 }
