@@ -53,7 +53,7 @@ func TestReadLocalOTPCodeReadsOnlyPrivateSixDigitFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "otp.json")
-	if err := os.WriteFile(path, []byte("{\"code\":\"123456\"}\\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("{\"code\":\"123456\"}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	code, err := ReadLocalOTPCode(path)
@@ -74,7 +74,7 @@ func TestReadLocalOTPCodeRejectsSymlinkAndMalformedContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(dir, "target")
-	if err := os.WriteFile(target, []byte("{\"code\":\"123456\"}\\n"), 0600); err != nil {
+	if err := os.WriteFile(target, []byte("{\"code\":\"123456\"}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	link := filepath.Join(dir, "otp.json")
@@ -87,7 +87,7 @@ func TestReadLocalOTPCodeRejectsSymlinkAndMalformedContent(t *testing.T) {
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(link, []byte("{\"code\":\"12345x\"}\\n"), 0600); err != nil {
+	if err := os.WriteFile(link, []byte("{\"code\":\"12345x\"}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ReadLocalOTPCode(link); err == nil {
