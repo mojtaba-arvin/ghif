@@ -146,10 +146,27 @@ def upload_recording(audio_path: Path, duration_ms: int, digest: str, token: str
     if replay_status not in (200, 202) or replayed_recording.get("id") != recording_id:
         raise RuntimeError("repeated GHif finalization did not preserve the same recording")
 
+    product_dev.compose("restart", "ghif-api")
+    product_dev.wait_for_api()
+    product_dev.compose("restart", "voxpipe-api")
+    wait_for_voxpipe_api()
     product_dev.compose("start", "voxpipe-workflow-worker")
     wait_for_workflow_worker()
     product_dev.compose("start", "ghif-worker")
     return recording_id, idempotency_key
+
+
+def wait_for_voxpipe_api(timeout_seconds: int = 180) -> None:
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        result = product_dev.compose(
+            "exec", "-T", "voxpipe-api", "/usr/local/bin/voxpipe-api", "healthcheck",
+            check=False, capture_output=True,
+        )
+        if result.returncode == 0:
+            return
+        time.sleep(2)
+    raise TimeoutError("VoxPipe Consumer API did not become healthy after restart")
 
 
 def wait_for_workflow_worker(timeout_seconds: int = 180) -> None:
