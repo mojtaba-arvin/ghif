@@ -13,7 +13,10 @@ import uuid
 import wave
 from pathlib import Path
 
-from scripts import product_dev
+try:
+    from scripts import product_dev
+except ModuleNotFoundError:
+    import product_dev
 
 SPOKEN_TEXT = (
     "Local speech workflow verification. "
