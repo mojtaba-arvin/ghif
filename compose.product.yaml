@@ -46,7 +46,6 @@ services:
     extends:
       file: ./compose.yaml
       service: api
-    ports: !override ["127.0.0.1:8080:8080"]
     environment:
       GHIF_HTTP_ADDR: "0.0.0.0:8080"
       GHIF_DATABASE_URL: postgres://ghif:${GHIF_POSTGRES_PASSWORD:?run the local product bootstrap}@ghif-postgres:5432/ghif?sslmode=disable
