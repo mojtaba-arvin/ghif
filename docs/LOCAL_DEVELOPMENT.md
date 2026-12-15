@@ -176,11 +176,10 @@ This generates a temporary spoken WAV inside the VoxPipe workflow-worker image, 
 The command prints the test account and device identifiers, but never prints the OTP or any bearer token. To inspect the current local OTP challenge for a native-app login, explicitly copy the tmpfs sink from the distroless API container into a private temporary directory:
 
 \`\`\`sh
-otp_dir="$(mktemp -d)"
-chmod 700 "$otp_dir"
-docker compose --env-file .env.product.local -f compose.product.yaml cp ghif-api:/run/ghif-dev/otp.json "$otp_dir/otp.json"
-python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["code"])' "$otp_dir/otp.json"
-rm -rf "$otp_dir"
+otp_file="$(mktemp)"
+chmod 600 "$otp_file"
+docker compose --env-file .env.product.local -f compose.product.yaml cp ghif-api:/run/ghif-dev/otp.json "$otp_file"
+python3 -c 'import json,os,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["code"]); os.remove(sys.argv[1])' "$otp_file"
 \`\`\`
 
 This prints the one-time code only to the local terminal and removes the temporary copy. Never put it in source, issue comments, screenshots or CI artifacts.
