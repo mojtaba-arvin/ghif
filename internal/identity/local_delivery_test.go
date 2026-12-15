@@ -47,6 +47,54 @@ func TestLocalFileOTPDeliveryWritesOnlySingleUseCodeWithPrivatePermissions(t *te
 	}
 }
 
+func TestReadLocalOTPCodeReadsOnlyPrivateSixDigitFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "otp.json")
+	if err := os.WriteFile(path, []byte("{\"code\":\"123456\"}\\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code, err := ReadLocalOTPCode(path)
+	if err != nil || code != "123456" {
+		t.Fatalf("ReadLocalOTPCode() = %q, %v; want six-digit code", code, err)
+	}
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadLocalOTPCode(path); err == nil {
+		t.Fatal("reader must reject a group/world-readable OTP file")
+	}
+}
+
+func TestReadLocalOTPCodeRejectsSymlinkAndMalformedContent(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("{\"code\":\"123456\"}\\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "otp.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadLocalOTPCode(link); err == nil {
+		t.Fatal("reader must reject symlinked OTP files")
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(link, []byte("{\"code\":\"12345x\"}\\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadLocalOTPCode(link); err == nil {
+		t.Fatal("reader must reject malformed OTP values")
+	}
+}
+
 func TestLocalFileOTPDeliveryRejectsInsecureDirectory(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0755); err != nil {
