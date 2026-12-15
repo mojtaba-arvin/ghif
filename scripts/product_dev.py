@@ -229,8 +229,8 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
         check=False, capture_output=True,
     ).stdout
     ports = compose("port", "ghif-api", "8080", check=False, capture_output=True).stdout.strip()
-    containers = compose("ps", "--all", "--format", "json", check=False, capture_output=True).stdout.strip()
-    logs = f"Effective GHif API published port: {ports or '<none>'}\\nCompose containers: {containers}\\n{logs}"
+    api_state = compose("ps", "--all", "--format", "json", "ghif-api", check=False, capture_output=True).stdout.strip()
+    minio_state = compose("ps", "--all", "--format", "json", "ghif-minio", check=False, capture_output=True).stdout.strip()
     logs = re.sub(
         r"(?i)(authorization|bearer|access[_-]?token|refresh[_-]?token|secret|password|pepper|private[_-]?key|otp|code)(\s*[:=]\s*)([^\s,;\"']+)",
         r"\1\2<redacted>",
