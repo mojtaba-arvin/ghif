@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main, "build/issue-307-product-stack-v2"]
     paths:
+      - ".github/workflows/local-product-bootstrap.yml"
       - "compose.product.yaml"
       - "scripts/product_dev.py"
       - "scripts/product_e2e.py"
