@@ -68,6 +68,7 @@ jobs:
           assert set(exposed) == {"ghif-api"}, exposed
           assert services["ghif-api"]["environment"]["GHIF_OTP_PROVIDER"] == "local"
           assert services["ghif-api"]["environment"]["GHIF_LOCAL_OTP_FILE"] == "/run/ghif-dev/otp.json"
+          assert any("uid=65532,gid=65532" in item for item in services["ghif-api"].get("tmpfs", []))
           for key in ("GHIF_AUTH_OTP_PEPPER", "GHIF_AUTH_REFRESH_PEPPER", "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY", "GHIF_AUTH_ACCESS_TOKEN_KEY_ID", "GHIF_AUTH_ISSUER", "GHIF_AUTH_AUDIENCE"):
               assert services["ghif-api"]["environment"].get(key), key
           assert "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY" not in services["ghif-worker"]["environment"]
