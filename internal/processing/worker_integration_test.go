@@ -16,6 +16,9 @@ type fakeProvider struct {
 	uploaded       []byte
 	status         Status
 	createKeys     []string
+	acceptedSessions map[string]Session
+	acceptedCreateCount int
+	ambiguousCreateFailures int
 	uploadFailures int
 	resultCalls    int
 	cancelCalls    int
@@ -26,10 +29,23 @@ type fakeProvider struct {
 
 func (p *fakeProvider) Create(_ context.Context, request CreateRequest, idempotencyKey string) (Session, error) {
 	p.createKeys = append(p.createKeys, idempotencyKey)
-	return Session{
-		ID: "9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01", State: "created", UploadURL: "mock://upload",
-		ExpectedSizeBytes: request.ExpectedSizeBytes, ExpectedSHA256: request.ExpectedSHA256,
-	}, nil
+	if p.acceptedSessions == nil {
+		p.acceptedSessions = make(map[string]Session)
+	}
+	session, ok := p.acceptedSessions[idempotencyKey]
+	if !ok {
+		session = Session{
+			ID: "9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01", State: "created", UploadURL: "mock://upload",
+			ExpectedSizeBytes: request.ExpectedSizeBytes, ExpectedSHA256: request.ExpectedSHA256,
+		}
+		p.acceptedSessions[idempotencyKey] = session
+		p.acceptedCreateCount++
+	}
+	if p.ambiguousCreateFailures > 0 {
+		p.ambiguousCreateFailures--
+		return Session{}, &ProviderError{Retryable: true, Code: "provider_network_error"}
+	}
+	return session, nil
 }
 
 func (p *fakeProvider) Upload(_ context.Context, _ Session, body io.Reader, size int64) error {
@@ -255,6 +271,92 @@ func TestWorkerRetryReusesProviderIdempotencyKeyAfterRestart(t *testing.T) {
 	}
 	if state != "processing" {
 		t.Fatalf("recovered dispatch state=%s", state)
+	}
+}
+
+
+func TestWorkerReconcilesAmbiguousProviderCreateAfterRestart(t *testing.T) {
+	ctx, pool := processingTestDB(t)
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recording := insertProcessingRecording(t, ctx, pool, "accepted")
+	job, err := recording.enqueue(repository, ctx, "speech-v1", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio := []byte("verified-audio-after-ambiguous-create")
+	provider := &fakeProvider{
+		ambiguousCreateFailures: 1,
+		status: Status{SessionID: "9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01", State: "receiving"},
+	}
+	workerConfig := WorkerConfig{
+		LeaseDuration: time.Minute,
+		PollInterval:  time.Second,
+		Retry:         RetryPolicy{BaseDelay: time.Millisecond, MaxDelay: time.Minute},
+	}
+	firstWorker, err := NewWorker(repository, provider, fakeMediaSource{data: audio}, workerConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = firstWorker.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err = pool.QueryRow(ctx, "SELECT state FROM processing_jobs WHERE id=$1", job.ID).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "retryable_failure" {
+		t.Fatalf("ambiguous create state=%s, want retryable_failure", state)
+	}
+	if provider.acceptedCreateCount != 1 || len(provider.acceptedSessions) != 1 {
+		t.Fatalf("provider accepted creates=%d sessions=%d, want exactly one", provider.acceptedCreateCount, len(provider.acceptedSessions))
+	}
+	if len(provider.createKeys) != 1 || provider.createKeys[0] != job.IdempotencyKey {
+		t.Fatalf("first create key=%v, want stable job key %q", provider.createKeys, job.IdempotencyKey)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE processing_jobs SET next_attempt_at=now()-interval '1 second' WHERE id=$1", job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE processing_outbox SET available_at=now()-interval '1 second' WHERE job_id=$1", job.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// A new worker instance models a process restart after the provider accepted
+	// the create request but the response was lost before GHif could persist it.
+	restartedWorker, err := NewWorker(repository, provider, fakeMediaSource{data: audio}, workerConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = restartedWorker.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.createKeys) != 2 || provider.createKeys[0] != job.IdempotencyKey ||
+		provider.createKeys[1] != job.IdempotencyKey {
+		t.Fatalf("provider idempotency key changed across ambiguous-create retry: %v", provider.createKeys)
+	}
+	if provider.acceptedCreateCount != 1 || len(provider.acceptedSessions) != 1 {
+		t.Fatalf("ambiguous retry created duplicates: accepted=%d sessions=%d", provider.acceptedCreateCount, len(provider.acceptedSessions))
+	}
+	if !bytes.Equal(provider.uploaded, audio) {
+		t.Fatal("recovered worker did not upload verified media bytes")
+	}
+	if provider.finalizeCalls != 1 {
+		t.Fatalf("finalize calls=%d, want 1", provider.finalizeCalls)
+	}
+	if err = pool.QueryRow(ctx, "SELECT state FROM processing_jobs WHERE id=$1", job.ID).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "processing" {
+		t.Fatalf("recovered ambiguous-create state=%s, want processing", state)
+	}
+	var providerSession string
+	if err = pool.QueryRow(ctx, "SELECT provider_session_id::text FROM processing_jobs WHERE id=$1", job.ID).Scan(&providerSession); err != nil {
+		t.Fatal(err)
+	}
+	if providerSession != "9c31a4d6-7d91-4a2a-a5a2-2b41d7a09a01" {
+		t.Fatalf("reconciled provider session=%s", providerSession)
 	}
 }
 
