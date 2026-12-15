@@ -137,7 +137,7 @@ def upload_recording(audio_path: Path, duration_ms: int, digest: str, token: str
         if retry_status != 200 or retry_receipt != receipt:
             raise RuntimeError(f"identical retry of upload part {index} was not idempotent")
 
-    product_dev.compose("stop", "ghif-worker", "voxpipe-workflow-worker")
+    product_dev.compose("stop", "ghif-worker", "voxpipe-worker", "voxpipe-workflow-worker")
     finalize_path = f"/v1/recordings/uploads/{session_id}/finalize"
     finalize_status, recording = api_request("POST", finalize_path, token, body=b"")
     if finalize_status not in (200, 202) or recording.get("id") != recording_id:
@@ -150,6 +150,7 @@ def upload_recording(audio_path: Path, duration_ms: int, digest: str, token: str
     product_dev.wait_for_api()
     product_dev.compose("restart", "voxpipe-api")
     wait_for_voxpipe_api()
+    product_dev.compose("start", "voxpipe-worker")
     product_dev.compose("start", "voxpipe-workflow-worker")
     wait_for_workflow_worker()
     product_dev.compose("start", "ghif-worker")
