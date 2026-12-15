@@ -8,13 +8,11 @@ on:
       - "scripts/tests/test_product_dev.py"
       - "docs/LOCAL_DEVELOPMENT.md"
       - ".gitignore"
-      - ".github/workflows/local-product-bootstrap.yml"
   push:
     branches: [main]
     paths:
       - "scripts/product_dev.py"
       - "scripts/tests/test_product_dev.py"
-      - ".github/workflows/local-product-bootstrap.yml"
 
 permissions:
   contents: read
