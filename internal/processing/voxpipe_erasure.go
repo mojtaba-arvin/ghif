@@ -116,6 +116,9 @@ func validErasureIdempotencyKey(value string) bool {
 }
 
 func validErasureStatus(value ErasureStatus) bool {
+	if value.ErrorCode != "" && (len(value.ErrorCode) > 64 || !validErasureCode(value.ErrorCode)) {
+		return false
+	}
 	if !validUUID(value.ErasureID) || !validUUID(value.SessionID) ||
 		value.State != value.LocalState ||
 		!oneOf(value.LocalState, "accepted", "in_progress", "held", "completed", "failed") ||
