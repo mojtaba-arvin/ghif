@@ -33,7 +33,7 @@ From `workspace/ghif`:
 python3 scripts/product_dev.py up
 ```
 
-The command creates `.env.product.local` with file mode `0600` if it does not exist, builds and starts the integrated Compose topology, waits for GHif readiness and provisions one disposable GHif account/device. It generates random local database credentials, authentication keys and a short-lived local service bearer token. VoxPipe receives only the token digest and an explicit tenant mapping; the VoxPipe tenant UUID is independent of the GHif account UUID.
+The command creates `.env.product.local` with file mode `0600` if it does not exist, builds and starts the integrated Compose topology, waits for GHif readiness and provisions one disposable GHif account/device. It generates random local database credentials, authentication keys and a short-lived local service bearer token with the disposable local grants `ingestion:read`, `ingestion:write`, `ingestion:erase` and `transcript:result:read`. The extra erasure grant exists only on this disposable local identity. Production OIDC scope changes remain operator-managed through `GHIF_VOXPIPE_OIDC_SCOPE`; if `ingestion:erase` is absent, GHif fails closed and keeps the recording in `deletion_pending`. VoxPipe receives only the token digest and an explicit tenant mapping; the VoxPipe tenant UUID is independent of the GHif account UUID.
 
 The OTP delivery sink is local-only and mounted in a size-limited tmpfs. The command prints account/device/tenant identifiers but never prints the OTP, access token or service credential. The reserved local test number is `+12025550123`.
 
@@ -77,7 +77,7 @@ python3 scripts/product_dev.py e2e
 
 This is not the deterministic fake-provider test suite. It starts from a generated synthetic speech WAV, sends the audio through GHif's authenticated recording API and worker, calls the real local VoxPipe Consumer API v1, and waits for the real local Faster-Whisper model to produce a transcript. GHif then projects that transcript through its own processing-result API.
 
-The E2E scenario verifies source-byte integrity, duplicate upload/finalize idempotency, retry behavior, GHif and VoxPipe API/worker restart recovery, durable scheduling, real non-empty transcript output, tenant isolation and deletion invalidation. It uses only disposable local identities and local model execution. It does not call a hosted transcription provider, use paid inference or require Remote Vault.
+The E2E scenario verifies source-byte integrity, duplicate upload/finalize idempotency, retry behavior, GHif and VoxPipe API/worker restart recovery, durable scheduling, real non-empty transcript output, tenant isolation, and deletion completion only after both GHif media cleanup and VoxPipe local erasure. It inspects the tenant-scoped VoxPipe erasure receipt and confirms that active audio assets and workflow rows are gone; external-provider and backup-retention states remain separate and are not claimed deleted. It uses only disposable local identities and local model execution. It does not call a hosted transcription provider, use paid inference or require Remote Vault.
 
 The test deliberately distinguishes:
 - deterministic fake-provider tests (unit/contract coverage);
