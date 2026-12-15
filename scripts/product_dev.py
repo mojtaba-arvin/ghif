@@ -230,7 +230,7 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
                 return response.status, response.read(2048).decode("utf-8", errors="replace")
         except urllib.error.HTTPError as error:
             return error.code, error.read(2048).decode("utf-8", errors="replace")
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, TimeoutError, OSError):
             return 0, "connection unavailable"
 
     while time.monotonic() < deadline:
