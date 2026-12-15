@@ -34,6 +34,7 @@ REQUIRED_ENV = {
     "GHIF_AUTH_ENABLED", "GHIF_OTP_PROVIDER", "GHIF_LOCAL_OTP_FILE",
     "GHIF_VOXPIPE_BASE_URL", "GHIF_VOXPIPE_LOCAL_BEARER_TOKEN",
     "GHIF_VOXPIPE_LOCAL_TENANT_ID", "VOXPIPE_TENANT_ID",
+    "POSTGRES_PASSWORD", "APP_DB_PASSWORD", "TENANT_ID", "API_TOKEN_HASHES",
     "VOXPIPE_POSTGRES_PASSWORD", "VOXPIPE_APP_DB_PASSWORD",
     "VOXPIPE_API_TOKEN_HASHES",
 }
@@ -46,7 +47,10 @@ def _b64secret() -> str:
 def generate_environment() -> dict[str, str]:
     service_token = secrets.token_urlsafe(48)
     tenant_id = str(uuid.uuid4())
+    voxpipe_postgres_password = secrets.token_urlsafe(32)
+    voxpipe_app_db_password = secrets.token_urlsafe(32)
     token_digest = hashlib.sha256(service_token.encode("utf-8")).hexdigest()
+    api_token_hashes = f"{token_digest}:{tenant_id}:ingestion:read,ingestion:write,transcript:result:read"
     return {
         "GHIF_POSTGRES_PASSWORD": secrets.token_urlsafe(32),
         "GHIF_MINIO_ROOT_USER": "ghif-local",
@@ -65,11 +69,16 @@ def generate_environment() -> dict[str, str]:
         "GHIF_VOXPIPE_LOCAL_BEARER_TOKEN": service_token,
         "GHIF_VOXPIPE_LOCAL_TENANT_ID": tenant_id,
         "VOXPIPE_TENANT_ID": tenant_id,
-        "VOXPIPE_POSTGRES_PASSWORD": secrets.token_urlsafe(32),
-        "VOXPIPE_APP_DB_PASSWORD": secrets.token_urlsafe(32),
-        "VOXPIPE_API_TOKEN_HASHES": (
-            f"{token_digest}:{tenant_id}:ingestion:read,ingestion:write,transcript:result:read"
-        ),
+        # Compose interpolates the upstream VoxPipe file before applying product overrides.
+        # These aliases satisfy its required placeholders; the actual services still receive
+        # the explicitly namespaced values below and retain independent credentials.
+        "POSTGRES_PASSWORD": voxpipe_postgres_password,
+        "APP_DB_PASSWORD": voxpipe_app_db_password,
+        "TENANT_ID": tenant_id,
+        "API_TOKEN_HASHES": api_token_hashes,
+        "VOXPIPE_POSTGRES_PASSWORD": voxpipe_postgres_password,
+        "VOXPIPE_APP_DB_PASSWORD": voxpipe_app_db_password,
+        "VOXPIPE_API_TOKEN_HASHES": api_token_hashes,
     }
 
 
@@ -94,6 +103,10 @@ def validate_environment(values: dict[str, str]) -> None:
         or values.get("GHIF_LOCAL_OTP_FILE") != "/run/ghif-dev/otp.json"
         or values.get("GHIF_VOXPIPE_BASE_URL") != "http://voxpipe-api:8080"
         or values.get("GHIF_VOXPIPE_LOCAL_TENANT_ID") != tenant_id
+        or values.get("POSTGRES_PASSWORD") != values.get("VOXPIPE_POSTGRES_PASSWORD")
+        or values.get("APP_DB_PASSWORD") != values.get("VOXPIPE_APP_DB_PASSWORD")
+        or values.get("TENANT_ID") != tenant_id
+        or values.get("API_TOKEN_HASHES") != expected_grant
         or values.get("VOXPIPE_API_TOKEN_HASHES") != expected_grant
         or len(service_token) < 32
     ):
