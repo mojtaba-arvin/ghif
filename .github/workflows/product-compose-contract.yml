@@ -31,7 +31,7 @@ jobs:
           POSTGRES_PASSWORD: ci-compose-placeholder
           APP_DB_PASSWORD: ci-compose-app-placeholder
           TENANT_ID: 00000000-0000-4000-8000-000000000001
-          API_TOKEN_HASHES: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00000000-0000-4000-8000-000000000001:ingestion:read,ingestion:write,transcript:result:read
+          API_TOKEN_HASHES: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00000000-0000-4000-8000-000000000001:ingestion:read,ingestion:write,ingestion:erase,transcript:result:read
           GHIF_POSTGRES_PASSWORD: ci-ghif-postgres-placeholder
           GHIF_MINIO_ROOT_USER: ci-ghif-minio
           GHIF_MINIO_ROOT_PASSWORD: ci-ghif-minio-placeholder
@@ -45,7 +45,7 @@ jobs:
           VOXPIPE_TENANT_ID: 00000000-0000-4000-8000-000000000001
           VOXPIPE_POSTGRES_PASSWORD: ci-voxpipe-postgres-placeholder
           VOXPIPE_APP_DB_PASSWORD: ci-voxpipe-app-placeholder
-          VOXPIPE_API_TOKEN_HASHES: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00000000-0000-4000-8000-000000000001:ingestion:read,ingestion:write,transcript:result:read
+          VOXPIPE_API_TOKEN_HASHES: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00000000-0000-4000-8000-000000000001:ingestion:read,ingestion:write,ingestion:erase,transcript:result:read
         run: |
           docker compose -f compose.product.yaml config --format json > /tmp/ghif-product-compose.json
           python3 - <<'PY'
