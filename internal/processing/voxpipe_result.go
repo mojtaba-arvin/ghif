@@ -108,7 +108,7 @@ func (c *VoxPipeClient) GetResult(ctx context.Context, sessionID, transcriptID s
 				return IngestionResult{}, fmt.Errorf("%w: word_confidence", ErrInvalidProviderResponse)
 			}
 			if word.Confidence != nil && (*word.Confidence < 0 || *word.Confidence > 1) {
-				return IngestionResult{}, fmt.Errorf("%w: undefined", ErrInvalidProviderResponse)
+				return IngestionResult{}, fmt.Errorf("%w: word_confidence", ErrInvalidProviderResponse)
 			}
 			lastWordIndex = word.WordIndex
 		}
