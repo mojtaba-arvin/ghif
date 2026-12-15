@@ -40,6 +40,16 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             self.assertNotEqual(values["GHIF_AUTH_OTP_PEPPER"], values["GHIF_AUTH_REFRESH_PEPPER"])
             self.assertNotEqual(values["GHIF_AUTH_OTP_PEPPER"], values["GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY"])
 
+    def test_environment_file_rejects_symlink_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = root / "target.env"
+            alias = root / ".env.product.local"
+            product_dev.write_environment_file(target)
+            alias.symlink_to(target)
+            with self.assertRaisesRegex(RuntimeError, "must not be a symlink"):
+                product_dev.write_environment_file(alias)
+
     def test_existing_environment_is_reused_and_insecure_mode_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / ".env.product.local"
