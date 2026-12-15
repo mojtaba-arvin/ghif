@@ -48,6 +48,13 @@ class CommitMessageTests(unittest.TestCase):
             )
         )
 
+    def test_allows_standard_api_acronym_in_summary(self) -> None:
+        self.assertIsNone(
+            validate_commit_message(
+                "fix(processing): decode versioned Consumer API status timestamps"
+            )
+        )
+
     def test_rejects_unknown_type_and_malformed_header(self) -> None:
         for message in (
             "update(api): add a feature",
