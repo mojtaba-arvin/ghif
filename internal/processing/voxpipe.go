@@ -197,8 +197,10 @@ func (c *VoxPipeClient) Status(ctx context.Context, sessionID string) (Status, e
 		return Status{}, ErrInvalidProviderResponse
 	}
 	var result struct {
-		SessionID string `json:"session_id"`
-		State     string `json:"state"`
+		SessionID string    `json:"session_id"`
+		State     string    `json:"state"`
+		CreatedAt time.Time `json:"created_at"`
+		UpdatedAt time.Time `json:"updated_at"`
 		Job       *struct {
 			JobID         string  `json:"job_id"`
 			State         string  `json:"state"`
