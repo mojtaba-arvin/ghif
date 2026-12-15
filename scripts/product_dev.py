@@ -167,16 +167,20 @@ def compose(
 
 def redact_sensitive(value: str) -> str:
     value = re.sub(
+        r'(?i)("(?:authorization|access[_-]?token|refresh[_-]?token|service[_-]?token|bearer[_-]?token|secret|password|pepper|private[_-]?key|otp|code)"\s*:\s*")([^"]+)(")',
+        r"\1<redacted>\3",
+        value,
+    )
+    value = re.sub(
         r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;\"']+",
         r"\1<redacted>",
         value,
     )
     return re.sub(
-        r"(?i)(access[_-]?token|refresh[_-]?token|service[_-]?token|bearer[_-]?token|secret|password|pepper|private[_-]?key|otp|code)(\s*[:=]\s*)([^\s,;\"']+)",
+        r"(?i)(access[_-]?token|refresh[_-]?token|service[_-]?token|bearer[_-]?token|secret|password|pepper|private[_-]?key|otp|code)(\s*[:=]\s*)([^,\s;\"']+)",
         r"\1\2<redacted>",
         value,
     )
-
 
 def cleanup_stack(*arguments: str, remove_environment: bool = False) -> None:
     # Teardown must still work if the user deleted or damaged the local env file.
