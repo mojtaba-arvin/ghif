@@ -78,7 +78,7 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
 
     def test_otp_sink_parser_copies_from_distroless_container_and_accepts_only_six_digits(self):
         def copy_otp(raw):
-            def compose_copy(*arguments, env_file):
+            def compose_copy(*arguments, **kwargs):
                 self.assertEqual(arguments[:2], ("cp", "ghif-api:/run/ghif-dev/otp.json"))
                 destination = Path(arguments[2])
                 destination.write_text(raw, encoding="utf-8")
