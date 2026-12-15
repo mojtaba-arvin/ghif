@@ -570,6 +570,18 @@ func TestAccountDeletionRetainsInFlightProviderCreateReference(t *testing.T) {
 	if storedJobID != jobID || providerSession != nil || refState != "pending" {
 		t.Fatalf("in-flight provider reference not retained: job=%s session=%v state=%s", storedJobID, providerSession, refState)
 	}
+	var erasureRecordingID, erasureKey, erasureState, erasureSession string
+	if err = service.repository.pool.QueryRow(ctx, `SELECT recording_id::text,erasure_idempotency_key,state,
+		COALESCE(provider_session_id::text,'')
+		FROM recording_provider_erasure_jobs WHERE processing_job_id=$1`, jobID).
+		Scan(&erasureRecordingID, &erasureKey, &erasureState, &erasureSession); err != nil {
+		t.Fatal(err)
+	}
+	if erasureRecordingID != recordingID || erasureKey != "ghif-erasure:"+jobID ||
+		erasureState != "pending" || erasureSession != "" {
+		t.Fatalf("account deletion did not create a durable local erasure dependency: recording=%s key=%s state=%s session=%s",
+			erasureRecordingID, erasureKey, erasureState, erasureSession)
+	}
 	var jobState, outboxState string
 	if err = service.repository.pool.QueryRow(ctx, "SELECT state FROM processing_jobs WHERE id=$1", jobID).Scan(&jobState); err != nil {
 		t.Fatal(err)
