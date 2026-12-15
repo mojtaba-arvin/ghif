@@ -233,6 +233,69 @@ def wait_for_transcript(recording_id: str, token: str) -> dict:
     raise TimeoutError("the real local VoxPipe transcript did not complete within 15 minutes")
 
 
+def wait_for_recording_deleted(recording_id: str, token: str, timeout_seconds: int = 300) -> dict:
+    deadline = time.monotonic() + timeout_seconds
+    path = f"/v1/recordings/{recording_id}"
+    while time.monotonic() < deadline:
+        status_code, recording = api_request("GET", path, token)
+        if status_code != 200:
+            raise RuntimeError(f"GHif recording status returned HTTP {status_code} during deletion")
+        state = recording.get("status")
+        if state == "deleted":
+            if not recording.get("deleted_at"):
+                raise RuntimeError("GHif marked the recording deleted without a completion timestamp")
+            return recording
+        if state != "deletion_pending":
+            raise RuntimeError(f"GHif recording entered unexpected deletion state {state!r}")
+        time.sleep(2)
+    raise TimeoutError("GHif did not verify both local media cleanup and VoxPipe local erasure within five minutes")
+
+
+def verify_local_provider_erasure(recording_id: str, tenant_id: str) -> None:
+    recording_uuid = str(uuid.UUID(recording_id))
+    tenant_uuid = str(uuid.UUID(tenant_id))
+    ghif_sql = (
+        "SELECT count(*)::text || '|' || "
+        "count(*) FILTER (WHERE e.state='completed' AND e.provider_local_state='completed' "
+        "AND e.provider_erasure_id IS NOT NULL)::text || '|' || "
+        "COALESCE(max(e.provider_session_id::text),'') || '|' || "
+        "COALESCE(max(e.provider_erasure_id::text),'') "
+        "FROM recording_provider_erasure_jobs e "
+        "JOIN processing_jobs j ON j.id=e.processing_job_id "
+        f"WHERE j.recording_id='{recording_uuid}'"
+    )
+    ghif_erasure = product_dev.compose(
+        "exec", "-T", "ghif-postgres", "psql", "-U", "ghif", "-d", "ghif", "-Atc", ghif_sql,
+        capture_output=True,
+    ).stdout.strip().split("|")
+    if len(ghif_erasure) != 4 or ghif_erasure[0:2] != ["1", "1"]:
+        raise RuntimeError(f"GHif did not persist a completed local provider erasure receipt: {ghif_erasure!r}")
+    session_id, erasure_id = ghif_erasure[2], ghif_erasure[3]
+    session_uuid = str(uuid.UUID(session_id))
+    erasure_uuid = str(uuid.UUID(erasure_id))
+    voxpipe_sql = (
+        "SELECT count(*)::text || '|' || "
+        "count(*) FILTER (WHERE state='completed')::text || '|' || "
+        "count(*) FILTER (WHERE asset_id IS NOT NULL AND NOT EXISTS ("
+        "SELECT 1 FROM audio_assets a WHERE a.tenant_id=ingestion_erasures.tenant_id "
+        "AND a.asset_id=ingestion_erasures.asset_id))::text || '|' || "
+        "count(*) FILTER (WHERE asset_id IS NOT NULL AND NOT EXISTS ("
+        "SELECT 1 FROM workflow_runs w WHERE w.tenant_id=ingestion_erasures.tenant_id "
+        "AND w.asset_id=ingestion_erasures.asset_id))::text "
+        "FROM ingestion_erasures "
+        f"WHERE erasure_id='{erasure_uuid}' AND tenant_id='{tenant_uuid}' AND session_id='{session_uuid}'"
+    )
+    voxpipe_erasure = product_dev.compose(
+        "exec", "-T", "voxpipe-postgres", "psql", "-U", "postgres", "-d", "voxpipe_dev", "-Atc", voxpipe_sql,
+        capture_output=True,
+    ).stdout.strip()
+    if voxpipe_erasure != "1|1|1|1":
+        raise RuntimeError(
+            "VoxPipe did not verify completed tenant-scoped local erasure and removal of active asset/workflow rows: "
+            f"{voxpipe_erasure!r}"
+        )
+
+
 def verify_single_durable_workflow(recording_id: str, tenant_id: str, expected_audio_digest: str) -> None:
     recording_uuid = str(uuid.UUID(recording_id))
     tenant_uuid = str(uuid.UUID(tenant_id))
@@ -310,6 +373,9 @@ def run() -> int:
         if isolation_status != 404:
             raise RuntimeError("a different GHif owner could read another tenant's transcript")
 
+        other_delete_status, _ = api_request("DELETE", f"/v1/recordings/{recording_id}", other_token)
+        if other_delete_status != 404:
+            raise RuntimeError("a different GHif owner could delete another tenant's recording")
         deletion_status, _ = api_request("DELETE", f"/v1/recordings/{recording_id}", owner_token)
         if deletion_status != 202:
             raise RuntimeError(f"GHif recording deletion returned HTTP {deletion_status}")
@@ -318,6 +384,8 @@ def run() -> int:
         )
         if post_delete_status != 404:
             raise RuntimeError("deleted recording transcript remained readable")
+        wait_for_recording_deleted(recording_id, owner_token)
+        verify_local_provider_erasure(recording_id, tenant_id)
 
         print("REAL LOCAL VOXPIPE E2E PASSED")
         print(f"recording_id={recording_id}")
@@ -325,7 +393,9 @@ def run() -> int:
         print(f"transcript_characters={len(result['result']['text'])}")
         print("verified: separate owner/tenant IDs, versioned Ghif upload, byte and part checksums,")
         print("idempotent session/part/finalize retries, durable dispatch across worker restart,")
-        print("real local Faster-Whisper transcript, cross-owner denial, and deletion invalidation.")
+        print("real local Faster-Whisper transcript, cross-owner read/delete denial, and local VoxPipe erasure.")
+        print("verified: GHif remains deletion_pending until local media and VoxPipe erasure complete;")
+        print("external-provider and backup-retention states remain separate and are not claimed deleted.")
     return 0
 
 
