@@ -187,8 +187,12 @@ def request_json(path: str, payload: dict | None = None, bearer: str = "") -> di
     try:
         with LOCAL_HTTP.open(request, timeout=15) as response:
             raw = response.read(64 * 1024 + 1)
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError):
-        raise RuntimeError("local GHif API request failed; inspect docker compose logs ghif-api") from None
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"local GHif API returned HTTP {error.code} for {path}") from None
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"local GHif API connection failed for {path}: {error.reason}") from None
+    except TimeoutError:
+        raise RuntimeError(f"local GHif API request timed out for {path}") from None
     if len(raw) > 64 * 1024:
         raise RuntimeError("local GHif API returned an oversized response")
     try:
