@@ -96,6 +96,8 @@ func TestVoxPipeConsumerAPIContract(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/ingestions/"+testSessionID:
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"session_id": testSessionID, "state": "completed",
+				"created_at": time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
+				"updated_at": time.Date(2026, 12, 15, 0, 1, 0, 0, time.UTC),
 				"job": map[string]any{
 					"job_id": testJobID, "state": "completed",
 					"attempts": 1, "max_attempts": 5, "last_error_code": nil,
