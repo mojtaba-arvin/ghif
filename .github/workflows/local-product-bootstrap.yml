@@ -67,6 +67,13 @@ jobs:
       - name: Exercise real local speech processing through GHif
         working-directory: ghif
         run: python3 scripts/product_e2e.py
+      - name: Capture local worker diagnostics on failure
+        if: failure()
+        working-directory: ghif
+        run: |
+          docker compose --env-file .env.product.local -f compose.product.yaml ps -a
+          docker compose --env-file .env.product.local -f compose.product.yaml logs --no-color --tail=120 ghif-worker voxpipe-api voxpipe-worker voxpipe-workflow-worker || true
+
       - name: Remove disposable containers, databases, model cache and local secrets
         if: always()
         working-directory: ghif
