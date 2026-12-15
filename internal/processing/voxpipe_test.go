@@ -164,6 +164,7 @@ func TestVoxPipeCreateReplaysAcceptedRequestAfterLostResponse(t *testing.T) {
 		key := r.Header.Get("Idempotency-Key")
 		mu.Lock()
 		requests++
+		firstRequest := requests == 1
 		if acceptedKey == "" {
 			acceptedKey = key
 			acceptedSession = Session{
@@ -173,9 +174,10 @@ func TestVoxPipeCreateReplaysAcceptedRequestAfterLostResponse(t *testing.T) {
 			acceptedCount++
 		}
 		session := acceptedSession
+		acceptedKeySnapshot := acceptedKey
 		mu.Unlock()
 
-		if requests == 1 {
+		if firstRequest {
 			hijacker, ok := w.(http.Hijacker)
 			if !ok {
 				t.Error("test server does not support connection hijacking")
@@ -189,8 +191,8 @@ func TestVoxPipeCreateReplaysAcceptedRequestAfterLostResponse(t *testing.T) {
 			_ = connection.Close()
 			return
 		}
-		if key != acceptedKey {
-			t.Errorf("retry idempotency key=%q, want %q", key, acceptedKey)
+		if key != acceptedKeySnapshot {
+			t.Errorf("retry idempotency key=%q, want %q", key, acceptedKeySnapshot)
 		}
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{
