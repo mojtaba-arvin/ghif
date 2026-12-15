@@ -39,13 +39,17 @@ The OTP delivery sink is local-only and mounted in a size-limited tmpfs. The com
 
 The product stack starts GHif API/worker, GHif PostgreSQL/MinIO, VoxPipe API/ingestion worker, VoxPipe model initialization and the separately supervised VoxPipe workflow worker, plus VoxPipe's independent PostgreSQL database and model-cache volume. Only the GHif user-facing API is published to the host, on loopback \`127.0.0.1:8080\`. VoxPipe APIs, databases and internal services are not host-published.
 
-Read the current local OTP only when signing in, from inside the GHif API container:
+Read the current local OTP only when signing in, by copying the tmpfs file from the distroless API container into a private temporary directory:
 
 \`\`\`sh
-docker compose --env-file .env.product.local -f compose.product.yaml exec ghif-api cat /run/ghif-dev/otp.json
+otp_dir="$(mktemp -d)"
+chmod 700 "$otp_dir"
+docker compose --env-file .env.product.local -f compose.product.yaml cp ghif-api:/run/ghif-dev/otp.json "$otp_dir/otp.json"
+python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["code"])' "$otp_dir/otp.json"
+rm -rf "$otp_dir"
 \`\`\`
 
-Treat that one-time code as a local credential. Do not copy it into source files, issue comments, screenshots or CI artifacts.
+The command prints the one-time code to the local terminal and removes the temporary copy. Treat the code as a local credential; do not copy it into source files, issue comments, screenshots or CI artifacts.
 
 ## Operator commands
 
