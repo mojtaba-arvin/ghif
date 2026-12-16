@@ -57,6 +57,20 @@ func (r *Repository) Enqueue(ctx context.Context, userID, deviceID, provider, id
 	}
 	defer tx.Rollback(ctx)
 
+	existing, existingErr := r.getDeliveryByKey(ctx, tx, userID, deviceID, provider, idempotencyKey)
+	if existingErr == nil {
+		if !equalBytes(existing.PayloadHash, payloadHash[:]) {
+			return Delivery{}, ErrIdempotencyConflict
+		}
+		if commitErr := tx.Commit(ctx); commitErr != nil {
+			return Delivery{}, commitErr
+		}
+		return existing.Delivery, nil
+	}
+	if !errors.Is(existingErr, pgx.ErrNoRows) {
+		return Delivery{}, existingErr
+	}
+
 	var eligible bool
 	err = tx.QueryRow(ctx, `SELECT true
 		FROM devices d
@@ -139,7 +153,7 @@ func (r *Repository) Claim(ctx context.Context, workerID string, lease time.Dura
 			lease_until=now()+($3::bigint * interval '1 millisecond'),updated_at=now()
 		FROM candidate c WHERE d.id=c.id
 		RETURNING d.id::text,d.user_id::text,d.device_id::text,d.provider,d.idempotency_key,
-			d.notification::text,d.state,d.provider_message_id,d.attempts,d.max_attempts`,
+			d.notification::text,d.state,COALESCE(d.provider_message_id,''),d.attempts,d.max_attempts`,
 		workerID, leaseToken, lease.Milliseconds()).Scan(
 		&delivery.ID, &delivery.UserID, &delivery.DeviceID, &delivery.Provider,
 		&delivery.IdempotencyKey, &notification, &delivery.State,
