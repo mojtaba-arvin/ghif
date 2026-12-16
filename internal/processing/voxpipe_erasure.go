@@ -74,8 +74,11 @@ func (c *VoxPipeClient) RequestErasure(ctx context.Context, sessionID, idempoten
 	if err = decodeBounded(response.Body, c.maxResponseBytes, &result); err != nil {
 		return ErasureStatus{}, err
 	}
-	if result.SessionID != sessionID || !validErasureStatus(result) {
-		return ErasureStatus{}, ErrInvalidProviderResponse
+	if result.SessionID != sessionID {
+		return ErasureStatus{}, &ProviderError{Code: "provider_erasure_contract_session_mismatch"}
+	}
+	if reason := erasureStatusContractError(result); reason != "" {
+		return ErasureStatus{}, &ProviderError{Code: "provider_erasure_contract_" + reason}
 	}
 	return result, nil
 }
@@ -96,8 +99,11 @@ func (c *VoxPipeClient) GetErasure(ctx context.Context, erasureID string) (Erasu
 	if err = decodeBounded(response.Body, c.maxResponseBytes, &result); err != nil {
 		return ErasureStatus{}, err
 	}
-	if result.ErasureID != erasureID || !validErasureStatus(result) {
-		return ErasureStatus{}, ErrInvalidProviderResponse
+	if result.ErasureID != erasureID {
+		return ErasureStatus{}, &ProviderError{Code: "provider_erasure_contract_id_mismatch"}
+	}
+	if reason := erasureStatusContractError(result); reason != "" {
+		return ErasureStatus{}, &ProviderError{Code: "provider_erasure_contract_" + reason}
 	}
 	return result, nil
 }
@@ -116,37 +122,85 @@ func validErasureIdempotencyKey(value string) bool {
 }
 
 func validErasureStatus(value ErasureStatus) bool {
+	return erasureStatusContractError(value) == ""
+}
+
+func erasureStatusContractError(value ErasureStatus) string {
 	if value.ErrorCode != "" && (len(value.ErrorCode) > 64 || !validErasureCode(value.ErrorCode)) {
-		return false
+		return "invalid_error_code"
 	}
-	if !validUUID(value.ErasureID) || !validUUID(value.SessionID) ||
-		value.State != value.LocalState ||
-		!oneOf(value.LocalState, "accepted", "in_progress", "held", "completed", "failed") ||
-		!oneOf(value.EndToEndState, "pending", "completed", "retention_exception", "failed") ||
-		!oneOf(value.ProviderState, "unknown", "pending", "retryable", "not_required", "policy_opt_out_requested", "verified_deleted", "failed", "unsupported", "retained_by_policy") ||
-		value.Attempts < 0 || value.ProviderRetention == nil ||
-		!oneOf(value.BackupRetention.State, "unknown", "pending", "expired", "retained_by_policy", "failed", "not_required") ||
-		!validErasureCode(value.BackupRetention.ReasonCode) || value.BackupRetention.EvidenceSource == "" ||
-		!oneOf(value.LegalHold.State, "unknown", "active", "released", "expired", "not_required") ||
-		!validErasureCode(value.LegalHold.ReasonCode) ||
-		!oneOf(value.LegalHold.EvidenceSource, "legal_hold_registry", "registry_unavailable") ||
-		!oneOf(value.LegalHold.ProviderState, "unknown", "active", "released", "expired", "not_required") ||
-		!validErasureCode(value.LegalHold.ProviderReasonCode) ||
-		!oneOf(value.LegalHold.ProviderEvidenceSource, "legal_hold_registry", "registry_unavailable") {
-		return false
+	if !validUUID(value.ErasureID) {
+		return "invalid_erasure_id"
+	}
+	if !validUUID(value.SessionID) {
+		return "invalid_session_id"
+	}
+	if value.State != value.LocalState {
+		return "state_local_state_mismatch"
+	}
+	if !oneOf(value.LocalState, "accepted", "in_progress", "held", "completed", "failed") {
+		return "invalid_local_state"
+	}
+	if !oneOf(value.EndToEndState, "pending", "completed", "retention_exception", "failed") {
+		return "invalid_end_to_end_state"
+	}
+	if !oneOf(value.ProviderState, "unknown", "pending", "retryable", "not_required", "policy_opt_out_requested", "verified_deleted", "failed", "unsupported", "retained_by_policy") {
+		return "invalid_provider_state"
+	}
+	if value.Attempts < 0 {
+		return "invalid_attempt_count"
+	}
+	if value.ProviderRetention == nil {
+		return "missing_provider_retention"
+	}
+	if !oneOf(value.BackupRetention.State, "unknown", "pending", "expired", "retained_by_policy", "failed", "not_required") {
+		return "invalid_backup_retention_state"
+	}
+	if !validErasureCode(value.BackupRetention.ReasonCode) {
+		return "invalid_backup_retention_reason"
+	}
+	if value.BackupRetention.EvidenceSource == "" {
+		return "missing_backup_retention_evidence_source"
+	}
+	if !oneOf(value.LegalHold.State, "unknown", "active", "released", "expired", "not_required") {
+		return "invalid_legal_hold_state"
+	}
+	if !validErasureCode(value.LegalHold.ReasonCode) {
+		return "invalid_legal_hold_reason"
+	}
+	if !oneOf(value.LegalHold.EvidenceSource, "legal_hold_registry", "registry_unavailable") {
+		return "invalid_legal_hold_evidence_source"
+	}
+	if !oneOf(value.LegalHold.ProviderState, "unknown", "active", "released", "expired", "not_required") {
+		return "invalid_provider_legal_hold_state"
+	}
+	if !validErasureCode(value.LegalHold.ProviderReasonCode) {
+		return "invalid_provider_legal_hold_reason"
+	}
+	if !oneOf(value.LegalHold.ProviderEvidenceSource, "legal_hold_registry", "registry_unavailable") {
+		return "invalid_provider_legal_hold_evidence_source"
 	}
 	if value.LocalState == "completed" && value.CompletedAt == nil {
-		return false
+		return "missing_completed_at"
 	}
 	for _, event := range value.ProviderRetention {
-		if event.Provider == "" ||
-			!oneOf(event.DataCategory, "audio_transcript_content", "request_metadata", "summarized_usage", "external_provider_data", "all_provider_data") ||
-			!oneOf(event.Status, "not_required", "policy_opt_out_requested", "accepted", "pending", "retryable", "verified_deleted", "failed", "unsupported", "retained_by_policy") ||
-			!validErasureCode(event.ReasonCode) || event.EvidenceSource == "" {
-			return false
+		if event.Provider == "" {
+			return "missing_provider_retention_provider"
+		}
+		if !oneOf(event.DataCategory, "audio_transcript_content", "request_metadata", "summarized_usage", "external_provider_data", "all_provider_data") {
+			return "invalid_provider_retention_category"
+		}
+		if !oneOf(event.Status, "not_required", "policy_opt_out_requested", "accepted", "pending", "retryable", "verified_deleted", "failed", "unsupported", "retained_by_policy") {
+			return "invalid_provider_retention_status"
+		}
+		if !validErasureCode(event.ReasonCode) {
+			return "invalid_provider_retention_reason"
+		}
+		if event.EvidenceSource == "" {
+			return "missing_provider_retention_evidence_source"
 		}
 	}
-	return true
+	return ""
 }
 
 func validErasureCode(value string) bool {
