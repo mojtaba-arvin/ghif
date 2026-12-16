@@ -1356,6 +1356,10 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 			) THEN 'retention_exception'
 			WHEN EXISTS (
 				SELECT 1 FROM account_deletion_provider_refs p
+				WHERE p.request_id=d.id AND p.state='retention_exception'
+			) THEN 'retention_exception'
+			WHEN EXISTS (
+				SELECT 1 FROM account_deletion_provider_refs p
 				WHERE p.request_id=d.id AND p.state='pending'
 			) THEN 'provider_pending'
 			ELSE 'completed' END,
@@ -1366,7 +1370,7 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 				AND (e.expires_at IS NULL OR e.expires_at>now())
 		) OR EXISTS (
 			SELECT 1 FROM account_deletion_provider_refs p
-			WHERE p.request_id=d.id AND p.state='pending'
+			WHERE p.request_id=d.id AND p.state IN ('pending','retention_exception')
 		) THEN NULL ELSE COALESCE(completed_at,now()) END
 		WHERE d.state IN ('local_cleanup_pending','retention_exception')
 			AND NOT EXISTS (
