@@ -51,7 +51,7 @@ func (r *Repository) ClaimNextErasure(ctx context.Context, lease time.Duration) 
 		FROM recording_provider_erasure_jobs e
 		JOIN processing_jobs j ON j.id=e.processing_job_id
 		JOIN recordings r ON r.id=e.recording_id
-		LEFT JOIN recording_media_validations v ON v.recording_id=r.id
+		LEFT JOIN recording_media_validations v ON v.recording_id=r.id AND v.state='accepted'
 		WHERE (
 				(e.state='pending' AND e.next_attempt_at<=now())
 				OR (e.state='running' AND e.lease_until<=now())
