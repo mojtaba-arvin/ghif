@@ -356,7 +356,7 @@ func (t *Target) Summary(ctx context.Context, plan tombstones.ReadOnlyPlan) (tom
 		var count int
 		if err := t.pool.QueryRow(ctx, "SELECT count(*) FROM account_deletion_provider_refs p "+
 			"JOIN account_deletion_requests d ON d.id=p.request_id "+
-			"WHERE d.user_id=$1 AND p.processing_job_id IS NULL AND p.state='pending'", userID).Scan(&count); err != nil {
+			"WHERE d.user_id=$1 AND p.processing_job_id IS NULL AND p.state<>'completed'", userID).Scan(&count); err != nil {
 			return tombstones.ApplyTargetSummary{}, err
 		}
 		pending += count
