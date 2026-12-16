@@ -54,6 +54,8 @@ services:
       GHIF_S3_SECRET_KEY: ${GHIF_MINIO_ROOT_PASSWORD:?run the local product bootstrap}
       GHIF_RUNTIME_MODE: local
       GHIF_AUTH_ENABLED: "true"
+      GHIF_MOBILE_TELEMETRY_ENABLED: ${GHIF_MOBILE_TELEMETRY_ENABLED:-false}
+      GHIF_TELEMETRY_OPERATOR_KEY: ${GHIF_TELEMETRY_OPERATOR_KEY:-}
       GHIF_AUTH_OTP_PEPPER: ${GHIF_AUTH_OTP_PEPPER:?run the local product bootstrap}
       GHIF_AUTH_REFRESH_PEPPER: ${GHIF_AUTH_REFRESH_PEPPER:?run the local product bootstrap}
       GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY: ${GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY:?run the local product bootstrap}
