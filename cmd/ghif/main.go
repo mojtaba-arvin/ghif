@@ -177,6 +177,7 @@ func main() {
 				os.Exit(2)
 			}
 			v1Routes.Handle("/v1/push-tokens", pushtokens.NewHTTPHandler(pushService, identityService.RequireAuth))
+			v1Routes.Handle("/v1/push-tokens/", pushtokens.NewHTTPHandler(pushService, identityService.RequireAuth))
 			logger.Info("optional mobile push-token lifecycle API enabled")
 		}
 		if cfg.MobileTelemetryEnabled {
