@@ -376,14 +376,24 @@ def run() -> int:
         other_delete_status, _ = api_request("DELETE", f"/v1/recordings/{recording_id}", other_token)
         if other_delete_status != 404:
             raise RuntimeError("a different GHif owner could delete another tenant's recording")
-        deletion_status, _ = api_request("DELETE", f"/v1/recordings/{recording_id}", owner_token)
-        if deletion_status != 202:
-            raise RuntimeError(f"GHif recording deletion returned HTTP {deletion_status}")
-        post_delete_status, _ = api_request(
-            "GET", f"/v1/recordings/{recording_id}/processing/result", owner_token
-        )
-        if post_delete_status != 404:
-            raise RuntimeError("deleted recording transcript remained readable")
+        # Stop the GHif worker across the delete request. The durable erasure
+        # outbox must survive this restart and resume without a duplicate request.
+        product_dev.compose("stop", "ghif-worker")
+        try:
+            deletion_status, _ = api_request("DELETE", f"/v1/recordings/{recording_id}", owner_token)
+            if deletion_status != 202:
+                raise RuntimeError(f"GHif recording deletion returned HTTP {deletion_status}")
+            post_delete_status, _ = api_request(
+                "GET", f"/v1/recordings/{recording_id}/processing/result", owner_token
+            )
+            if post_delete_status != 404:
+                raise RuntimeError("deleted recording transcript remained readable")
+            time.sleep(2)
+            pending_status, pending_recording = api_request("GET", f"/v1/recordings/{recording_id}", owner_token)
+            if pending_status != 200 or pending_recording.get("status") != "deletion_pending":
+                raise RuntimeError("GHif finalized deletion without the stopped worker's VoxPipe erasure receipt")
+        finally:
+            product_dev.compose("start", "ghif-worker")
         wait_for_recording_deleted(recording_id, owner_token)
         verify_local_provider_erasure(recording_id, tenant_id)
 
