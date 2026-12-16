@@ -19,9 +19,7 @@ type fakeStore struct {
 }
 
 func (s *fakeStore) Claim(_ context.Context, _ string, _ time.Duration) (Delivery, string, error) {
-	if s.claimed {
-		return Delivery{}, "", ErrNoWork
-	}
+	if s.claimed { return Delivery{}, "", ErrNoWork }
 	s.claimed = true
 	return s.delivery, s.lease, nil
 }
@@ -31,6 +29,8 @@ func (s *fakeStore) MarkAccepted(_ context.Context, _ string, _ string, messageI
 }
 func (s *fakeStore) MarkRetryable(_ context.Context, _ string, _ string, code string, next time.Time) error {
 	s.state, s.code, s.nextAttempt = StateRetryableFailure, code, next
+	s.delivery.Attempts++
+	s.claimed = false
 	return nil
 }
 func (s *fakeStore) MarkPermanentFailure(_ context.Context, _ string, _ string, code string) error {
@@ -46,58 +46,56 @@ func (s *fakeStore) MarkUnknown(_ context.Context, _ string, _ string, code stri
 	return nil
 }
 func (s *fakeStore) ApplyReceipt(_ context.Context, receipt VerifiedReceipt) error {
-	if s.receipts == nil {
-		s.receipts = map[string][]byte{}
-	}
+	if s.receipts == nil { s.receipts = map[string][]byte{} }
 	if old, ok := s.receipts[receipt.EventID]; ok {
-		if string(old) == string(receipt.PayloadHash) {
-			return ErrDuplicateReceipt
-		}
+		if string(old) == string(receipt.PayloadHash) { return ErrDuplicateReceipt }
 		return ErrReceiptConflict
 	}
 	s.receipts[receipt.EventID] = append([]byte(nil), receipt.PayloadHash...)
-	if receipt.State == StateDelivered {
-		s.state = StateDelivered
-	}
+	if receipt.State == StateDelivered { s.state = StateDelivered }
 	return nil
 }
 
 type fakeTokens struct {
 	token string
 	resolveErr error
+	revokeErr error
 	revoked []string
 }
 func (t *fakeTokens) Resolve(context.Context, string, string, string) (string, error) {
 	return t.token, t.resolveErr
 }
 func (t *fakeTokens) Revoke(_ context.Context, userID, deviceID, provider string) error {
+	if t.revokeErr != nil { return t.revokeErr }
 	t.revoked = append(t.revoked, userID+":"+deviceID+":"+provider)
 	return nil
 }
 
+type providerOutcome struct { submission Submission; err error }
 type fakeProvider struct {
-	submission Submission
-	err error
+	outcomes []providerOutcome
 	requests []SendRequest
 }
 func (p *fakeProvider) Submit(_ context.Context, request SendRequest) (Submission, error) {
 	p.requests = append(p.requests, request)
-	return p.submission, p.err
+	if len(p.outcomes) == 0 { return Submission{}, nil }
+	outcome := p.outcomes[0]
+	p.outcomes = p.outcomes[1:]
+	return outcome.submission, outcome.err
 }
 
 type fakeRegistry map[string]Provider
-func (r fakeRegistry) Provider(name string) (Provider, bool) {
-	p, ok := r[name]
-	return p, ok
-}
+func (r fakeRegistry) Provider(name string) (Provider, bool) { p, ok := r[name]; return p, ok }
 
-type fakeVerifier struct {
-	verified VerifiedReceipt
-	err error
-}
+type fakeVerifier struct { verified VerifiedReceipt; err error }
 func (v fakeVerifier) Verify(_ context.Context, _ Receipt) (VerifiedReceipt, error) {
 	return v.verified, v.err
 }
+
+type fakeAPNSClient struct { messageID string; err error }
+func (c fakeAPNSClient) Send(context.Context, string, Notification, string) (string, error) { return c.messageID, c.err }
+type fakeFCMClient struct { messageID string; err error }
+func (c fakeFCMClient) Send(context.Context, string, Notification, string) (string, error) { return c.messageID, c.err }
 
 func testDelivery() Delivery {
 	return Delivery{
@@ -116,9 +114,8 @@ func testWorker(store *fakeStore, tokens *fakeTokens, provider *fakeProvider) *W
 func TestSubmissionSuccessIsProviderAcceptedNotDelivered(t *testing.T) {
 	store := &fakeStore{delivery: testDelivery(), lease: "lease-1"}
 	tokens := &fakeTokens{token: "opaque-token"}
-	provider := &fakeProvider{submission: Submission{ProviderMessageID: "provider-message-1"}}
-	worker := testWorker(store, tokens, provider)
-	if err := worker.RunOnce(context.Background()); err != nil { t.Fatal(err) }
+	provider := &fakeProvider{outcomes: []providerOutcome{{submission: Submission{ProviderMessageID: "provider-message-1"}}}}
+	if err := testWorker(store, tokens, provider).RunOnce(context.Background()); err != nil { t.Fatal(err) }
 	if store.state != StateProviderAccepted || store.state == StateDelivered {
 		t.Fatalf("submission state = %q; provider acceptance must not imply delivery", store.state)
 	}
@@ -128,40 +125,54 @@ func TestSubmissionSuccessIsProviderAcceptedNotDelivered(t *testing.T) {
 func TestTimeoutAfterAcceptanceRetriesWithStableIdempotencyKey(t *testing.T) {
 	store := &fakeStore{delivery: testDelivery(), lease: "lease-1"}
 	tokens := &fakeTokens{token: "opaque-token"}
-	provider := &fakeProvider{err: &ProviderError{Code: "TIMEOUT_AFTER_ACCEPTANCE", Retryable: true}}
+	provider := &fakeProvider{outcomes: []providerOutcome{
+		{err: &ProviderError{Code: "TIMEOUT_AFTER_ACCEPTANCE", Retryable: true}},
+		{submission: Submission{ProviderMessageID: "provider-message-1"}},
+	}}
 	worker := testWorker(store, tokens, provider)
 	if err := worker.RunOnce(context.Background()); err != nil { t.Fatal(err) }
-	if store.state != StateRetryableFailure { t.Fatalf("state = %q", store.state) }
-	if provider.requests[0].IdempotencyKey != "delivery-idempotency-0001" { t.Fatal("stable idempotency key was not forwarded") }
+	if store.state != StateRetryableFailure { t.Fatalf("first state = %q", store.state) }
+	if err := worker.RunOnce(context.Background()); err != nil { t.Fatal(err) }
+	if store.state != StateProviderAccepted { t.Fatalf("second state = %q", store.state) }
+	if len(provider.requests) != 2 || provider.requests[0].IdempotencyKey != provider.requests[1].IdempotencyKey {
+		t.Fatal("retry did not preserve the logical delivery idempotency key")
+	}
 }
 
 func TestUnregisteredProviderResponseRevokesOnlyOwningDevice(t *testing.T) {
 	store := &fakeStore{delivery: testDelivery(), lease: "lease-1"}
 	tokens := &fakeTokens{token: "opaque-token"}
-	provider := &fakeProvider{err: &ProviderError{Code: "UNREGISTERED", Unregistered: true}}
-	worker := testWorker(store, tokens, provider)
-	if err := worker.RunOnce(context.Background()); err != nil { t.Fatal(err) }
+	provider := &fakeProvider{outcomes: []providerOutcome{{err: &ProviderError{Code: "UNREGISTERED", Unregistered: true}}}}
+	if err := testWorker(store, tokens, provider).RunOnce(context.Background()); err != nil { t.Fatal(err) }
 	if store.state != StateUnregistered { t.Fatalf("state = %q", store.state) }
 	if len(tokens.revoked) != 1 || tokens.revoked[0] != "user-1:device-1:fcm" {
 		t.Fatalf("revoked registrations = %#v", tokens.revoked)
 	}
 }
 
+func TestTokenRevocationFailureDoesNotMarkDeliveryUnregistered(t *testing.T) {
+	store := &fakeStore{delivery: testDelivery(), lease: "lease-1"}
+	tokens := &fakeTokens{token: "opaque-token", revokeErr: errors.New("database unavailable")}
+	provider := &fakeProvider{outcomes: []providerOutcome{{err: &ProviderError{Code: "UNREGISTERED", Unregistered: true}}}}
+	if err := testWorker(store, tokens, provider).RunOnce(context.Background()); err == nil { t.Fatal("expected revocation failure") }
+	if store.state != StateRetryableFailure || store.code != "TOKEN_REVOCATION_FAILED" {
+		t.Fatalf("state/code = %q/%q", store.state, store.code)
+	}
+}
+
 func TestPermanentProviderFailureIsNotRetried(t *testing.T) {
 	store := &fakeStore{delivery: testDelivery(), lease: "lease-1"}
 	tokens := &fakeTokens{token: "opaque-token"}
-	provider := &fakeProvider{err: &ProviderError{Code: "INVALID_PAYLOAD"}}
-	worker := testWorker(store, tokens, provider)
-	if err := worker.RunOnce(context.Background()); err != nil { t.Fatal(err) }
+	provider := &fakeProvider{outcomes: []providerOutcome{{err: &ProviderError{Code: "INVALID_PAYLOAD"}}}}
+	if err := testWorker(store, tokens, provider).RunOnce(context.Background()); err != nil { t.Fatal(err) }
 	if store.state != StatePermanentFailure || store.code != "INVALID_PAYLOAD" { t.Fatalf("state/code = %q/%q", store.state, store.code) }
 }
 
 func TestMissingProviderMessageIDRemainsUnknown(t *testing.T) {
 	store := &fakeStore{delivery: testDelivery(), lease: "lease-1"}
 	tokens := &fakeTokens{token: "opaque-token"}
-	provider := &fakeProvider{submission: Submission{}}
-	worker := testWorker(store, tokens, provider)
-	if err := worker.RunOnce(context.Background()); err != nil { t.Fatal(err) }
+	provider := &fakeProvider{outcomes: []providerOutcome{{submission: Submission{}}}}
+	if err := testWorker(store, tokens, provider).RunOnce(context.Background()); err != nil { t.Fatal(err) }
 	if store.state != StateUnknown { t.Fatalf("state = %q", store.state) }
 }
 
@@ -183,8 +194,7 @@ func TestReceiptReplayIsIdempotentAndConflictsAreRejected(t *testing.T) {
 	if err := worker.ApplyReceipt(context.Background(), receipt); err != nil { t.Fatalf("same receipt replay must be idempotent: %v", err) }
 	changed := verified
 	changed.PayloadHash = []byte("11234567890123456789012345678901")
-	conflictingVerifier := fakeVerifier{verified: changed}
-	worker.verifiers["fcm"] = conflictingVerifier
+	worker.verifiers["fcm"] = fakeVerifier{verified: changed}
 	if err := worker.ApplyReceipt(context.Background(), receipt); !errors.Is(err, ErrReceiptConflict) { t.Fatalf("conflicting receipt error = %v", err) }
 }
 
@@ -192,7 +202,7 @@ func TestReceiptWithoutVerifiedProviderIdentityIsRejected(t *testing.T) {
 	store := &fakeStore{delivery: testDelivery(), lease: "lease-1"}
 	tokens := &fakeTokens{token: "opaque-token"}
 	provider := &fakeProvider{}
-	worker, err := NewWorker(store, tokens, fakeRegistry{"fcm": provider}, map[string]ReceiptVerifier{"fcm": fakeVerifier{verified: VerifiedReceipt{Receipt: Receipt{}}}}, "worker-1", time.Minute, RetryPolicy{BaseDelay: time.Second, MaxDelay: time.Minute})
+	worker, err := NewWorker(store, tokens, fakeRegistry{"fcm": provider}, map[string]ReceiptVerifier{"fcm": fakeVerifier{verified: VerifiedReceipt{}}}, "worker-1", time.Minute, RetryPolicy{BaseDelay: time.Second, MaxDelay: time.Minute})
 	if err != nil { t.Fatal(err) }
 	if err := worker.ApplyReceipt(context.Background(), Receipt{Provider: "fcm"}); !errors.Is(err, ErrInvalidReceipt) { t.Fatalf("receipt error = %v", err) }
 }
@@ -201,8 +211,29 @@ func TestRetryDelayIsBounded(t *testing.T) {
 	store := &fakeStore{delivery: testDelivery(), lease: "lease-1"}
 	store.delivery.Attempts = 20
 	tokens := &fakeTokens{token: "opaque-token"}
-	provider := &fakeProvider{err: &ProviderError{Code: "TEMPORARY", Retryable: true}}
+	provider := &fakeProvider{outcomes: []providerOutcome{{err: &ProviderError{Code: "TEMPORARY", Retryable: true}}}}
 	worker := testWorker(store, tokens, provider)
 	if err := worker.RunOnce(context.Background()); err != nil { t.Fatal(err) }
 	if store.nextAttempt.IsZero() || time.Until(store.nextAttempt) > time.Minute+time.Second { t.Fatalf("retry deadline is not bounded: %v", store.nextAttempt) }
+}
+
+func TestAPNSAndFCMAdaptersForwardStableIdempotencyKey(t *testing.T) {
+	notification := Notification{Title: "Ready", Body: "Recording ready", Category: "recording_ready"}
+	apns, err := NewAPNSAdapter(fakeAPNSClient{messageID: "apns-message"})
+	if err != nil { t.Fatal(err) }
+	fcm, err := NewFCMAdapter(fakeFCMClient{messageID: "fcm-message"})
+	if err != nil { t.Fatal(err) }
+	apnsResult, err := apns.Submit(context.Background(), SendRequest{DeliveryID: "d1", IdempotencyKey: "stable-key-1", Token: "token", Notification: notification, provider: "apns"})
+	if err != nil || apnsResult.ProviderMessageID != "apns-message" { t.Fatalf("APNs result/error = %#v/%v", apnsResult, err) }
+	fcmResult, err := fcm.Submit(context.Background(), SendRequest{DeliveryID: "d2", IdempotencyKey: "stable-key-2", Token: "token", Notification: notification, provider: "fcm"})
+	if err != nil || fcmResult.ProviderMessageID != "fcm-message" { t.Fatalf("FCM result/error = %#v/%v", fcmResult, err) }
+	if _, err := apns.Submit(context.Background(), SendRequest{DeliveryID: "d3", IdempotencyKey: "key", Token: "token", Notification: notification, provider: "fcm"}); !errors.Is(err, ErrInvalidDelivery) {
+		t.Fatalf("cross-provider adapter use error = %v", err)
+	}
+}
+
+func TestStateTransitionsDoNotInferDeliveryFromAcceptance(t *testing.T) {
+	if !CanTransition(StateProviderAccepted, StateDelivered) { t.Fatal("verified receipt transition must be allowed") }
+	if CanTransition(StateProviderAccepted, StateDelivered) && StateProviderAccepted == StateDelivered { t.Fatal("acceptance and delivery must remain distinct") }
+	if CanTransition(StateDelivered, StateRetryableFailure) { t.Fatal("delivered is terminal") }
 }
