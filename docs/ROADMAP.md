@@ -32,6 +32,13 @@ Protected `main` at this documentation branch's base: `0c0bb73a5a9c0ca115871156c
 - The first exact-head Go test run exposed a nullable `provider_message_id` scan in the claim query. The query now coalesces that field, and an integration test covers idempotent enqueue replay after token revocation. Fresh PR policy run #49731037965 is pending.
 - #358 remains open for production APNs/FCM transports, operator-managed credentials, feature-gated worker-loop/runtime wiring, application enqueue API and provider-specific receipt verification. No live provider sends or delivery guarantees are claimed.
 
+### Product composition and remaining acceptance (#306)
+
+- #309 remains open: PR #339 delivered the local-only identity/bootstrap, but the live acceptance still needs a second disposable VoxPipe tenant credential and an explicit cross-tenant read-denial assertion. Two-GHif-owner isolation alone is not the full VoxPipe tenant-isolation proof.
+- #308/#310 remain open until the exact real local VoxPipe HTTP path passes with separate PostgreSQL instances, accepted-create/lost-response replay, worker/API restart recovery, cross-tenant denial, deleted-recording fencing/result invalidation and a sanitized evidence artifact. Fake-provider and HTTP-client contract tests are supporting evidence, not a substitute for this run.
+- #306 remains open for the full local product definition of done and native iOS acceptance. Keep #174, #175, #208, #68, #88, #91, #99, #109 and #192–#194 as independent gates; local Compose success does not close them.
+- Branch lifecycle: the unused #353 token-lifecycle branch was deleted after preservation checks. Superseded #358 refs and #346 predecessor refs remain only until their replacement PRs merge; GH-005 correctly blocks deleting unique work before it reaches protected main. Delete those refs after the corresponding merges, without archiving by default.
+
 ---
 
 
