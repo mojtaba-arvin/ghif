@@ -45,7 +45,7 @@ func (r *Repository) ClaimNextErasure(ctx context.Context, lease time.Duration) 
 	var job ErasureJob
 	err = tx.QueryRow(ctx, `SELECT e.id::text,e.recording_id::text,e.processing_job_id::text,
 		r.user_id::text,r.device_id::text,r.expected_size,r.expected_sha256,j.idempotency_key,
-		e.erasure_idempotency_key,COALESCE(e.provider_session_id::text,''),
+		e.erasure_idempotency_key,COALESCE(e.provider_session_id::text,j.provider_session_id::text,''),
 		COALESCE(e.provider_erasure_id::text,''),e.attempts
 		FROM recording_provider_erasure_jobs e
 		JOIN processing_jobs j ON j.id=e.processing_job_id
