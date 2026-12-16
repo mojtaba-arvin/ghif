@@ -18,6 +18,7 @@ type ErasureJob struct {
 	DeviceID                string
 	ExpectedSizeBytes       int64
 	ExpectedSHA256          string
+	ContentTypeHint         string
 	IngestionIdempotencyKey string
 	ErasureIdempotencyKey   string
 	ProviderSessionID       string
@@ -44,12 +45,13 @@ func (r *Repository) ClaimNextErasure(ctx context.Context, lease time.Duration) 
 
 	var job ErasureJob
 	err = tx.QueryRow(ctx, `SELECT e.id::text,e.recording_id::text,e.processing_job_id::text,
-		r.user_id::text,r.device_id::text,r.expected_size,r.expected_sha256,j.idempotency_key,
+		r.user_id::text,r.device_id::text,COALESCE(r.actual_size,0),COALESCE(r.sha256_hex,''),COALESCE(v.verified_content_type,''),j.idempotency_key,
 		e.erasure_idempotency_key,COALESCE(e.provider_session_id::text,j.provider_session_id::text,''),
 		COALESCE(e.provider_erasure_id::text,''),e.attempts
 		FROM recording_provider_erasure_jobs e
 		JOIN processing_jobs j ON j.id=e.processing_job_id
 		JOIN recordings r ON r.id=e.recording_id
+		LEFT JOIN recording_media_validations v ON v.recording_id=r.id
 		WHERE (
 				(e.state='pending' AND e.next_attempt_at<=now())
 				OR (e.state='running' AND e.lease_until<=now())
@@ -62,7 +64,7 @@ func (r *Repository) ClaimNextErasure(ctx context.Context, lease time.Duration) 
 		ORDER BY e.next_attempt_at,e.created_at
 		LIMIT 1 FOR UPDATE OF e SKIP LOCKED`).Scan(
 		&job.ID,&job.RecordingID,&job.ProcessingJobID,&job.UserID,&job.DeviceID,
-		&job.ExpectedSizeBytes,&job.ExpectedSHA256,&job.IngestionIdempotencyKey,
+		&job.ExpectedSizeBytes,&job.ExpectedSHA256,&job.ContentTypeHint,&job.IngestionIdempotencyKey,
 		&job.ErasureIdempotencyKey,&job.ProviderSessionID,&job.ProviderErasureID,&job.Attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if commitErr := tx.Commit(ctx); commitErr != nil {
