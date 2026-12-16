@@ -436,22 +436,28 @@ def identity() -> int:
 
 
 def capture_product_e2e_diagnostics() -> None:
-    ps = compose("ps", "-a", check=False, capture_output=True)
-    output = redact_sensitive((ps.stdout or "") + (ps.stderr or ""))
-    print("LOCAL_PRODUCT_COMPOSE_PS=" + output[-12000:])
-    for service in (
-        "ghif-worker",
-        "voxpipe-api",
-        "voxpipe-worker",
-        "voxpipe-workflow-worker",
-        "voxpipe-fault-proxy",
-    ):
-        result = compose(
-            "logs", "--no-color", "--tail=160", service,
-            check=False, capture_output=True,
-        )
-        output = redact_sensitive((result.stdout or "") + (result.stderr or ""))
-        print(f"LOCAL_PRODUCT_SERVICE_LOGS[{service}]=" + output[-16000:])
+    try:
+        ps = compose("ps", "-a", check=False, capture_output=True)
+        output = redact_sensitive((ps.stdout or "") + (ps.stderr or ""))
+        print("LOCAL_PRODUCT_COMPOSE_PS=" + output[-12000:])
+        for service in (
+            "ghif-worker",
+            "voxpipe-api",
+            "voxpipe-worker",
+            "voxpipe-workflow-worker",
+            "voxpipe-fault-proxy",
+        ):
+            try:
+                result = compose(
+                    "logs", "--no-color", "--tail=160", service,
+                    check=False, capture_output=True,
+                )
+                output = redact_sensitive((result.stdout or "") + (result.stderr or ""))
+                print(f"LOCAL_PRODUCT_SERVICE_LOGS[{service}]=" + output[-16000:])
+            except Exception as error:
+                print(f"LOCAL_PRODUCT_SERVICE_LOGS_ERROR[{service}]=" + redact_sensitive(str(error)))
+    except Exception as error:
+        print("LOCAL_PRODUCT_DIAGNOSTICS_ERROR=" + redact_sensitive(str(error)))
 
 
 def e2e() -> int:
