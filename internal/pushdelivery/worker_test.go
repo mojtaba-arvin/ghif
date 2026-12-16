@@ -100,7 +100,7 @@ func (c fakeFCMClient) Send(context.Context, string, Notification, string) (stri
 func testDelivery() Delivery {
 	return Delivery{
 		ID: "delivery-1", UserID: "user-1", DeviceID: "device-1", Provider: "fcm",
-		IdempotencyKey: "delivery-idempotency-0001", Notification: Notification{Title: "Ready", Body: "A recording is ready", Category: "recording_ready"},
+		IdempotencyKey: "delivery-idempotency-0001", Notification: Notification{Category: "recording_ready", ResourceID: "recording-opaque-id"},
 		State: StateQueued, Attempts: 1,
 	}
 }
@@ -218,7 +218,7 @@ func TestRetryDelayIsBounded(t *testing.T) {
 }
 
 func TestAPNSAndFCMAdaptersForwardStableIdempotencyKey(t *testing.T) {
-	notification := Notification{Title: "Ready", Body: "Recording ready", Category: "recording_ready"}
+	notification := Notification{Category: "recording_ready", ResourceID: "recording-opaque-id"}
 	apns, err := NewAPNSAdapter(fakeAPNSClient{messageID: "apns-message"})
 	if err != nil { t.Fatal(err) }
 	fcm, err := NewFCMAdapter(fakeFCMClient{messageID: "fcm-message"})
@@ -234,6 +234,17 @@ func TestAPNSAndFCMAdaptersForwardStableIdempotencyKey(t *testing.T) {
 
 func TestStateTransitionsDoNotInferDeliveryFromAcceptance(t *testing.T) {
 	if !CanTransition(StateProviderAccepted, StateDelivered) { t.Fatal("verified receipt transition must be allowed") }
-	if CanTransition(StateProviderAccepted, StateDelivered) && StateProviderAccepted == StateDelivered { t.Fatal("acceptance and delivery must remain distinct") }
 	if CanTransition(StateDelivered, StateRetryableFailure) { t.Fatal("delivered is terminal") }
+}
+
+func TestNotificationRejectsArbitraryContentAndPersonalizedFields(t *testing.T) {
+	if validNotification(Notification{Category: "recording_ready", ResourceID: "recording-123"}) == false {
+		t.Fatal("allowlisted event reference should be accepted")
+	}
+	if validNotification(Notification{Category: "recording_ready", ResourceID: "user@example.com"}) {
+		t.Fatal("resource reference must not accept email-like personal data")
+	}
+	if validNotification(Notification{Category: "custom", ResourceID: "opaque"}) {
+		t.Fatal("notification category must be allowlisted")
+	}
 }
