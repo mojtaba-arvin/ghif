@@ -120,7 +120,7 @@ type Store interface {
 
 type TokenSource interface {
 	Resolve(context.Context, string, string, string) (string, error)
-	Revoke(context.Context, string, string, string) error
+	RevokeIfMatches(context.Context, string, string, string, string) error
 }
 
 type RetryPolicy struct {
