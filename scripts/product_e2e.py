@@ -302,7 +302,6 @@ def verify_voxpipe_tenant_isolation(
 def verify_local_provider_erasure(recording_id: str, tenant_id: str) -> None:
     recording_uuid = str(uuid.UUID(recording_id))
     tenant_uuid = str(uuid.UUID(tenant_id))
-    session_uuid = str(uuid.UUID(session_id))
     ghif_sql = (
         "SELECT count(*)::text || '|' || "
         "count(*) FILTER (WHERE e.state='completed' AND e.provider_local_state='completed' "
@@ -348,6 +347,7 @@ def verify_local_provider_erasure(recording_id: str, tenant_id: str) -> None:
 def verify_single_durable_workflow(recording_id: str, tenant_id: str, expected_audio_digest: str, session_id: str) -> None:
     recording_uuid = str(uuid.UUID(recording_id))
     tenant_uuid = str(uuid.UUID(tenant_id))
+    session_uuid = str(uuid.UUID(session_id))
     ghif_sql = (
         "SELECT count(*), count(*) FILTER (WHERE state='succeeded' AND provider_session_id IS NOT NULL) "
         f"FROM processing_jobs WHERE recording_id='{recording_uuid}'"
