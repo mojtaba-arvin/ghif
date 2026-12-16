@@ -423,7 +423,7 @@ def verify_local_provider_erasure(
     session_id, erasure_id = ghif_erasure[2], ghif_erasure[3]
     session_uuid = str(uuid.UUID(session_id))
     erasure_uuid = str(uuid.UUID(erasure_id))
-    probe = "\\n".join((
+    probe = "\n".join((
         "import json, os, urllib.error, urllib.request",
         "base = 'http://voxpipe-api:8080/v1/erasures/' + os.environ['ERASURE_ID']",
         "def probe(token):",
