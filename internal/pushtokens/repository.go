@@ -5,7 +5,6 @@ import (
     "errors"
     "time"
 
-    "github.com/jackc/pgx/v5"
     "github.com/jackc/pgx/v5/pgconn"
     "github.com/jackc/pgx/v5/pgxpool"
 )
@@ -18,10 +17,10 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
     return &Repository{pool: pool}
 }
 
-func (r *Repository) Upsert(userID, deviceID, provider, platform string, ciphertext, tokenHash []byte) (Registration, error) {
+func (r *Repository) Upsert(ctx context.Context, userID, deviceID, provider, platform string, ciphertext, tokenHash []byte) (Registration, error) {
     var item Registration
     var revokedAt *time.Time
-    err := r.pool.QueryRow(context.Background(), `
+    err := r.pool.QueryRow(ctx, `
         INSERT INTO push_token_registrations
             (id, user_id, device_id, provider, platform, token_ciphertext, token_hash)
         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6)
@@ -46,7 +45,7 @@ func (r *Repository) Upsert(userID, deviceID, provider, platform string, ciphert
     return item, nil
 }
 
-func (r *Repository) List(userID, deviceID string) ([]Registration, error) {
+func (r *Repository) List(ctx context.Context, userID, deviceID string) ([]Registration, error) {
     rows, err := r.pool.Query(context.Background(), `
         SELECT id::text, provider, platform, created_at, updated_at, revoked_at
         FROM push_token_registrations
@@ -68,7 +67,7 @@ func (r *Repository) List(userID, deviceID string) ([]Registration, error) {
     return items, rows.Err()
 }
 
-func (r *Repository) Revoke(userID, deviceID, provider string) error {
+func (r *Repository) Revoke(ctx context.Context, userID, deviceID, provider string) error {
     tag, err := r.pool.Exec(context.Background(), `
         UPDATE push_token_registrations
         SET revoked_at = COALESCE(revoked_at, now()), updated_at = now()
@@ -84,4 +83,3 @@ func (r *Repository) Revoke(userID, deviceID, provider string) error {
 }
 
 var _ Store = (*Repository)(nil)
-var _ = pgx.ErrNoRows
