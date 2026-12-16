@@ -151,11 +151,12 @@ func (r *Repository) RetryErasure(ctx context.Context, jobID, leaseToken, code s
 	if delay < 0 {
 		delay = 0
 	}
+	nextAttempt := time.Now().UTC().Add(delay)
 	tag, err := r.pool.Exec(ctx, `UPDATE recording_provider_erasure_jobs
-		SET state='pending',last_error_code=$3,next_attempt_at=now()+$4,
+		SET state='pending',last_error_code=$3,next_attempt_at=$4,
 			lease_token=NULL,lease_until=NULL,updated_at=now()
 		WHERE id=$1 AND state='running' AND lease_token=$2`,
-		jobID,leaseToken,code,delay)
+		jobID,leaseToken,code,nextAttempt)
 	if err != nil {
 		return err
 	}
