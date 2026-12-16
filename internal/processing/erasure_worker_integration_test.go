@@ -21,6 +21,11 @@ type fakeErasureProvider struct {
 	getCalls        int
 }
 
+func (p *fakeErasureProvider) Create(ctx context.Context, request CreateRequest, idempotencyKey string) (Session, error) {
+	p.createRequests = append(p.createRequests, request)
+	return p.fakeProvider.Create(ctx, request, idempotencyKey)
+}
+
 func (p *fakeErasureProvider) RequestErasure(_ context.Context, sessionID, idempotencyKey string) (ErasureStatus, error) {
 	p.requestCalls++
 	p.requestKeys = append(p.requestKeys, idempotencyKey)
@@ -120,8 +125,10 @@ func TestErasureWorkerRetriesIdempotentlyAndRecoversAfterRestart(t *testing.T) {
 		t.Fatalf("ambiguous create/retry state session=%q erasure=%q state=%q", sessionID, erasureID, state)
 	}
 	if len(provider.createKeys) != 1 || provider.createKeys[0] != job.IdempotencyKey ||
-		provider.acceptedCreateCount != 1 || provider.finalizeCalls != 0 || len(provider.uploaded) != 0 {
-		t.Fatalf("erasure recovery did not replay the original create without uploading: %+v", provider.fakeProvider)
+		provider.acceptedCreateCount != 1 || provider.finalizeCalls != 0 || len(provider.uploaded) != 0 ||
+		len(provider.createRequests) != 1 || provider.createRequests[0].ContentTypeHint != "audio/wav" ||
+		provider.createRequests[0].SourceKind != "file_upload" {
+		t.Fatalf("erasure recovery did not replay the exact original create without uploading: %+v", provider.fakeProvider)
 	}
 
 	if _, err = pool.Exec(ctx, "UPDATE recording_provider_erasure_jobs SET next_attempt_at=now()-interval '1 second' WHERE id=$1", erasureJobID); err != nil {
