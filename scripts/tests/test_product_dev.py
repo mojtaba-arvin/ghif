@@ -270,7 +270,35 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             check=False,
             capture_output=True,
             text=True,
+            timeout=product_dev.MINIO_PULL_TIMEOUT_SECONDS,
         )
+
+    def test_minio_pull_retries_a_bounded_subprocess_timeout(self):
+        timed_out = subprocess.TimeoutExpired(
+            ["docker", "pull", product_dev.MINIO_IMAGE],
+            product_dev.MINIO_PULL_TIMEOUT_SECONDS,
+            output="partial progress",
+            stderr="connection timed out",
+        )
+        succeeded = type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        with patch.object(product_dev.subprocess, "run", side_effect=[timed_out, succeeded]) as run:
+            with patch.object(product_dev.time, "sleep") as sleep:
+                product_dev.ensure_minio_image()
+        self.assertEqual(run.call_count, 2)
+        sleep.assert_called_once_with(5)
+        self.assertEqual(run.call_args.kwargs["timeout"], product_dev.MINIO_PULL_TIMEOUT_SECONDS)
+
+    def test_minio_pull_stops_after_bounded_transient_timeouts(self):
+        timed_out = subprocess.TimeoutExpired(
+            ["docker", "pull", product_dev.MINIO_IMAGE],
+            product_dev.MINIO_PULL_TIMEOUT_SECONDS,
+            stderr="connection timed out",
+        )
+        with patch.object(product_dev.subprocess, "run", side_effect=timed_out) as run:
+            with patch.object(product_dev.time, "sleep"):
+                with self.assertRaisesRegex(RuntimeError, "after 3 bounded transient attempts"):
+                    product_dev.ensure_minio_image()
+        self.assertEqual(run.call_count, 3)
 
     def test_minio_pull_does_not_retry_non_transient_registry_errors(self):
         failed = type("Result", (), {
