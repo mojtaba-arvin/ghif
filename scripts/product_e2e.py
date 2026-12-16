@@ -2,8 +2,10 @@
 """Exercise the real local GHif -> VoxPipe -> GHif speech path."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 import os
 import secrets
 import subprocess
@@ -12,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from urllib.parse import urlencode
 import wave
 from pathlib import Path
 
@@ -584,6 +587,7 @@ def write_sanitized_evidence(transcript_characters: int) -> Path:
             "ghif-worker-restart-and-erasure-reconciliation",
             "local-source-and-derived-data-erasure",
             "ghif-result-invalidation",
+            "mobile-telemetry-ingest-idempotency-and-kpi-operator-route",
         ],
         "not_claimed": [
             "external-provider-deletion",
@@ -599,6 +603,70 @@ def write_sanitized_evidence(transcript_characters: int) -> Path:
     return destination
 
 
+def verify_mobile_telemetry_deployment(access_token: str) -> None:
+    values = product_dev.read_environment_file()
+    operator_key = values["GHIF_TELEMETRY_OPERATOR_KEY"]
+    operator_key += "=" * (-len(operator_key) % 4)
+    decoded_key = base64.urlsafe_b64decode(operator_key)
+    if len(decoded_key) != 32 or values.get("GHIF_MOBILE_TELEMETRY_ENABLED") != "true":
+        raise RuntimeError("local telemetry deployment configuration is invalid")
+    now = datetime.now(timezone.utc)
+    occurred_at = now - timedelta(seconds=2)
+    event_id = str(uuid.uuid4())
+    batch = {
+        "schema_version": 1,
+        "events": [{
+            "event_id": event_id,
+            "sequence": 1,
+            "event_type": "app_opened",
+            "occurred_at": occurred_at.isoformat().replace("+00:00", "Z"),
+            "app_version": "1.0.0",
+            "platform": "android",
+            "properties": {"launch_source": "launcher"},
+        }],
+    }
+    payload = json.dumps(batch, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    status, receipt = api_request("POST", "/v1/telemetry/events", access_token, body=payload)
+    if (
+        status != 200
+        or receipt.get("accepted_count") != 1
+        or receipt.get("duplicate_count") != 0
+        or receipt.get("events") != [{"event_id": event_id, "disposition": "accepted"}]
+    ):
+        raise RuntimeError("local telemetry ingestion did not return the exact accepted-event receipt")
+    duplicate_status, duplicate = api_request(
+        "POST", "/v1/telemetry/events", access_token, body=payload
+    )
+    if (
+        duplicate_status != 200
+        or duplicate.get("accepted_count") != 0
+        or duplicate.get("duplicate_count") != 1
+        or duplicate.get("events") != [{"event_id": event_id, "disposition": "duplicate"}]
+    ):
+        raise RuntimeError("local telemetry duplicate delivery was not idempotently acknowledged")
+    operator_token = base64.urlsafe_b64encode(decoded_key).decode("ascii").rstrip("=")
+    report_to = datetime.now(timezone.utc)
+    query = urlencode({
+        "from": (report_to - timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
+        "to": report_to.isoformat().replace("+00:00", "Z"),
+    })
+    report_status, report = api_request(
+        "GET", "/v1/telemetry/kpis?" + query, operator_token
+    )
+    results = report.get("results", [])
+    activation = next(
+        (item for item in results if item.get("metric") == "telemetry_observed_activation"),
+        None,
+    )
+    if report_status != 200 or activation is None or activation.get("source") != "client_reported":
+        raise RuntimeError("local telemetry operator KPI endpoint did not expose the synthetic activation")
+    for item in results:
+        dimensions = item.get("dimensions", {})
+        if any(key in dimensions for key in ("user_id", "device_id", "account_id", "phone_number")):
+            raise RuntimeError("local telemetry KPI report exposed a prohibited identity dimension")
+    print("verified: optional telemetry deployment, authenticated ingest, idempotent receipt and operator KPI report")
+
+
 def run() -> int:
     if not product_dev.ENV_FILE.is_file():
         raise RuntimeError("local product stack is not configured; run python3 scripts/product_dev.py up first")
@@ -611,6 +679,7 @@ def run() -> int:
         owner_id, _device_id, owner_token = product_dev.provision_test_identity(
             phone=E2E_PHONE, client_device_id=E2E_DEVICE, display_name="GHif E2E Owner"
         )
+        verify_mobile_telemetry_deployment(owner_token)
         if owner_id == product_dev.read_environment_file()["VOXPIPE_TENANT_ID"]:
             raise RuntimeError("GHif owner and VoxPipe tenant identifiers are not independent")
         recording_id, _idempotency_key = upload_recording(audio_path, duration_ms, digest, owner_token)
