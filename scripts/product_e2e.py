@@ -569,7 +569,7 @@ def run() -> int:
             f"{fault_proxy_evidence['upstream_create_requests']} upstream create calls resolving to one session,"
         )
         print("idempotent session/part/finalize retries, durable dispatch across worker restart,")
-        print("GHif cross-account read/delete denial and VoxPipe cross-tenant result-read denial,")
+        print("GHif cross-account read/delete denial and VoxPipe cross-tenant result/erasure-receipt read denial,")
         print("real local Faster-Whisper transcript, cross-owner read/delete denial, and local VoxPipe erasure.")
         print("verified: GHif remains deletion_pending until local media and VoxPipe erasure complete;")
         print("external-provider and backup-retention states remain separate and are not claimed deleted.")
