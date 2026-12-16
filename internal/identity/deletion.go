@@ -420,7 +420,7 @@ func (r *Repository) requestAccountDeletionWithReceipt(ctx context.Context, user
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO recording_provider_erasure_jobs(
 			id,recording_id,processing_job_id,provider_session_id,erasure_idempotency_key
-		) VALUES($1,$2,$3,NULLIF($4,'')::uuid,'ghif-erasure:' || $3::text)
+		) VALUES($1,$2,$3::uuid,NULLIF($4,'')::uuid,'ghif-erasure:' || $3::uuid::text)
 		ON CONFLICT(processing_job_id) DO NOTHING`, erasureRefID, ref.recordingID, ref.jobID, ref.sessionID); err != nil {
 			return fmt.Errorf("record local provider erasure dependency: %w", err)
 		}
