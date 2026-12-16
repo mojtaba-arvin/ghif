@@ -158,7 +158,6 @@ func (s *Service) encrypt(value string) ([]byte, error) {
 	return append(nonce, aead.Seal(nil, nonce, []byte(value), []byte("ghif-push-token-v1"))...), nil
 }
 
-var _ pushdelivery.TokenSource = (*Service)(nil)
 
 func decryptToken(key, ciphertext []byte) (string, error) {
 	block, err := aes.NewCipher(key)
