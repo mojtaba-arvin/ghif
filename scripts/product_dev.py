@@ -452,11 +452,15 @@ def e2e() -> int:
         )
         result_code = result.returncode
     finally:
+        proxy_removed = compose("rm", "-sf", "voxpipe-fault-proxy", check=False, capture_output=True)
         os.environ.pop("GHIF_PRODUCT_E2E", None)
         restored = compose("up", "--detach", check=False, capture_output=True)
         if restored.returncode != 0:
             output = redact_sensitive((restored.stdout or "") + (restored.stderr or ""))
             raise RuntimeError("unable to restore the default private VoxPipe Compose network: " + output[-2000:])
+        if proxy_removed.returncode != 0:
+            output = redact_sensitive((proxy_removed.stdout or "") + (proxy_removed.stderr or ""))
+            raise RuntimeError("unable to remove the temporary VoxPipe fault proxy: " + output[-2000:])
         wait_for_api()
     return result_code
 
