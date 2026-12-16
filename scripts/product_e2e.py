@@ -59,8 +59,14 @@ def api_request(
     except urllib.error.HTTPError as error:
         status = error.code
         raw = error.read(64 * 1024 + 1)
-    except (urllib.error.URLError, TimeoutError):
-        raise RuntimeError("local API request failed; inspect the local Compose services") from None
+    except urllib.error.URLError as error:
+        reason = error.reason
+        reason_text = f"{type(reason).__name__}: {reason}" if isinstance(reason, BaseException) else str(reason)
+        raise RuntimeError(
+            f"local API request to {request.host} failed ({reason_text}); inspect the local Compose services"
+        ) from None
+    except TimeoutError:
+        raise RuntimeError(f"local API request to {request.host} timed out") from None
     if len(raw) > 64 * 1024:
         raise RuntimeError("local GHif API returned an oversized response")
     if not raw:
@@ -74,6 +80,26 @@ def api_request(
     if not isinstance(value, dict):
         raise RuntimeError("local GHif API returned an unexpected response")
     return status, value
+
+
+def verify_voxpipe_debug_api() -> None:
+    request = urllib.request.Request(
+        VOXPIPE_DEBUG_BASE + "/__test__/status",
+        headers={"Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            if response.status != 200:
+                raise RuntimeError(
+                    f"VoxPipe debug API returned HTTP {response.status} at {request.host}"
+                )
+    except urllib.error.URLError as error:
+        reason = error.reason
+        reason_text = f"{type(reason).__name__}: {reason}" if isinstance(reason, BaseException) else str(reason)
+        raise RuntimeError(
+            f"VoxPipe loopback debug API is unavailable at {request.host} ({reason_text})"
+        ) from None
 
 
 def create_speech_fixture(destination: Path) -> tuple[int, str]:
@@ -687,6 +713,7 @@ def run() -> int:
         raise RuntimeError("local product stack is not configured; run python3 scripts/product_dev.py up first")
     product_dev.wait_for_api()
     wait_for_voxpipe_api()
+    verify_voxpipe_debug_api()
     wait_for_workflow_worker()
     with tempfile.TemporaryDirectory(prefix="ghif-product-e2e-") as temporary:
         audio_path = Path(temporary) / "spoken-verification.wav"
