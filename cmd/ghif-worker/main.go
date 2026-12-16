@@ -167,7 +167,7 @@ func run() error {
 	workers.Add(1)
 	go func() {
 		defer workers.Done()
-		runErasureWorkerLoop(ctx, erasureWorker, provider, cfg.ProcessingPollInterval, logger)
+		runErasureWorkerLoop(ctx, erasureWorker, cfg.ProcessingPollInterval, logger)
 	}()
 	logger.Info("ghif processing worker started",
 		"health_address", listener.Addr().String(),
@@ -242,27 +242,20 @@ func runWorkerLoop(ctx context.Context, worker processingWorker, provider provid
 	}
 }
 
-func runErasureWorkerLoop(ctx context.Context, worker *processing.ErasureWorker, provider providerHealthChecker, pollInterval time.Duration, logger interface {
+func runErasureWorkerLoop(ctx context.Context, worker *processing.ErasureWorker, pollInterval time.Duration, logger interface {
 	Info(string, ...any)
 	Error(string, ...any)
 }) {
 	for {
-		if err := provider.Check(ctx); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			logger.Error("provider erasure service is not ready", "error", err)
-		} else {
-			err := worker.RunOnce(ctx)
-			if ctx.Err() != nil {
-				return
-			}
-			if err == nil {
-				continue
-			}
-			if !errors.Is(err, processing.ErrNoErasureJob) {
-				logger.Error("provider erasure operation failed", "error", err)
-			}
+		err := worker.RunOnce(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil && !errors.Is(err, processing.ErrNoErasureJob) {
+			logger.Error("provider erasure operation failed", "error", err)
+		}
+		if err == nil {
+			continue
 		}
 		timer := time.NewTimer(pollInterval)
 		select {
