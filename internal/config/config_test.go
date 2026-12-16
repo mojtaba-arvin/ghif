@@ -575,19 +575,19 @@ func TestParseRemoteVaultReceiptKeys(t *testing.T) {
 
 func TestPushTokenAPIRequiresAuthenticationAndEncryptionKey(t *testing.T) {
 	tests := []struct {
-		name string
+		name   string
 		values map[string]string
 	}{
 		{
-			name: "requires authentication",
+			name:   "requires authentication",
 			values: map[string]string{"GHIF_PUSH_TOKEN_API_ENABLED": "true"},
 		},
 		{
-			name: "requires encryption key",
+			name:   "requires encryption key",
 			values: map[string]string{"GHIF_AUTH_ENABLED": "true", "GHIF_PUSH_TOKEN_API_ENABLED": "true"},
 		},
 		{
-			name: "rejects malformed encryption key",
+			name:   "rejects malformed encryption key",
 			values: map[string]string{"GHIF_PUSH_TOKEN_ENCRYPTION_KEY": "not-base64"},
 		},
 	}
