@@ -27,7 +27,8 @@ CREATE TABLE recording_provider_erasure_jobs (
     completed_at TIMESTAMPTZ,
     UNIQUE (processing_job_id),
     CHECK (provider_erasure_id IS NULL OR provider_session_id IS NOT NULL),
-    CHECK (state <> 'completed' OR (provider_local_state='completed' AND provider_erasure_id IS NOT NULL)),
+    CHECK (state <> 'completed' OR (provider_local_state='completed' AND provider_erasure_id IS NOT NULL AND completed_at IS NOT NULL)),
+    CHECK (state <> 'failed' OR last_error_code IS NOT NULL),
     CHECK (
         (state='running' AND lease_token IS NOT NULL AND lease_until IS NOT NULL)
         OR (state<>'running' AND lease_token IS NULL AND lease_until IS NULL)
