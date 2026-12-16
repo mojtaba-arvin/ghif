@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "ghif.brand-profile/v1",
+  "profileRevision": "2026.12.1",
+  "brandId": "ghif",
+  "displayName": "Ghif",
+  "platforms": {
+    "android": {
+      "applicationId": "com.mojtabaarvin.ghif"
+    },
+    "ios": {
+      "bundleIdentifier": "com.mojtabaarvin.ghif",
+      "appGroupIdentifier": "group.com.mojtabaarvin.ghif",
+      "keychainService": "com.mojtabaarvin.ghif",
+      "backgroundSessionIdentifier": "com.mojtabaarvin.ghif.background-upload"
+    }
+  },
+  "palette": {
+    "primary": "#142B3A",
+    "onPrimary": "#FFFFFF",
+    "secondary": "#27C7A5"
+  },
+  "assets": {
+    "android": {
+      "archivePath": "docs/white-label/assets/ghif-android-2026.12.1.zip",
+      "resourceDirectory": "res",
+      "sha256": "456b5bb8550ece6eb759cc3996be3983e94d2ce3ff1261b0296d41059b443195"
+    },
+    "ios": {
+      "archivePath": "docs/white-label/assets/ghif-ios-2026.12.1.zip",
+      "assetCatalogPath": "BrandAssets.xcassets",
+      "sha256": "9dd408fb954db612b066fc995c7ccc798e4b8de023a53eb90c27326d5e5e86e9"
+    }
+  },
+  "features": {
+    "identityDevice": false,
+    "telemetry": false,
+    "push": false,
+    "remoteVault": {
+      "enabled": false
+    }
+  }
+}

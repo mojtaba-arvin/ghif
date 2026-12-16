@@ -95,6 +95,10 @@ The profile and its archives are published from the same immutable Ghif Git comm
 
 ## Current publication status
 
-The schema and consumer mapping are published as scaffolding. **There is not yet a production-ready Ghif profile or distributable brand bundle.** The current repository does not establish an approved Android application ID, iOS bundle ID/App Group/Keychain/background identifiers, final palette, logo or app icon. Those values must be supplied/approved by the product owner; placeholders must not be treated as release inputs.
+The product owner delegated the product identity decision on 2026-12-16. The selected identity, candidate platform namespaces and release boundaries are recorded in [BRAND_DECISION.md](./BRAND_DECISION.md). The source mark is maintained at [assets/brand/ghif-mark.svg](../../assets/brand/ghif-mark.svg).
 
-The client build work is tracked in Android [#242](https://github.com/mojtaba-arvin/android-sim-call-recorder/issues/242) and iOS [#247](https://github.com/mojtaba-arvin/ios-sim-call-recorder/issues/247). Optional backend integrations remain gated by Ghif [#174](https://github.com/mojtaba-arvin/ghif/issues/174) and [#175](https://github.com/mojtaba-arvin/ghif/issues/175). This contract is tracked by Ghif [#208](https://github.com/mojtaba-arvin/ghif/issues/208).
+The deterministic generator at `scripts/generate_white_label_assets.py` creates Android adaptive/density launcher resources, an opaque iOS 1024×1024 app icon catalog, reproducible platform ZIP archives and the canonical `brand-profile.json` with SHA-256 digests. The dedicated workflow validates the result and publishes it to a review branch; generated binaries are not hand-edited. The profile and both archives must be committed together so consumers can pin one immutable commit.
+
+The chosen identifiers are candidate build values, not proof of Google Play or Apple Developer registration. Signing identities, store accounts and private credentials remain release-owner responsibilities. Identity/device, telemetry, push and Remote Vault default to disabled. The standalone app path remains independent.
+
+The client consumers are Android [#242](https://github.com/mojtaba-arvin/android-sim-call-recorder/issues/242) and iOS [#247](https://github.com/mojtaba-arvin/ios-sim-call-recorder/issues/247). This publication is tracked by Ghif [#208](https://github.com/mojtaba-arvin/ghif/issues/208).
