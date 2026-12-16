@@ -88,7 +88,6 @@ def main() -> None:
     android["res/values/colors.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <resources><color name="ghif_launcher_background">#142B3A</color></resources>
 """
-    android["README.txt"] = "Ghif Android launcher resources. Adaptive icon and density fallback launcher icons.\n"
 
     icon_png = png_bytes(render_icon(1024))
     icon_manifest = json.dumps({
@@ -115,7 +114,6 @@ def main() -> None:
         "BrandAssets.xcassets/AppIcon.appiconset/AppIcon.png": icon_png,
         "BrandAssets.xcassets/GhifAppIcon.appiconset/Contents.json": ghif_icon_manifest,
         "BrandAssets.xcassets/GhifAppIcon.appiconset/GhifAppIcon.png": icon_png,
-        "README.txt": "Ghif iOS AppIcon asset catalog. Universal opaque 1024x1024 PNG.\n",
     }
 
     android_archive = deterministic_zip(android)
