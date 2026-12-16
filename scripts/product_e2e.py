@@ -538,6 +538,13 @@ def run() -> int:
             deletion_status, _ = api_request("DELETE", f"/v1/recordings/{recording_id}", owner_token)
             if deletion_status != 202:
                 raise RuntimeError(f"GHif recording deletion returned HTTP {deletion_status}")
+            duplicate_deletion_status, _ = api_request(
+                "DELETE", f"/v1/recordings/{recording_id}", owner_token
+            )
+            if duplicate_deletion_status != 202:
+                raise RuntimeError(
+                    "duplicate GHif recording deletion did not reuse the existing pending operation"
+                )
             post_delete_status, _ = api_request(
                 "GET", f"/v1/recordings/{recording_id}/processing/result", owner_token
             )
@@ -570,7 +577,7 @@ def run() -> int:
         )
         print("idempotent session/part/finalize retries, durable dispatch across worker restart,")
         print("GHif cross-account read/delete denial and VoxPipe cross-tenant result/erasure-receipt read denial,")
-        print("real local Faster-Whisper transcript, cross-owner read/delete denial, and local VoxPipe erasure.")
+        print("real local Faster-Whisper transcript, cross-owner read/delete denial, duplicate deletion reuse, and local VoxPipe erasure.")
         print("verified: GHif remains deletion_pending until local media and VoxPipe erasure complete;")
         print("external-provider and backup-retention states remain separate and are not claimed deleted.")
     return 0

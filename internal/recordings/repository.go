@@ -902,10 +902,10 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 	if err != nil {
 		return err
 	}
-	if currentStatus == "deleted" {
+	if currentStatus == "deleted" || currentStatus == "deletion_pending" {
 		return tx.Commit(ctx)
 	}
-	if currentStatus != "created" && currentStatus != "uploaded" && currentStatus != "deletion_pending" {
+	if currentStatus != "created" && currentStatus != "uploaded" {
 		return ErrNotFound
 	}
 	if currentStatus == "uploaded" && objectKey == "" {
@@ -955,9 +955,6 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 		if _, err = tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1", recordingID); err != nil {
 			return err
 		}
-		return tx.Commit(ctx)
-	}
-	if currentStatus == "deletion_pending" {
 		return tx.Commit(ctx)
 	}
 	if objectKey == "" {

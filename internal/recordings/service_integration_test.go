@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -32,6 +33,15 @@ import (
 type failDeleteOnceStore struct {
 	objectstore.Store
 	fail bool
+}
+
+type countingRecordingDeletionTombstoneWriter struct {
+	calls atomic.Int32
+}
+
+func (w *countingRecordingDeletionTombstoneWriter) AppendRecordingDeleted(userID, recordingID, reasonCode string) error {
+	w.calls.Add(1)
+	return nil
 }
 
 func (s *failDeleteOnceStore) Delete(ctx context.Context, key string) error {
@@ -626,8 +636,34 @@ func TestRetentionAndCleanupRespectOperatorLegalHold(t *testing.T) {
 		t.Fatalf("retention scheduled cleanup for a held recording: %d jobs", cleanupJobs)
 	}
 
-	if err = service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID); err != nil {
+	tombstoneWriter := &countingRecordingDeletionTombstoneWriter{}
+	service.SetRecordingDeletionTombstoneWriter(tombstoneWriter)
+	startDeletes := make(chan struct{})
+	deleteErrors := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			<-startDeletes
+			deleteErrors <- service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID)
+		}()
+	}
+	close(startDeletes)
+	for i := 0; i < 2; i++ {
+		if deleteErr := <-deleteErrors; deleteErr != nil {
+			t.Fatalf("concurrent duplicate recording deletion: %v", deleteErr)
+		}
+	}
+	if got := tombstoneWriter.calls.Load(); got != 1 {
+		t.Fatalf("duplicate deletion appended %d tombstones, want one", got)
+	}
+	var erasureCount, cleanupCount int64
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_provider_erasure_jobs WHERE processing_job_id=$1", processingJobID).Scan(&erasureCount); err != nil {
 		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1", recordingID).Scan(&cleanupCount); err != nil {
+		t.Fatal(err)
+	}
+	if erasureCount != 1 || cleanupCount != 1 {
+		t.Fatalf("duplicate deletion created extra durable operations: erasure=%d cleanup=%d", erasureCount, cleanupCount)
 	}
 	if err = service.ProcessCleanup(ctx); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cleanup should remain paused while the legal hold is active, got %v", err)
