@@ -558,12 +558,27 @@ def verify_ambiguous_dispatch(attempts: int, max_attempts: int) -> dict:
 
 
 def write_sanitized_evidence(transcript_characters: int) -> Path:
-    try:
-        ghif_commit = subprocess.run(
-            ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        ghif_commit = "unavailable"
+    ghif_commit = ""
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if event_path and Path(event_path).is_file():
+        try:
+            event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+            ghif_commit = (
+                event.get("pull_request", {}).get("head", {}).get("sha")
+                or event.get("after")
+                or ""
+            )
+        except (OSError, json.JSONDecodeError):
+            ghif_commit = ""
+    if not ghif_commit:
+        ghif_commit = os.environ.get("GITHUB_SHA", "")
+    if not ghif_commit:
+        try:
+            ghif_commit = subprocess.run(
+                ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+            ).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            ghif_commit = "unavailable"
     if len(ghif_commit) != 40 or any(character not in "0123456789abcdef" for character in ghif_commit):
         ghif_commit = "unavailable"
     evidence = {
