@@ -26,6 +26,11 @@ services:
   ghif-worker:
     environment:
       GHIF_VOXPIPE_BASE_URL: http://voxpipe-fault-proxy:8080
+      GHIF_PROCESSING_POLL_INTERVAL: 1s
+      GHIF_PROCESSING_LEASE_DURATION: 1m
+      GHIF_PROCESSING_RETRY_BASE_DELAY: 1s
+      GHIF_PROCESSING_RETRY_MAX_DELAY: 5s
+      GHIF_VOXPIPE_REQUEST_TIMEOUT: 10s
     depends_on:
       ghif-postgres:
         condition: service_healthy
