@@ -21,12 +21,14 @@ Protected `main` is `69040337932ed03c3c9a0d14cb58d002dbd10b60`, merged from exac
 - Disposable local Compose deployment qualification passed on [run #49718962424](https://github.com/mojtaba-arvin/ghif/actions/runs/49718962424). Production telemetry remains opt-in and disabled unless an operator explicitly configures a deployment-managed key. Store-reported installs and APNs/FCM delivery receipts remain separate data sources.
 - GHif #175 is closed as completed.
 
-### White-label brand profile (#208) — implementation complete; production content remains owner input
+### White-label brand profile (#208) — identity decided; production asset publication in progress
 
-- Ghif schema, immutable same-commit ZIP/SHA-256 archive contract and publication validator are merged in PRs #210, #218 and #231.
-- Android profile/archive ingestion and synthetic consumer validation are merged in [Android PR #268](https://github.com/mojtaba-arvin/android-sim-call-recorder/pull/268).
-- iOS profile parsing, archive integrity/safe extraction and Info.plist mapping are merged in [iOS PR #273](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/273).
-- GHif #208 remains open only for approved production Android application ID, iOS bundle/App Group/Keychain/background-session identifiers, final display name/palette, real launcher/app-icon/logo assets and immutable Android/iOS archives with SHA-256 digests. Do not invent identifiers/assets or promote test fixtures into production.
+- The product owner delegated the identity decision on 2026-12-16. The selected brand name, positioning, palette, mark direction and candidate platform namespaces are recorded in [BRAND_DECISION.md](white-label/BRAND_DECISION.md).
+- The reviewed vector source is [ghif-mark.svg](../assets/brand/ghif-mark.svg). The deterministic Pillow generator creates Android adaptive/density launcher resources, the iOS 1024px app icon catalog, reproducible ZIP archives and the canonical profile with exact-byte SHA-256 digests.
+- The generator workflow validates the profile and publishes generated binaries to a dedicated review branch from protected main; the profile and both archives must land in the same commit.
+- Android profile/archive ingestion is merged in [Android PR #268](https://github.com/mojtaba-arvin/android-sim-call-recorder/pull/268); iOS profile/archive ingestion is merged in [iOS PR #273](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/273). Consumer verification against the real generated profile remains to be run.
+- Candidate IDs are not claimed to be registered or store-ready. Signing, store accounts and entitlement availability remain external release-owner checks. Identity/device, telemetry, push and Remote Vault stay disabled by default and cannot gate standalone recording.
+- Remaining: merge the source/generator PR, verify the generated-asset workflow, merge the generated profile/archive PR after CI, then run Android and iOS branded consumer builds against the exact pinned Ghif commit.
 
 ### Independent provider, backup and security gates
 
