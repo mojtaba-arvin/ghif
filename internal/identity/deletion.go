@@ -382,12 +382,12 @@ func (r *Repository) requestAccountDeletionWithReceipt(ctx context.Context, user
 
 	// Lock recording rows before processing jobs, matching the worker's result
 	// commit order. This serializes provider-session persistence with deletion.
-	providerRows, err := tx.Query(ctx, `SELECT j.id::text,COALESCE(j.provider_session_id::text,''),
+	providerRows, err := tx.Query(ctx, `SELECT j.id::text,rec.id::text,COALESCE(j.provider_session_id::text,''),
 		EXISTS (SELECT 1 FROM recording_retention_exceptions e
 			WHERE e.recording_id=rec.id AND e.released_at IS NULL
 				AND (e.expires_at IS NULL OR e.expires_at>now()))
 		FROM processing_jobs j JOIN recordings rec ON rec.id=j.recording_id
-		WHERE rec.user_id=$1
+		WHERE rec.user_id=$1 AND j.provider='voxpipe'
 			AND (j.provider_session_id IS NOT NULL OR j.attempts > 0)
 		ORDER BY j.id FOR UPDATE OF j`, userID)
 	if err != nil {
@@ -395,13 +395,14 @@ func (r *Repository) requestAccountDeletionWithReceipt(ctx context.Context, user
 	}
 	type providerReference struct {
 		jobID              string
+		recordingID        string
 		sessionID          string
 		retentionException bool
 	}
 	providerRefs := make([]providerReference, 0)
 	for providerRows.Next() {
 		var ref providerReference
-		if err = providerRows.Scan(&ref.jobID, &ref.sessionID, &ref.retentionException); err != nil {
+		if err = providerRows.Scan(&ref.jobID, &ref.recordingID, &ref.sessionID, &ref.retentionException); err != nil {
 			providerRows.Close()
 			return err
 		}
@@ -413,6 +414,16 @@ func (r *Repository) requestAccountDeletionWithReceipt(ctx context.Context, user
 	}
 	providerRows.Close()
 	for _, ref := range providerRefs {
+		erasureRefID, idErr := newID()
+		if idErr != nil {
+			return idErr
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO recording_provider_erasure_jobs(
+			id,recording_id,processing_job_id,provider_session_id,erasure_idempotency_key
+		) VALUES($1,$2,$3::uuid,NULLIF($4,'')::uuid,'ghif-erasure:' || $3::uuid::text)
+		ON CONFLICT(processing_job_id) DO NOTHING`, erasureRefID, ref.recordingID, ref.jobID, ref.sessionID); err != nil {
+			return fmt.Errorf("record local provider erasure dependency: %w", err)
+		}
 		refID, idErr := newID()
 		if idErr != nil {
 			return idErr

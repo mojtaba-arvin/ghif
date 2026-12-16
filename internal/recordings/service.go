@@ -361,6 +361,98 @@ func (s *Service) processCleanup(ctx context.Context, onlyRecordingID string) er
 	return nil
 }
 
+// ReconcileDeletionFinalization completes recordings whose GHif media cleanup
+// succeeded earlier but whose local VoxPipe erasure receipt arrived afterward.
+func (s *Service) ReconcileDeletionFinalization(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `SELECT rec.user_id::text,rec.device_id::text,rec.id::text
+		FROM recordings rec
+		WHERE rec.status='deletion_pending'
+			AND NOT EXISTS (
+				SELECT 1 FROM recording_cleanup_jobs j
+				WHERE j.recording_id=rec.id AND j.state<>'succeeded'
+			)
+		ORDER BY rec.updated_at
+		LIMIT 100`)
+	if err != nil {
+		return err
+	}
+	type candidate struct{ userID, deviceID, recordingID string }
+	candidates := make([]candidate, 0)
+	for rows.Next() {
+		var item candidate
+		if err = rows.Scan(&item.userID, &item.deviceID, &item.recordingID); err != nil {
+			rows.Close()
+			return err
+		}
+		candidates = append(candidates, item)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, item := range candidates {
+		if err = s.FinalizeDeletionWithoutObject(ctx, item.userID, item.deviceID, item.recordingID); err != nil &&
+			!errors.Is(err, ErrCleanupPending) && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	if _, err = s.pool.Exec(ctx, `UPDATE account_deletion_requests d SET
+		state=CASE
+			WHEN EXISTS (
+				SELECT 1 FROM recordings rec JOIN recording_retention_exceptions e ON e.recording_id=rec.id
+				WHERE rec.user_id=d.user_id AND e.released_at IS NULL
+					AND (e.expires_at IS NULL OR e.expires_at>now())
+			) THEN 'retention_exception'
+			WHEN EXISTS (
+				SELECT 1 FROM account_deletion_provider_refs p
+				WHERE p.request_id=d.id AND p.state='retention_exception'
+			) THEN 'retention_exception'
+			WHEN EXISTS (
+				SELECT 1 FROM account_deletion_provider_refs p
+				WHERE p.request_id=d.id AND p.state='pending'
+			) THEN 'provider_pending'
+			ELSE 'completed' END,
+		local_completed_at=COALESCE(local_completed_at,now()),
+		completed_at=CASE WHEN EXISTS (
+			SELECT 1 FROM recordings rec JOIN recording_retention_exceptions e ON e.recording_id=rec.id
+			WHERE rec.user_id=d.user_id AND e.released_at IS NULL
+				AND (e.expires_at IS NULL OR e.expires_at>now())
+		) OR EXISTS (
+			SELECT 1 FROM account_deletion_provider_refs p
+			WHERE p.request_id=d.id AND p.state IN ('pending','retention_exception')
+		) THEN NULL ELSE COALESCE(completed_at,now()) END
+		WHERE d.state IN ('local_cleanup_pending','retention_exception')
+			AND NOT EXISTS (
+				SELECT 1 FROM recordings rec WHERE rec.user_id=d.user_id AND rec.status<>'deleted'
+				AND NOT EXISTS (
+					SELECT 1 FROM recording_retention_exceptions e
+					WHERE e.recording_id=rec.id AND e.released_at IS NULL
+						AND (e.expires_at IS NULL OR e.expires_at>now())
+				)
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM recording_cleanup_jobs j JOIN recordings rec ON rec.id=j.recording_id
+				WHERE rec.user_id=d.user_id AND j.state<>'succeeded'
+				AND NOT EXISTS (
+					SELECT 1 FROM recording_retention_exceptions e
+					WHERE e.recording_id=rec.id AND e.released_at IS NULL
+						AND (e.expires_at IS NULL OR e.expires_at>now())
+				)
+			)`); err != nil {
+		return err
+	}
+	if _, err = s.pool.Exec(ctx, `UPDATE users u SET deletion_state=d.state,phone_e164=NULL,
+		deletion_completed_at=CASE WHEN d.state='completed' THEN COALESCE(u.deletion_completed_at,now()) ELSE NULL END,
+		updated_at=now()
+		FROM account_deletion_requests d
+		WHERE d.user_id=u.id AND u.deletion_state IN ('local_cleanup_pending','retention_exception')
+			AND d.state IN ('retention_exception','provider_pending','completed')`); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (s *Service) RecoverFinalizations(ctx context.Context) error {
 	rows, err := s.pool.Query(ctx, `SELECT user_id::text,device_id::text,id::text FROM upload_sessions
 		WHERE status='finalizing' AND finalize_lease_until<=now() ORDER BY updated_at LIMIT 10`)
@@ -417,6 +509,9 @@ func (s *Service) RunWorkers(ctx context.Context, logger *slog.Logger) {
 				}
 				break
 			}
+		}
+		if err := s.ReconcileDeletionFinalization(ctx); err != nil && logger != nil {
+			logger.Warn("recording deletion finalization recovery failed")
 		}
 		select {
 		case <-ctx.Done():

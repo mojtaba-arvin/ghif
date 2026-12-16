@@ -1,0 +1,49 @@
+services:
+  voxpipe-api:
+
+  # Bound both GHif and VoxPipe leases so restart recovery is observable in E2E.
+  voxpipe-workflow-worker:
+    environment:
+      VOXPIPE_WORKFLOW_LEASE_SECONDS: "60"
+      VOXPIPE_WORKFLOW_POLL_INTERVAL_SECONDS: "1"
+
+  voxpipe-fault-proxy:
+    image: python:3.13-alpine
+    command: ["python3", "-u", "/app/voxpipe_fault_proxy.py"]
+    environment:
+      VOXPIPE_UPSTREAM_HOST: voxpipe-api
+      VOXPIPE_UPSTREAM_PORT: "8080"
+      VOXPIPE_DROP_FIRST_CREATE_RESPONSE: "1"
+    volumes:
+      - ./scripts/voxpipe_fault_proxy.py:/app/voxpipe_fault_proxy.py:ro
+    depends_on:
+      voxpipe-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/__test__/status', timeout=2).read()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    networks: [ghif-voxpipe]
+
+  ghif-worker:
+    environment:
+      GHIF_VOXPIPE_BASE_URL: http://voxpipe-fault-proxy:8080
+      GHIF_PRODUCT_E2E: "1"
+      GHIF_PROCESSING_POLL_INTERVAL: 1s
+      GHIF_PROCESSING_LEASE_DURATION: 1m
+      GHIF_PROCESSING_RETRY_BASE_DELAY: 1s
+      GHIF_PROCESSING_RETRY_MAX_DELAY: 5s
+      GHIF_VOXPIPE_REQUEST_TIMEOUT: 10s
+    depends_on:
+      ghif-postgres:
+        condition: service_healthy
+      ghif-minio-ready:
+        condition: service_completed_successfully
+      voxpipe-api:
+        condition: service_healthy
+      voxpipe-workflow-worker:
+        condition: service_healthy
+      voxpipe-fault-proxy:
+        condition: service_healthy

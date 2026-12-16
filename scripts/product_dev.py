@@ -36,11 +36,13 @@ REQUIRED_ENV = {
     "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY", "GHIF_AUTH_ACCESS_TOKEN_KEY_ID",
     "GHIF_AUTH_ISSUER", "GHIF_AUTH_AUDIENCE", "GHIF_RUNTIME_MODE",
     "GHIF_AUTH_ENABLED", "GHIF_OTP_PROVIDER", "GHIF_LOCAL_OTP_FILE",
+    "GHIF_MOBILE_TELEMETRY_ENABLED", "GHIF_TELEMETRY_OPERATOR_KEY",
     "GHIF_VOXPIPE_BASE_URL", "GHIF_VOXPIPE_LOCAL_BEARER_TOKEN",
     "GHIF_VOXPIPE_LOCAL_TENANT_ID", "VOXPIPE_TENANT_ID",
     "POSTGRES_PASSWORD", "APP_DB_PASSWORD", "TENANT_ID", "API_TOKEN_HASHES",
     "VOXPIPE_POSTGRES_PASSWORD", "VOXPIPE_APP_DB_PASSWORD",
-    "VOXPIPE_API_TOKEN_HASHES",
+    "VOXPIPE_API_TOKEN_HASHES", "VOXPIPE_ISOLATION_TENANT_ID",
+    "VOXPIPE_ISOLATION_BEARER_TOKEN",
 }
 
 
@@ -48,13 +50,22 @@ def _b64secret() -> str:
     return base64.b64encode(secrets.token_bytes(32)).decode("ascii")
 
 
+def _b64urlsecret() -> str:
+    return base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii").rstrip("=")
+
+
 def generate_environment() -> dict[str, str]:
     service_token = secrets.token_urlsafe(48)
     tenant_id = str(uuid.uuid4())
+    isolation_token = secrets.token_urlsafe(48)
+    isolation_tenant_id = str(uuid.uuid4())
     voxpipe_postgres_password = secrets.token_urlsafe(32)
     voxpipe_app_db_password = secrets.token_urlsafe(32)
     token_digest = hashlib.sha256(service_token.encode("utf-8")).hexdigest()
-    api_token_hashes = f"{token_digest}:{tenant_id}:ingestion:read,ingestion:write,transcript:result:read"
+    isolation_digest = hashlib.sha256(isolation_token.encode("utf-8")).hexdigest()
+    primary_grant = f"{token_digest}:{tenant_id}:ingestion:read,ingestion:write,ingestion:erase,transcript:result:read"
+    isolation_grant = f"{isolation_digest}:{isolation_tenant_id}:ingestion:read,transcript:result:read"
+    api_token_hashes = f"{primary_grant};{isolation_grant}"
     return {
         "GHIF_POSTGRES_PASSWORD": secrets.token_urlsafe(32),
         "GHIF_MINIO_ROOT_USER": "ghif-local",
@@ -67,12 +78,16 @@ def generate_environment() -> dict[str, str]:
         "GHIF_AUTH_AUDIENCE": "ghif-api",
         "GHIF_RUNTIME_MODE": "local",
         "GHIF_AUTH_ENABLED": "true",
+        "GHIF_MOBILE_TELEMETRY_ENABLED": "true",
+        "GHIF_TELEMETRY_OPERATOR_KEY": _b64urlsecret(),
         "GHIF_OTP_PROVIDER": "local",
         "GHIF_LOCAL_OTP_FILE": "/run/ghif-dev/otp.json",
         "GHIF_VOXPIPE_BASE_URL": "http://voxpipe-api:8080",
         "GHIF_VOXPIPE_LOCAL_BEARER_TOKEN": service_token,
         "GHIF_VOXPIPE_LOCAL_TENANT_ID": tenant_id,
         "VOXPIPE_TENANT_ID": tenant_id,
+        "VOXPIPE_ISOLATION_TENANT_ID": isolation_tenant_id,
+        "VOXPIPE_ISOLATION_BEARER_TOKEN": isolation_token,
         # Compose interpolates the upstream VoxPipe file before applying product overrides.
         # These aliases satisfy its required placeholders; the actual services still receive
         # the explicitly namespaced values below and retain independent credentials.
@@ -89,30 +104,43 @@ def generate_environment() -> dict[str, str]:
 def validate_environment(values: dict[str, str]) -> None:
     try:
         tenant_id = str(uuid.UUID(values["VOXPIPE_TENANT_ID"]))
+        isolation_tenant_id = str(uuid.UUID(values["VOXPIPE_ISOLATION_TENANT_ID"]))
         service_token = values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"]
+        isolation_token = values["VOXPIPE_ISOLATION_BEARER_TOKEN"]
         digest = hashlib.sha256(service_token.encode("utf-8")).hexdigest()
-        expected_grant = f"{digest}:{tenant_id}:ingestion:read,ingestion:write,transcript:result:read"
+        isolation_digest = hashlib.sha256(isolation_token.encode("utf-8")).hexdigest()
+        primary_grant = f"{digest}:{tenant_id}:ingestion:read,ingestion:write,ingestion:erase,transcript:result:read"
+        isolation_grant = f"{isolation_digest}:{isolation_tenant_id}:ingestion:read,transcript:result:read"
+        expected_grants = f"{primary_grant};{isolation_grant}"
         for key in (
             "GHIF_AUTH_OTP_PEPPER", "GHIF_AUTH_REFRESH_PEPPER",
             "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY",
         ):
             if len(base64.b64decode(values[key], validate=True)) != 32:
                 raise ValueError
+        telemetry_key = values["GHIF_TELEMETRY_OPERATOR_KEY"]
+        telemetry_key += "=" * (-len(telemetry_key) % 4)
+        if len(base64.urlsafe_b64decode(telemetry_key)) != 32:
+            raise ValueError
     except (KeyError, ValueError, TypeError):
         raise RuntimeError("local product secrets or tenant mapping are invalid") from None
     if (
         values.get("GHIF_RUNTIME_MODE") != "local"
         or values.get("GHIF_OTP_PROVIDER") != "local"
         or values.get("GHIF_AUTH_ENABLED") != "true"
+        or values.get("GHIF_MOBILE_TELEMETRY_ENABLED") != "true"
         or values.get("GHIF_LOCAL_OTP_FILE") != "/run/ghif-dev/otp.json"
         or values.get("GHIF_VOXPIPE_BASE_URL") != "http://voxpipe-api:8080"
         or values.get("GHIF_VOXPIPE_LOCAL_TENANT_ID") != tenant_id
         or values.get("POSTGRES_PASSWORD") != values.get("VOXPIPE_POSTGRES_PASSWORD")
         or values.get("APP_DB_PASSWORD") != values.get("VOXPIPE_APP_DB_PASSWORD")
         or values.get("TENANT_ID") != tenant_id
-        or values.get("API_TOKEN_HASHES") != expected_grant
-        or values.get("VOXPIPE_API_TOKEN_HASHES") != expected_grant
+        or values.get("API_TOKEN_HASHES") != expected_grants
+        or values.get("VOXPIPE_API_TOKEN_HASHES") != expected_grants
+        or isolation_tenant_id == tenant_id
         or len(service_token) < 32
+        or len(isolation_token) < 32
+        or isolation_token == service_token
     ):
         raise RuntimeError("local product environment failed its local-only and least-privilege checks")
 
@@ -161,9 +189,18 @@ def compose(
 ):
     if not env_file.is_file():
         raise RuntimeError("local product environment is missing; run product_dev.py up first")
+    compose_files = [COMPOSE_FILE]
+    if os.environ.get("GHIF_PRODUCT_E2E") == "1":
+        e2e_compose_file = ROOT / "compose.product.e2e.yaml"
+        if not e2e_compose_file.is_file():
+            raise RuntimeError("local E2E Compose override is missing")
+        compose_files.append(e2e_compose_file)
+    command = ["docker", "compose", "--env-file", str(env_file)]
+    for compose_file in compose_files:
+        command.extend(["-f", str(compose_file)])
+    command.extend(arguments)
     return subprocess.run(
-        ["docker", "compose", "--env-file", str(env_file), "-f", str(COMPOSE_FILE), *arguments],
-        cwd=ROOT, check=check, capture_output=capture_output, text=capture_output,
+        command, cwd=ROOT, check=check, capture_output=capture_output, text=capture_output,
     )
 
 
@@ -424,15 +461,69 @@ def identity() -> int:
     return 0
 
 
+def capture_product_e2e_diagnostics() -> None:
+    try:
+        config = compose("config", "--format", "json", check=False, capture_output=True)
+        try:
+            services = json.loads(config.stdout or "{}").get("services", {})
+            ports = services.get("voxpipe-api", {}).get("ports", [])
+            print("LOCAL_PRODUCT_E2E_VOXPIPE_API_PORTS=" + json.dumps(ports, sort_keys=True))
+        except (ValueError, AttributeError, TypeError):
+            print("LOCAL_PRODUCT_E2E_COMPOSE_CONFIG=unavailable")
+        ps = compose("ps", "-a", check=False, capture_output=True)
+        output = redact_sensitive((ps.stdout or "") + (ps.stderr or ""))
+        print("LOCAL_PRODUCT_COMPOSE_PS=" + output[-12000:])
+        for service in (
+            "ghif-worker",
+            "voxpipe-api",
+            "voxpipe-worker",
+            "voxpipe-workflow-worker",
+            "voxpipe-fault-proxy",
+        ):
+            try:
+                result = compose(
+                    "logs", "--no-color", "--tail=160", service,
+                    check=False, capture_output=True,
+                )
+                output = redact_sensitive((result.stdout or "") + (result.stderr or ""))
+                print(f"LOCAL_PRODUCT_SERVICE_LOGS[{service}]=" + output[-16000:])
+            except Exception as error:
+                print(f"LOCAL_PRODUCT_SERVICE_LOGS_ERROR[{service}]=" + redact_sensitive(str(error)))
+    except Exception as error:
+        print("LOCAL_PRODUCT_DIAGNOSTICS_ERROR=" + redact_sensitive(str(error)))
+
+
 def e2e() -> int:
     if not ENV_FILE.is_file():
         raise RuntimeError("local product environment is missing; run product_dev.py up first")
-    result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "product_e2e.py")],
-        cwd=ROOT,
-        check=False,
-    )
-    return result.returncode
+    read_environment_file(ENV_FILE)
+    os.environ["GHIF_PRODUCT_E2E"] = "1"
+    result_code = 1
+    try:
+        compose("rm", "-sf", "voxpipe-fault-proxy", check=False, capture_output=True)
+        compose("up", "--detach", "--wait", "--force-recreate", "voxpipe-api", "voxpipe-fault-proxy")
+        wait_for_api()
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "product_e2e.py")],
+            cwd=ROOT,
+            check=False,
+            env=os.environ.copy(),
+        )
+        result_code = result.returncode
+    finally:
+        if result_code != 0:
+            capture_product_e2e_diagnostics()
+        proxy_removed = compose("rm", "-sf", "voxpipe-fault-proxy", check=False, capture_output=True)
+        os.environ.pop("GHIF_PRODUCT_E2E", None)
+        restored = compose("up", "--detach", check=False, capture_output=True)
+        if restored.returncode != 0:
+            output = redact_sensitive((restored.stdout or "") + (restored.stderr or ""))
+            raise RuntimeError("unable to restore the default private VoxPipe Compose network: " + output[-2000:])
+        if proxy_removed.returncode != 0:
+            output = redact_sensitive((proxy_removed.stdout or "") + (proxy_removed.stderr or ""))
+            raise RuntimeError("unable to remove the temporary VoxPipe fault proxy: " + output[-2000:])
+        wait_for_api()
+    return result_code
 
 
 def mobile() -> int:

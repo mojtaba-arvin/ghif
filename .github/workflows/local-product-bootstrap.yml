@@ -6,8 +6,10 @@ on:
     paths:
       - ".github/workflows/local-product-bootstrap.yml"
       - "compose.product.yaml"
+      - "compose.product.e2e.yaml"
       - "scripts/product_dev.py"
       - "scripts/product_e2e.py"
+      - "scripts/voxpipe_fault_proxy.py"
       - "scripts/tests/test_product_dev.py"
       - "docs/LOCAL_DEVELOPMENT.md"
       - "docs/operations/local-product-quickstart.md"
@@ -17,8 +19,10 @@ on:
     branches: [main]
     paths:
       - "compose.product.yaml"
+      - "compose.product.e2e.yaml"
       - "scripts/product_dev.py"
       - "scripts/product_e2e.py"
+      - "scripts/voxpipe_fault_proxy.py"
       - "scripts/tests/test_product_dev.py"
       - "docs/LOCAL_DEVELOPMENT.md"
       - "docs/operations/local-product-quickstart.md"
@@ -41,7 +45,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Compile local bootstrap and E2E runner
-        run: python -m py_compile scripts/product_dev.py scripts/product_e2e.py
+        run: python -m py_compile scripts/product_dev.py scripts/product_e2e.py scripts/voxpipe_fault_proxy.py
       - name: Test disposable secrets, OTP handling and tenant mapping
         run: python -m unittest scripts.tests.test_product_dev -v
 
@@ -60,7 +64,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mojtaba-arvin/voxpipe
-          ref: 970f5ee143fa267ae90a9bb54bb53f7b345aa7e1
+          ref: 1b5c16fc2e5d12cccbf26ba88b2aa9243b127ec0
           path: voxpipe
           persist-credentials: false
       - name: Set up Python
@@ -69,10 +73,21 @@ jobs:
           python-version: "3.13"
       - name: Start the disposable product stack
         working-directory: ghif
+        env:
+          GHIF_PRODUCT_E2E: "1"
         run: python3 scripts/product_dev.py up
       - name: Exercise real local speech processing through GHif
         working-directory: ghif
-        run: python3 scripts/product_e2e.py
+        run: python3 scripts/product_dev.py e2e
+      - name: Upload sanitized real-service acceptance evidence
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ghif-local-voxpipe-acceptance
+          path: ghif/.artifacts/local-product-e2e-evidence.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Capture local worker diagnostics on failure
         if: failure()
         working-directory: ghif

@@ -263,6 +263,9 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.VoxPipeAudience = strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_AUDIENCE"))
 	cfg.VoxPipeScope = strings.TrimSpace(valueOr(getenv("GHIF_VOXPIPE_OIDC_SCOPE"), cfg.VoxPipeScope))
 	runtimeMode := cfg.RuntimeMode
+	// The fault proxy is accepted only for the disposable local E2E worker.
+	e2eFaultProxyAllowed := strings.TrimSpace(getenv("GHIF_PRODUCT_E2E")) == "1" &&
+		cfg.VoxPipeBaseURL == "http://voxpipe-fault-proxy:8080"
 	cfg.VoxPipeBearerToken = strings.TrimSpace(getenv("GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"))
 	if cfg.VoxPipeBearerToken != "" {
 		cfg.VoxPipeTenantID = strings.TrimSpace(getenv("GHIF_VOXPIPE_LOCAL_TENANT_ID"))
@@ -270,8 +273,8 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("GHIF_VOXPIPE_LOCAL_BEARER_TOKEN is accepted only when GHIF_RUNTIME_MODE=local")
 		}
 		if len(cfg.VoxPipeBearerToken) < 32 || !validUUID(cfg.VoxPipeTenantID) ||
-			cfg.VoxPipeBaseURL != "http://voxpipe-api:8080" {
-			return Config{}, fmt.Errorf("local VoxPipe auth requires a generated token, explicit tenant UUID and the private voxpipe-api service URL")
+			(cfg.VoxPipeBaseURL != "http://voxpipe-api:8080" && !e2eFaultProxyAllowed) {
+			return Config{}, fmt.Errorf("local VoxPipe auth requires a generated token, explicit tenant UUID and the private voxpipe-api service URL (or the explicit E2E fault proxy)")
 		}
 		if cfg.VoxPipeTokenURL != "" || cfg.VoxPipeClientID != "" || cfg.VoxPipeClientSecret != "" ||
 			cfg.VoxPipeIssuer != "" || cfg.VoxPipeAudience != "" || strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_TENANT_ID")) != "" {
@@ -294,7 +297,8 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		if cfg.VoxPipeLocalMode {
 			if runtimeMode != "local" || cfg.VoxPipeBearerToken == "" ||
-				cfg.VoxPipeBaseURL != "http://voxpipe-api:8080" || !validUUID(cfg.VoxPipeTenantID) {
+				(cfg.VoxPipeBaseURL != "http://voxpipe-api:8080" && !e2eFaultProxyAllowed) ||
+				!validUUID(cfg.VoxPipeTenantID) {
 				return Config{}, fmt.Errorf("local VoxPipe authentication requires GHIF_RUNTIME_MODE=local, an ephemeral bearer token and explicit tenant UUID mapping")
 			}
 		} else if cfg.VoxPipeBaseURL == "" || cfg.VoxPipeTokenURL == "" || cfg.VoxPipeClientID == "" ||
@@ -303,7 +307,7 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("processing requires GHIF_VOXPIPE_BASE_URL and an OIDC client credential with explicit issuer, audience and tenant UUID mapping")
 		}
 		if !validIngestionScopes(cfg.VoxPipeScope) {
-			return Config{}, fmt.Errorf("GHIF_VOXPIPE_OIDC_SCOPE must contain exactly ingestion:read, ingestion:write and transcript:result:read")
+			return Config{}, fmt.Errorf("GHIF_VOXPIPE_OIDC_SCOPE must contain ingestion:read, ingestion:write and transcript:result:read; ingestion:erase is optional and operator-managed")
 		}
 		if cfg.ProcessingLeaseDuration <= cfg.VoxPipeRequestTimeout+30*time.Second {
 			return Config{}, fmt.Errorf("GHIF_PROCESSING_LEASE_DURATION must exceed GHIF_VOXPIPE_REQUEST_TIMEOUT by at least 30s")
@@ -542,7 +546,7 @@ func validUUID(value string) bool {
 
 func validIngestionScopes(value string) bool {
 	scopes := strings.Fields(value)
-	if len(scopes) != 3 {
+	if len(scopes) != 3 && len(scopes) != 4 {
 		return false
 	}
 	seen := map[string]bool{}
@@ -550,9 +554,15 @@ func validIngestionScopes(value string) bool {
 		if seen[scope] {
 			return false
 		}
+		switch scope {
+		case "ingestion:read", "ingestion:write", "transcript:result:read", "ingestion:erase":
+		default:
+			return false
+		}
 		seen[scope] = true
 	}
-	return seen["ingestion:read"] && seen["ingestion:write"] && seen["transcript:result:read"]
+	required := seen["ingestion:read"] && seen["ingestion:write"] && seen["transcript:result:read"]
+	return required && (len(scopes) == 3 || seen["ingestion:erase"])
 }
 
 func valueOr(value, fallback string) string {

@@ -122,9 +122,12 @@ func (t *Target) Snapshot(ctx context.Context) (tombstones.RestoreSnapshot, erro
 	}
 	recordRows, err := tx.Query(ctx, "SELECT r.id::text,r.user_id::text,r.device_id::text,COALESCE(r.object_key,''),r.status,"+
 		"(SELECT count(*) FROM processing_results pr WHERE pr.recording_id=r.id),"+
-		"(SELECT count(*) FROM processing_jobs j WHERE j.recording_id=r.id "+
+		"(SELECT count(*) FROM processing_jobs j "+
+		"LEFT JOIN recording_provider_erasure_jobs e ON e.processing_job_id=j.id "+
+		"WHERE j.recording_id=r.id AND j.provider='voxpipe' "+
 		"AND (j.provider_session_id IS NOT NULL OR j.attempts>0) "+
-		"AND NOT EXISTS (SELECT 1 FROM account_deletion_provider_refs p WHERE p.processing_job_id=j.id AND p.state='completed')) "+
+		"AND (e.id IS NULL OR e.state<>'completed' OR EXISTS (SELECT 1 FROM account_deletion_provider_refs p "+
+		"WHERE p.processing_job_id=j.id AND p.state<>'completed'))) "+
 		"FROM recordings r ORDER BY r.id")
 	if err != nil {
 		return tombstones.RestoreSnapshot{}, fmt.Errorf("read restore recording references: %w", err)
@@ -340,9 +343,11 @@ func (t *Target) Summary(ctx context.Context, plan tombstones.ReadOnlyPlan) (tom
 	for recordingID := range recordingIDs {
 		var count int
 		if err := t.pool.QueryRow(ctx, "SELECT count(*) FROM processing_jobs j "+
-			"LEFT JOIN account_deletion_provider_refs p ON p.processing_job_id=j.id "+
-			"WHERE j.recording_id=$1 AND (j.provider_session_id IS NOT NULL OR j.attempts>0) "+
-			"AND (p.id IS NULL OR p.state='pending')", recordingID).Scan(&count); err != nil {
+			"LEFT JOIN recording_provider_erasure_jobs e ON e.processing_job_id=j.id "+
+			"WHERE j.recording_id=$1 AND j.provider='voxpipe' "+
+			"AND (j.provider_session_id IS NOT NULL OR j.attempts>0) "+
+			"AND (e.id IS NULL OR e.state<>'completed' OR EXISTS (SELECT 1 FROM account_deletion_provider_refs p "+
+			"WHERE p.processing_job_id=j.id AND p.state<>'completed'))", recordingID).Scan(&count); err != nil {
 			return tombstones.ApplyTargetSummary{}, err
 		}
 		pending += count
@@ -351,7 +356,7 @@ func (t *Target) Summary(ctx context.Context, plan tombstones.ReadOnlyPlan) (tom
 		var count int
 		if err := t.pool.QueryRow(ctx, "SELECT count(*) FROM account_deletion_provider_refs p "+
 			"JOIN account_deletion_requests d ON d.id=p.request_id "+
-			"WHERE d.user_id=$1 AND p.processing_job_id IS NULL AND p.state='pending'", userID).Scan(&count); err != nil {
+			"WHERE d.user_id=$1 AND p.processing_job_id IS NULL AND p.state<>'completed'", userID).Scan(&count); err != nil {
 			return tombstones.ApplyTargetSummary{}, err
 		}
 		pending += count
@@ -441,6 +446,9 @@ func (t *Target) cleanupRecording(ctx context.Context, action tombstones.PlanAct
 		return tombstones.ApplyActionResult{}, err
 	}
 	if status == "deleted" {
+		if err = t.verifyRecordingCleanup(ctx, action.RecordingRef); err != nil {
+			return tombstones.ApplyActionResult{}, fmt.Errorf("verify existing recording deletion: %w", err)
+		}
 		return tombstones.ApplyActionResult{Result: "already_applied"}, nil
 	}
 	if _, active := t.activeHoldForRecording(record.id); active {
@@ -712,15 +720,18 @@ func (t *Target) verifyRecordingCleanup(ctx context.Context, recordingRef string
 		return err
 	}
 	partRows.Close()
-	if status == "deletion_pending" {
-		var providerPending int
-		if err = t.pool.QueryRow(ctx, "SELECT count(*) FROM processing_jobs j LEFT JOIN account_deletion_provider_refs p ON p.processing_job_id=j.id "+
-			"WHERE j.recording_id=$1 AND (j.provider_session_id IS NOT NULL OR j.attempts>0) AND (p.id IS NULL OR p.state='pending')", record.id).Scan(&providerPending); err != nil {
-			return err
-		}
-		if providerPending == 0 {
-			return errors.New("recording remains deletion_pending without a provider erasure dependency")
-		}
+	var providerPending int
+	if err = t.pool.QueryRow(ctx, "SELECT count(*) FROM processing_jobs j "+
+		"LEFT JOIN recording_provider_erasure_jobs e ON e.processing_job_id=j.id "+
+		"WHERE j.recording_id=$1 AND j.provider='voxpipe' "+
+		"AND (j.provider_session_id IS NOT NULL OR j.attempts>0) AND (e.id IS NULL OR e.state<>'completed')", record.id).Scan(&providerPending); err != nil {
+		return err
+	}
+	if status == "deleted" && providerPending > 0 {
+		return errors.New("recording was marked deleted before VoxPipe local erasure completed")
+	}
+	if status == "deletion_pending" && providerPending == 0 {
+		return errors.New("recording remains deletion_pending without a local provider erasure dependency")
 	}
 	return nil
 }

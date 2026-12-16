@@ -45,6 +45,18 @@ func TestVoxPipeClientAllowsOnlyExplicitLocalProductHTTP(t *testing.T) {
 		t.Fatal("private product HTTP must be rejected without the explicit local-only flag")
 	}
 	if _, err = NewVoxPipeClient(VoxPipeConfig{
+		BaseURL: "http://voxpipe-fault-proxy:8080", BearerToken: "ephemeral-local-token",
+		AllowInsecureHTTP: true, RequestTimeout: time.Second, MaxResponseBytes: 1024,
+	}); err != nil {
+		t.Fatalf("explicit E2E-only fault proxy was rejected: %v", err)
+	}
+	if _, err = NewVoxPipeClient(VoxPipeConfig{
+		BaseURL: "http://voxpipe-fault-proxy:8080", BearerToken: "ephemeral-local-token",
+		RequestTimeout: time.Second, MaxResponseBytes: 1024,
+	}); err == nil {
+		t.Fatal("fault proxy HTTP must be rejected without the explicit local-only flag")
+	}
+	if _, err = NewVoxPipeClient(VoxPipeConfig{
 		BaseURL: "http://external.example.invalid:8080", BearerToken: "ephemeral-local-token",
 		AllowInsecureHTTP: true, RequestTimeout: time.Second, MaxResponseBytes: 1024,
 	}); err == nil {
