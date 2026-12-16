@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # The build image is pinned by digest; TARGETARCH lets BuildKit produce amd64 and arm64 binaries.
-FROM --platform=$BUILDPLATFORM golang:1.24.0-bookworm@sha256:b970e6d47c09fdd34179acef5c4fecaf6410f0b597a759733b3cbea04b4e604a AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
 WORKDIR /src
 ARG TARGETARCH
 ARG VCS_REF=unknown
