@@ -3,29 +3,30 @@ package pushdelivery
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
 type State string
 
 const (
-	StateQueued            State = "queued"
-	StateSubmitted         State = "submitted"
-	StateProviderAccepted  State = "provider_accepted"
-	StateDelivered         State = "delivered"
-	StateRetryableFailure  State = "retryable_failure"
-	StatePermanentFailure  State = "permanent_failure"
-	StateUnregistered      State = "unregistered"
-	StateUnknown           State = "unknown"
+	StateQueued           State = "queued"
+	StateSubmitted        State = "submitted"
+	StateProviderAccepted State = "provider_accepted"
+	StateDelivered        State = "delivered"
+	StateRetryableFailure State = "retryable_failure"
+	StatePermanentFailure State = "permanent_failure"
+	StateUnregistered     State = "unregistered"
+	StateUnknown          State = "unknown"
 )
 
 var (
-	ErrNoWork            = errors.New("no push delivery work available")
-	ErrUnregistered      = errors.New("push token registration is unavailable")
-	ErrDuplicateReceipt  = errors.New("duplicate push delivery receipt")
-	ErrReceiptConflict   = errors.New("push delivery receipt conflicts with an earlier event")
-	ErrInvalidDelivery   = errors.New("invalid push delivery")
-	ErrInvalidReceipt    = errors.New("invalid push delivery receipt")
+	ErrNoWork           = errors.New("no push delivery work available")
+	ErrUnregistered     = errors.New("push token registration is unavailable")
+	ErrDuplicateReceipt = errors.New("duplicate push delivery receipt")
+	ErrReceiptConflict  = errors.New("push delivery receipt conflicts with an earlier event")
+	ErrInvalidDelivery  = errors.New("invalid push delivery")
+	ErrInvalidReceipt   = errors.New("invalid push delivery receipt")
 )
 
 type Notification struct {
@@ -44,7 +45,7 @@ type Delivery struct {
 	Notification      Notification
 	State             State
 	ProviderMessageID string
-	Attempts           int
+	Attempts          int
 }
 
 type SendRequest struct {
@@ -52,6 +53,14 @@ type SendRequest struct {
 	IdempotencyKey string
 	Token          string
 	Notification   Notification
+	provider       string
+}
+
+func (r SendRequest) Provider() string {
+	if r.DeliveryID == "" || r.IdempotencyKey == "" || r.Token == "" {
+		return ""
+	}
+	return r.provider
 }
 
 type Submission struct {
@@ -112,4 +121,40 @@ type TokenSource interface {
 type RetryPolicy struct {
 	BaseDelay time.Duration
 	MaxDelay  time.Duration
+}
+
+func validNotification(value Notification) bool {
+	if strings.TrimSpace(value.Title) == "" || len(value.Title) > 128 ||
+		strings.TrimSpace(value.Body) == "" || len(value.Body) > 1024 ||
+		strings.TrimSpace(value.Category) == "" || len(value.Category) > 64 ||
+		len(value.Data) > 16 {
+		return false
+	}
+	for key, item := range value.Data {
+		if strings.TrimSpace(key) == "" || len(key) > 64 || len(item) > 256 ||
+			strings.ContainsAny(key, "\r\n") || strings.ContainsAny(item, "\r\n") {
+			return false
+		}
+	}
+	return true
+}
+
+func CanTransition(from, to State) bool {
+	switch from {
+	case StateQueued:
+		return to == StateSubmitted || to == StatePermanentFailure || to == StateUnregistered
+	case StateSubmitted:
+		return to == StateProviderAccepted || to == StateRetryableFailure ||
+			to == StatePermanentFailure || to == StateUnregistered || to == StateUnknown
+	case StateRetryableFailure:
+		return to == StateSubmitted || to == StatePermanentFailure ||
+			to == StateUnregistered || to == StateUnknown
+	case StateProviderAccepted:
+		return to == StateDelivered || to == StatePermanentFailure ||
+			to == StateUnregistered || to == StateUnknown
+	case StateUnknown:
+		return to == StateDelivered || to == StatePermanentFailure || to == StateUnregistered
+	default:
+		return false
+	}
 }
