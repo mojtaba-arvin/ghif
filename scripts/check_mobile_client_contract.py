@@ -18,6 +18,8 @@ REQUIRED_OPERATIONS = {
     "/v1/auth/logout": {"post": "logoutCurrentSession"},
     "/v1/devices": {"get": "listDevices", "post": "registerDevice"},
     "/v1/devices/{deviceID}": {"delete": "revokeDevice"},
+    "/v1/push-tokens": {"get": "listPushTokenRegistrations", "post": "registerOrRotatePushToken"},
+    "/v1/push-tokens/{provider}": {"delete": "revokePushToken"},
     "/v1/account": {"delete": "requestAccountDeletion"},
     "/v1/account/deletion": {"get": "getAccountDeletionStatus"},
     "/v1/recordings/uploads": {"post": "createRecordingUpload"},
@@ -97,6 +99,7 @@ def validate(root: Path) -> dict[str, int | str]:
     fixture_path = root / "tests/fixtures/mobile-client-api-v1.json"
     handler_paths = [
         root / "internal/identity/http.go",
+        root / "internal/pushtokens/http.go",
         root / "internal/recordings/http.go",
         root / "internal/processing/http.go",
         root / "cmd/ghif/main.go",
