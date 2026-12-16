@@ -5,7 +5,6 @@ on:
     types: [opened, synchronize, reopened]
     branches: [main, "build/issue-307-product-stack-v2"]
     paths:
-      - ".github/workflows/local-product-e2e.yml"
       - "compose.product.yaml"
       - "compose.product.e2e.yaml"
       - "scripts/product_dev.py"
