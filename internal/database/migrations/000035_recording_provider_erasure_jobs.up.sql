@@ -77,7 +77,7 @@ SELECT gen_random_uuid(),p.object_key,u.recording_id,p.id,'pending'
 FROM upload_parts p
 JOIN upload_sessions u ON u.id=p.session_id
 JOIN recordings r ON r.id=u.recording_id
-WHERE r.status='deletion_pending' AND p.status IN ('pending','stored','failed')
+WHERE r.status='deletion_pending' AND p.status IN ('pending','stored','cleanup_pending')
 ON CONFLICT(object_key) DO NOTHING;
 
 UPDATE upload_parts p
@@ -85,7 +85,7 @@ SET status='cleanup_pending'
 FROM upload_sessions u
 JOIN recordings r ON r.id=u.recording_id
 WHERE p.session_id=u.id AND r.status='deletion_pending'
-    AND p.status IN ('pending','stored','failed');
+    AND p.status IN ('pending','stored');
 
 UPDATE account_deletion_requests d
 SET state='local_cleanup_pending',local_completed_at=NULL,completed_at=NULL
