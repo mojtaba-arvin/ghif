@@ -1,44 +1,47 @@
 # Ghif roadmap (2026-12)
 
-## Live audit correction — 2026-12-16 (mobile telemetry, brand profile and local erasure)
+## Live audit correction — 2026-12-16 (local product, erasure and native acceptance)
 
-Protected `main` at this documentation branch's base: `0c0bb73a5a9c0ca115871156c7eb5b45d1d27ff4`.
+Protected `main` is `69040337932ed03c3c9a0d14cb58d002dbd10b60`, merged from exact tested PR #359 head `3a0a8c8478726f98bb1e63716ec5ad0183f0da21`.
+
+### Local GHif + VoxPipe product acceptance — backend complete
+
+- [GHif PR #359](https://github.com/mojtaba-arvin/ghif/pull/359) merged as `69040337932ed03c3c9a0d14cb58d002dbd10b60`. All six exact-head required workflows passed: policy, Go/race, Compose, container images, Identity, Receipt/Cursor and Remote Vault live conformance.
+- The real local GHif + VoxPipe E2E passed on the exact PR head in [run #49742516715](https://github.com/mojtaba-arvin/ghif/actions/runs/49742516715). It produced a real local Faster-Whisper transcript; verified independent Ghif account/VoxPipe tenant IDs; proved cross-account and cross-tenant result/erasure-receipt denial; exercised an accepted VoxPipe create whose response was dropped, a retryable 503, bounded retry (5/5), stable idempotency key and two upstream create calls resolving to one session; and proved idempotent upload/session/part/finalize retries plus durable dispatch across worker restart.
+- The same E2E proved duplicate deletion reuses one durable operation and the recording remains `deletion_pending` until GHif media cleanup and local VoxPipe erasure are both verified. Sanitized evidence was uploaded as [artifact #16973417111](https://github.com/mojtaba-arvin/ghif/actions/runs/49742516715/artifacts/16973417111); disposable containers, databases, volumes and local secrets were removed.
+- GHif #307 (product Compose), #309 (disposable identity/tenant bootstrap), #311 (quickstart), #308 (VoxPipe worker integration) and #346 (local erasure orchestration) are closed as completed. GHif #310 remains open only until the native iOS Simulator E2E passes and publishes sanitized evidence. Backend acceptance criteria for #310 are now evidenced by run #49742516715.
+- Android native E2E is implemented and merged in [Android PR #307](https://github.com/mojtaba-arvin/android-sim-call-recorder/pull/307); its exact-head emulator product E2E passed in [run #49611417152](https://github.com/mojtaba-arvin/android-sim-call-recorder/actions/runs/49611417152), with artifact #16913133888. Android #243 remains open for its independent production brand-profile/asset and optional capability gates; app-layer E2E does not claim physical SIM capture.
+- iOS native E2E is implemented in [iOS PR #290](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/290). The current live Simulator workflow [run #49742793827](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/49742793827) is running against the integrated local backend; Release Preflight [run #49742818478](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/49742818478) has completed policy, Swift, backend, Terraform and audio-analyzer jobs successfully while simulator XCTest jobs are running. Keep iOS #248, PR #290, GHif #310 and this epic open until live Simulator assertions and sanitized evidence pass.
+- GHif #306 remains open until iOS native acceptance completes. The only non-main branch is `docs/issue-306-roadmap-refresh`, which carries this documentation-only PR #367; after its merge, only protected `main` should remain.
 
 ### Mobile telemetry (#175) — completed
 
 - Stable telemetry contract v1.0.0 is published by PR #337 at immutable source commit `80f78050beb83106b81dbf93b3643e326742db3c`.
-- Android exact-version consumer pin/conformance is merged in [android-sim-call-recorder PR #312](https://github.com/mojtaba-arvin/android-sim-call-recorder/pull/312); iOS exact-version consumer pin/conformance is merged in [ios-sim-call-recorder PR #291](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/291).
-- Disposable local Compose deployment qualification passed on [Ghif PR #359 run #49718962424](https://github.com/mojtaba-arvin/ghif/actions/runs/49718962424): optional telemetry enabled only in the isolated test stack with an ephemeral 32-byte operator key; synthetic authenticated `app_opened`, duplicate idempotency and operator-protected aggregate KPI projection passed without identity dimensions.
-- Ghif #175 is closed as completed. Production telemetry remains opt-in and disabled unless an operator explicitly configures a deployment-managed key. Store-reported installs and APNs/FCM delivery receipts remain separate data sources and are not claimed by telemetry v1.0.0.
+- Android exact-version consumer pin/conformance is merged in [Android PR #312](https://github.com/mojtaba-arvin/android-sim-call-recorder/pull/312); iOS exact-version consumer pin/conformance is merged in [iOS PR #291](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/291).
+- Disposable local Compose deployment qualification passed on [run #49718962424](https://github.com/mojtaba-arvin/ghif/actions/runs/49718962424). Production telemetry remains opt-in and disabled unless an operator explicitly configures a deployment-managed key. Store-reported installs and APNs/FCM delivery receipts remain separate data sources.
+- GHif #175 is closed as completed.
 
 ### White-label brand profile (#208) — implementation complete; production content remains owner input
 
 - Ghif schema, immutable same-commit ZIP/SHA-256 archive contract and publication validator are merged in PRs #210, #218 and #231.
 - Android profile/archive ingestion and synthetic consumer validation are merged in [Android PR #268](https://github.com/mojtaba-arvin/android-sim-call-recorder/pull/268).
 - iOS profile parsing, archive integrity/safe extraction and Info.plist mapping are merged in [iOS PR #273](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/273).
-- No additional backend/schema work is justified. Ghif #208 remains open only for approved production Android application ID, iOS bundle/App Group/Keychain/background-session identifiers, final display name/palette, real launcher/app-icon/logo assets and immutable Android/iOS archives with their SHA-256 digests. Keep standalone defaults and branded release gates closed until those values/assets are approved; do not promote test fixtures or invented placeholders.
+- GHif #208 remains open only for approved production Android application ID, iOS bundle/App Group/Keychain/background-session identifiers, final display name/palette, real launcher/app-icon/logo assets and immutable Android/iOS archives with SHA-256 digests. Do not invent identifiers/assets or promote test fixtures into production.
 
-### Cross-service local erasure (#346) — exact-head acceptance in progress
+### Independent provider, backup and security gates
 
-- Ghif PR #359 is at head `11b9a766ca82723836ea609701b01d258cd84c6a`, originally based on protected main `0c0bb73a5a9c0ca115871156c7eb5b45d1d27ff4`. Main advanced to `d3001abb4b982ca97751a84e76442f130a6f0d63` when PR #363 merged, so #359 is one commit behind and must be updated through GH-020 before merge.
-- VoxPipe's PostgreSQL timestamp wire-format defect is fixed and merged by [VoxPipe PR #498](https://github.com/mojtaba-arvin/voxpipe/pull/498), merge commit `1b5c16fc2e5d12cccbf26ba88b2aa9243b127ec0`. It scans `timestamptz` and emits UTC RFC3339Nano while preserving nullable `completed_at`. PR #495 was superseded and closed unmerged.
-- Earlier E2E runs exposed harness-only issues: the fault proxy had to be recreated before worker restart, and host publication of the private VoxPipe API debug port was unreliable despite a valid Compose config. The final design removes that host-port dependency: the VoxPipe API remains private, and tenant-scoped erasure receipt checks execute from `voxpipe-fault-proxy` over the internal `ghif-voxpipe` network.
-- Fresh exact-head run #49735699889 is queued on the private-network implementation. Product Compose Contract #49735699759 is validating that only GHif API is host-exposed and VoxPipe API remains private. Keep #346 and PR #359 open until local POST/GET erasure, ambiguous-create replay, restart/retry, cross-tenant denial and recording cleanup pass on this exact head, then update the branch to current main and rerun required checks.
-- Local completion is not provider-side deletion or backup expiry; those remain governed by Ghif #68.
+- GHif #91 remains the operator-controlled credentialed external VoxPipe dispatch/retrieval/restart/revocation acceptance. Local CI does not claim this.
+- GHif #68 remains the evidence boundary for provider-side retention/deletion, backup expiry and legal holds. Local VoxPipe erasure is not provider or historical-backup erasure.
+- Remote Vault/security gates #99, #109 and #192–#194 remain separate contract/operational acceptance work. Do not let optional Remote Vault work block the local self-hosted recording path or claim stable-v1 acceptance without the complete shared live-vector suites.
+- Push token registration/lifecycle is implemented in Ghif PRs #356/#357 and merged in #363; provider delivery and authoritative APNs/FCM receipts remain optional operator-managed capability, not implied by token registration.
 
-### Push delivery (#358) — merged
+### Branch lifecycle
 
-- Ghif PRs #356/#357 implement and test the optional APNs/FCM token-registration lifecycle.
-- Ghif PR #363 is merged as `d3001abb4b982ca97751a84e76442f130a6f0d63`; issue #358 is closed as completed.
-- The merged provider-neutral lifecycle includes a PostgreSQL outbox/receipt repository, lease fencing, bounded retry, receipt replay/race handling, privacy-limited payloads, idempotent enqueue replay after token revocation, device-scoped token resolution and exact-token hash invalidation. Delayed receipts cannot revoke a rotated registration.
-- Provider acceptance is not device delivery. Live provider credentials and sends remain operator-managed and were not required for software conformance; the worker is an independent optional path, not part of synchronous recording/upload/processing/deletion.
+- PR #359 merged after exact-head validation; its product branch was automatically removed. The sole active non-main ref is `docs/issue-306-roadmap-refresh` for this documentation-only PR #367; no product implementation branches remain.
+- Two superseded local-erasure/VoxPipe-erasure predecessor branches were deleted through SHA-guarded GH-005 operations after their unique paths were compared against the replacement implementation in PR #359.
+- Do not retain obsolete branches or archive/provenance them by default. Keep a branch only while it carries active, not-yet-integrated work.
 
-### Product composition and remaining acceptance (#306)
 
-- #309 remains open until the real local E2E proves a second disposable VoxPipe tenant credential and explicit cross-tenant read denial; two-GHif-owner isolation alone is insufficient.
-- #308/#310 remain open until the exact real local VoxPipe HTTP path passes with separate PostgreSQL instances, accepted-create/lost-response replay, worker/API restart recovery, cross-tenant denial, deleted-recording fencing/result invalidation and a sanitized evidence artifact. Fake-provider and HTTP-client contract tests are supporting evidence, not a substitute for this run.
-- #306 remains open for the full local product definition of done and native iOS acceptance. #174, #175 and #88 are closed; #208, #68, #91, #99, #109 and #192–#194 remain independent open gates. Local Compose success does not close them.
-- Branch lifecycle: the unused #353 token-lifecycle branch was deleted after preservation checks. The #358 replacement PR has now merged, so its two superseded refs are eligible for GH-005 deletion. #346 predecessor refs remain until PR #359 merges; GH-005 correctly blocks deleting unique work before it reaches protected main. Delete refs after the corresponding merges, without archiving by default.
 ---
 
 
