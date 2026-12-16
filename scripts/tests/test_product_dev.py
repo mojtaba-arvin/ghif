@@ -14,7 +14,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import product_dev
+from scripts import product_dev, product_e2e
 
 
 class ReadyResponse:
@@ -332,3 +332,30 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VoxPipeTenantScopedEvidenceTests(unittest.TestCase):
+    def test_database_evidence_sets_tenant_context_in_the_same_transaction(self):
+        tenant_id = str(uuid.uuid4())
+        completed = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout=f"{tenant_id}\\n1\\n",
+            stderr="",
+        )
+        with patch.object(product_dev, "compose", return_value=completed) as compose:
+            result = product_e2e.voxpipe_tenant_query(
+                tenant_id, "SELECT count(*) FROM ingestion_sessions"
+            )
+
+        self.assertEqual(result, "1")
+        arguments = compose.call_args.args
+        statement = arguments[-1]
+        self.assertIn("BEGIN;", statement)
+        self.assertIn(
+            f"set_config('voxpipe.tenant_id', '{tenant_id}', true)",
+            statement,
+        )
+        self.assertIn("SELECT count(*) FROM ingestion_sessions;", statement)
+        self.assertIn("COMMIT;", statement)
+        self.assertIn("ON_ERROR_STOP=1", arguments)
