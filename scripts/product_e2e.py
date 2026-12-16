@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import secrets
+import subprocess
 import tempfile
 import time
 import urllib.error
@@ -528,6 +530,51 @@ def verify_ambiguous_dispatch(attempts: int, max_attempts: int) -> dict:
     return status
 
 
+def write_sanitized_evidence(transcript_characters: int) -> Path:
+    try:
+        ghif_commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        ghif_commit = "unavailable"
+    if len(ghif_commit) != 40 or any(character not in "0123456789abcdef" for character in ghif_commit):
+        ghif_commit = "unavailable"
+    evidence = {
+        "schema_version": 1,
+        "result": "passed",
+        "integration": "real-local-ghif-voxpipe",
+        "ghif_commit": ghif_commit,
+        "voxpipe_commit": "0649f4be25cc483c86407a6cff5c6b95f0c69a2f",
+        "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
+        "fixture": "synthetic-wav",
+        "speech_runtime": "local-faster-whisper",
+        "transcript_characters": transcript_characters,
+        "verified": [
+            "ghif-authenticated-upload-and-source-checksum",
+            "voxpipe-versioned-consumer-api-dispatch",
+            "durable-idempotent-create-and-ambiguous-response-recovery",
+            "real-local-transcription-and-ghif-result-projection",
+            "voxpipe-cross-tenant-result-isolation",
+            "ghif-cross-account-read-and-delete-denial",
+            "duplicate-recording-deletion-idempotency",
+            "ghif-worker-restart-and-erasure-reconciliation",
+            "local-source-and-derived-data-erasure",
+            "ghif-result-invalidation",
+        ],
+        "not_claimed": [
+            "external-provider-deletion",
+            "historical-backup-expiry",
+            "production-provider-delivery",
+        ],
+        "sensitive_material_included": False,
+    }
+    destination = Path(".artifacts") / "local-product-e2e-evidence.json"
+    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    destination.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    destination.chmod(0o600)
+    return destination
+
+
 def run() -> int:
     if not product_dev.ENV_FILE.is_file():
         raise RuntimeError("local product stack is not configured; run python3 scripts/product_dev.py up first")
@@ -623,6 +670,8 @@ def run() -> int:
         print("idempotent session/part/finalize retries, durable dispatch across worker restart,")
         print("GHif cross-account read/delete denial and VoxPipe cross-tenant result/erasure-receipt read denial,")
         print("real local Faster-Whisper transcript, cross-owner read/delete denial, duplicate deletion reuse, and local VoxPipe erasure.")
+        evidence_path = write_sanitized_evidence(len(result["result"]["text"]))
+        print(f"sanitized_evidence={evidence_path}")
         print("verified: GHif remains deletion_pending until local media and VoxPipe erasure complete;")
         print("external-provider and backup-retention states remain separate and are not claimed deleted.")
     return 0
