@@ -49,13 +49,13 @@ func (w *ErasureWorker) RunOnce(ctx context.Context) error {
 		return w.repository.RetryErasure(ctx, job.ID, job.LeaseToken, "recording_retention_hold", w.config.Retry.MaxDelay)
 	}
 	if job.ProviderSessionID == "" {
-		if job.ExpectedSizeBytes < 1 || !validDigest(job.ExpectedSHA256) {
+		if job.ExpectedSizeBytes < 1 || !validDigest(job.ExpectedSHA256) || job.ContentTypeHint == "" {
 			return w.repository.FailErasure(ctx, job.ID, job.LeaseToken, "recording_metadata_invalid")
 		}
 		session, createErr := w.provider.Create(ctx, CreateRequest{
 			ExpectedSizeBytes: job.ExpectedSizeBytes,
 			ExpectedSHA256:    strings.ToLower(job.ExpectedSHA256),
-			ContentTypeHint:   "audio/wav",
+			ContentTypeHint:   job.ContentTypeHint,
 			SourceKind:        "file_upload",
 		}, job.IngestionIdempotencyKey)
 		if createErr != nil {
