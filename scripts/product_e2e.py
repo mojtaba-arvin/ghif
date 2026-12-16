@@ -31,9 +31,6 @@ E2E_PHONE = "+12025550124"
 ISOLATION_PHONE = "+12025550125"
 E2E_DEVICE = "ghif-local-e2e-device-v1"
 ISOLATION_DEVICE = "ghif-local-e2e-isolation-device-v1"
-VOXPIPE_DEBUG_BASE = "http://127.0.0.1:18081"
-
-
 def api_request(
     method: str,
     path: str,
@@ -80,26 +77,6 @@ def api_request(
     if not isinstance(value, dict):
         raise RuntimeError("local GHif API returned an unexpected response")
     return status, value
-
-
-def verify_voxpipe_debug_api() -> None:
-    request = urllib.request.Request(
-        VOXPIPE_DEBUG_BASE + "/__test__/status",
-        headers={"Accept": "application/json"},
-        method="GET",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            if response.status != 200:
-                raise RuntimeError(
-                    f"VoxPipe debug API returned HTTP {response.status} at {request.host}"
-                )
-    except urllib.error.URLError as error:
-        reason = error.reason
-        reason_text = f"{type(reason).__name__}: {reason}" if isinstance(reason, BaseException) else str(reason)
-        raise RuntimeError(
-            f"VoxPipe loopback debug API is unavailable at {request.host} ({reason_text})"
-        ) from None
 
 
 def create_speech_fixture(destination: Path) -> tuple[int, str]:
@@ -446,16 +423,40 @@ def verify_local_provider_erasure(
     session_id, erasure_id = ghif_erasure[2], ghif_erasure[3]
     session_uuid = str(uuid.UUID(session_id))
     erasure_uuid = str(uuid.UUID(erasure_id))
-    own_erasure_status, own_erasure = api_request(
-        "GET", f"/v1/erasures/{erasure_uuid}", primary_token,
-        base_url=VOXPIPE_DEBUG_BASE,
+    probe = "\\n".join((
+        "import json, os, urllib.error, urllib.request",
+        "base = 'http://voxpipe-api:8080/v1/erasures/' + os.environ['ERASURE_ID']",
+        "def probe(token):",
+        "    request = urllib.request.Request(base, headers={'Accept': 'application/json', 'Authorization': 'Bearer ' + token})",
+        "    try:",
+        "        with urllib.request.urlopen(request, timeout=20) as response:",
+        "            raw = response.read(65537)",
+        "            return response.status, json.loads(raw) if raw and len(raw) <= 65536 else {}",
+        "    except urllib.error.HTTPError as error:",
+        "        raw = error.read(65537)",
+        "        return error.code, json.loads(raw) if raw and len(raw) <= 65536 else {}",
+        "print(json.dumps({'primary': probe(os.environ['PRIMARY_TOKEN']), 'other': probe(os.environ['ISOLATION_TOKEN'])}))",
+    ))
+    probe_result = product_dev.compose(
+        "exec", "-T",
+        "-e", f"ERASURE_ID={erasure_uuid}",
+        "-e", f"PRIMARY_TOKEN={primary_token}",
+        "-e", f"ISOLATION_TOKEN={isolation_token}",
+        "voxpipe-fault-proxy", "python3", "-c", probe,
+        check=False, capture_output=True,
     )
+    if probe_result.returncode != 0:
+        output = product_dev.redact_sensitive((probe_result.stdout or "") + (probe_result.stderr or ""))
+        raise RuntimeError("in-network VoxPipe erasure probe failed: " + output[-2000:])
+    try:
+        erasure_evidence = json.loads(probe_result.stdout.strip())
+        own_erasure_status = int(erasure_evidence["primary"][0])
+        own_erasure = erasure_evidence["primary"][1]
+        other_erasure_status = int(erasure_evidence["other"][0])
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+        raise RuntimeError("in-network VoxPipe erasure probe returned invalid sanitized evidence") from None
     if own_erasure_status != 200 or own_erasure.get("local_state") != "completed":
         raise RuntimeError(f"the primary VoxPipe tenant could not read its completed erasure: HTTP {own_erasure_status}")
-    other_erasure_status, _ = api_request(
-        "GET", f"/v1/erasures/{erasure_uuid}", isolation_token,
-        base_url=VOXPIPE_DEBUG_BASE,
-    )
     if other_erasure_status != 404:
         raise RuntimeError(
             "a different VoxPipe tenant could access the primary tenant's erasure receipt "
@@ -713,7 +714,6 @@ def run() -> int:
         raise RuntimeError("local product stack is not configured; run python3 scripts/product_dev.py up first")
     product_dev.wait_for_api()
     wait_for_voxpipe_api()
-    verify_voxpipe_debug_api()
     wait_for_workflow_worker()
     with tempfile.TemporaryDirectory(prefix="ghif-product-e2e-") as temporary:
         audio_path = Path(temporary) / "spoken-verification.wav"
