@@ -261,16 +261,17 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
                         with patch.object(product_dev.subprocess, "run", return_value=script_result) as run:
                             with patch("sys.argv", ["product_dev.py", "e2e"]):
                                 self.assertEqual(product_dev.main(), 17)
-            self.assertEqual(compose.call_count, 10)
-            self.assertEqual(compose_modes, ["1"] * 9 + [None])
+            self.assertEqual(compose.call_count, 11)
+            self.assertEqual(compose_modes, ["1"] * 10 + [None])
             self.assertEqual(compose.call_args_list[0].args, ("rm", "-sf", "voxpipe-fault-proxy"))
             self.assertEqual(compose.call_args_list[1].args, ("up", "--detach", "--wait", "--force-recreate", "voxpipe-api", "voxpipe-fault-proxy"))
-            self.assertEqual(compose.call_args_list[2].args, ("ps", "-a"))
+            self.assertEqual(compose.call_args_list[2].args, ("config", "--format", "json"))
+            self.assertEqual(compose.call_args_list[3].args, ("ps", "-a"))
             self.assertEqual(
-                compose.call_args_list[3].args[:4],
+                compose.call_args_list[4].args[:4],
                 ("logs", "--no-color", "--tail=160", "ghif-worker"),
             )
-            self.assertEqual(compose.call_args_list[8].args, ("rm", "-sf", "voxpipe-fault-proxy"))
+            self.assertEqual(compose.call_args_list[9].args, ("rm", "-sf", "voxpipe-fault-proxy"))
             self.assertEqual(run.call_args.args[0][-1], str(product_dev.ROOT / "scripts" / "product_e2e.py"))
             self.assertEqual(run.call_args.kwargs["env"]["GHIF_PRODUCT_E2E"], "1")
             self.assertNotIn("GHIF_PRODUCT_E2E", os.environ)
