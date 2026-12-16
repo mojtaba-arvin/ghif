@@ -3,6 +3,7 @@ package pushtokens
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mojtaba-arvin/ghif/internal/database"
+	"github.com/mojtaba-arvin/ghif/internal/pushdelivery"
 )
 
 func pushTokenTestDB(t *testing.T) (context.Context, *pgxpool.Pool) {
@@ -163,5 +165,35 @@ func TestPushTokenRegistrationIsScopedEncryptedReplaceableAndRevokedWithDevice(t
 	}
 	if ownerCount != 0 {
 		t.Fatalf("account deletion left %d push token registrations", ownerCount)
+	}
+}
+
+
+func TestPushTokenServiceResolvesOnlyActiveDeviceTokenForDeliveryWorker(t *testing.T) {
+	ctx, pool := pushTokenTestDB(t)
+	ownerID, deviceID := insertPushTokenSubject(t, ctx, pool, "android")
+	otherOwnerID, _ := insertPushTokenSubject(t, ctx, pool, "android")
+	repository := NewRepository(pool)
+	key := []byte("0123456789abcdef0123456789abcdef")
+	service, err := NewService(repository, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawToken := "fcm-delivery-worker-token-012345"
+	if _, err = service.Register(ctx, ownerID, deviceID, "fcm", "android", rawToken); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := service.Resolve(ctx, ownerID, deviceID, "fcm")
+	if err != nil || resolved != rawToken {
+		t.Fatalf("owner token resolution = %q, err=%v", resolved, err)
+	}
+	if _, err = service.Resolve(ctx, otherOwnerID, deviceID, "fcm"); !errors.Is(err, pushdelivery.ErrUnregistered) {
+		t.Fatalf("cross-owner token resolution = %v", err)
+	}
+	if err = service.Revoke(ctx, ownerID, deviceID, "fcm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Resolve(ctx, ownerID, deviceID, "fcm"); !errors.Is(err, pushdelivery.ErrUnregistered) {
+		t.Fatalf("revoked token resolution = %v", err)
 	}
 }
