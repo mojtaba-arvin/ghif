@@ -257,9 +257,10 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
                         with patch.object(product_dev.subprocess, "run", return_value=script_result) as run:
                             with patch("sys.argv", ["product_dev.py", "e2e"]):
                                 self.assertEqual(product_dev.main(), 17)
-            self.assertEqual(compose.call_count, 3)
-            self.assertEqual(compose_modes, ["1", "1", None])
-            self.assertEqual(compose.call_args_list[1].args, ("rm", "-sf", "voxpipe-fault-proxy"))
+            self.assertEqual(compose.call_count, 4)
+            self.assertEqual(compose_modes, ["1", "1", "1", None])
+            self.assertEqual(compose.call_args_list[0].args, ("rm", "-sf", "voxpipe-fault-proxy"))
+            self.assertEqual(compose.call_args_list[2].args, ("rm", "-sf", "voxpipe-fault-proxy"))
             self.assertEqual(run.call_args.args[0][-1], str(product_dev.ROOT / "scripts" / "product_e2e.py"))
             self.assertEqual(run.call_args.kwargs["env"]["GHIF_PRODUCT_E2E"], "1")
             self.assertNotIn("GHIF_PRODUCT_E2E", os.environ)
