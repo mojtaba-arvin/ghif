@@ -336,7 +336,11 @@ def voxpipe_tenant_query(tenant_id: str, query: str) -> str:
         "-U", "voxpipe_app", "-d", "voxpipe_dev", "-Atc", statement,
         capture_output=True,
     )
-    rows = result.stdout.strip().splitlines()
+    rows = [
+        line.strip()
+        for line in result.stdout.splitlines()
+        if line.strip() and line.strip() not in {"BEGIN", "COMMIT"}
+    ]
     if not rows:
         raise RuntimeError("VoxPipe tenant-scoped verification query returned no result")
     return rows[-1]
