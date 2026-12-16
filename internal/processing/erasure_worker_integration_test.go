@@ -17,7 +17,8 @@ type fakeErasureProvider struct {
 	requestFailures  int
 	requestForbidden int
 	requestKeys      []string
-	requestCalls    int
+	requestCalls     int
+	createRequests   []CreateRequest
 	getCalls        int
 }
 
