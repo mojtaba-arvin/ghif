@@ -1,7 +1,7 @@
 # Ghif product identity
 
-**Decision date:** 2026-12-16  
-**Decision owner:** Product implementation (delegated by product owner)  
+**Decision date:** 2026-12-16
+**Decision owner:** Product implementation (delegated by product owner)
 **Brand ID:** `ghif`
 
 ## Identity
