@@ -123,7 +123,7 @@ func validErasureStatus(value ErasureStatus) bool {
 		value.State != value.LocalState ||
 		!oneOf(value.LocalState, "accepted", "in_progress", "held", "completed", "failed") ||
 		!oneOf(value.EndToEndState, "pending", "completed", "retention_exception", "failed") ||
-		!oneOf(value.ProviderState, "unknown", "pending", "not_required", "policy_opt_out_requested", "verified_deleted", "failed", "unsupported", "retained_by_policy") ||
+		!oneOf(value.ProviderState, "unknown", "pending", "retryable", "not_required", "policy_opt_out_requested", "verified_deleted", "failed", "unsupported", "retained_by_policy") ||
 		value.Attempts < 0 || value.ProviderRetention == nil ||
 		!oneOf(value.BackupRetention.State, "unknown", "pending", "expired", "retained_by_policy", "failed", "not_required") ||
 		!validErasureCode(value.BackupRetention.ReasonCode) || value.BackupRetention.EvidenceSource == "" ||
@@ -141,7 +141,7 @@ func validErasureStatus(value ErasureStatus) bool {
 	for _, event := range value.ProviderRetention {
 		if event.Provider == "" ||
 			!oneOf(event.DataCategory, "audio_transcript_content", "request_metadata", "summarized_usage", "external_provider_data", "all_provider_data") ||
-			!oneOf(event.Status, "not_required", "policy_opt_out_requested", "pending", "verified_deleted", "failed", "unsupported", "retained_by_policy") ||
+			!oneOf(event.Status, "not_required", "policy_opt_out_requested", "accepted", "pending", "retryable", "verified_deleted", "failed", "unsupported", "retained_by_policy") ||
 			!validErasureCode(event.ReasonCode) || event.EvidenceSource == "" {
 			return false
 		}
