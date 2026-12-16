@@ -104,6 +104,10 @@ type ReceiptVerifier interface {
 	Verify(context.Context, Receipt) (VerifiedReceipt, error)
 }
 
+type Enqueuer interface {
+	Enqueue(context.Context, string, string, string, string, Notification) (Delivery, error)
+}
+
 type Store interface {
 	Claim(context.Context, string, time.Duration) (Delivery, string, error)
 	MarkAccepted(context.Context, string, string, string) error
