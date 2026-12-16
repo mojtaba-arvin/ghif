@@ -323,6 +323,25 @@ def verify_voxpipe_tenant_isolation(
             f"(HTTP {other_status})"
         )
 
+def voxpipe_tenant_query(tenant_id: str, query: str) -> str:
+    tenant_uuid = str(uuid.UUID(tenant_id))
+    statement = (
+        "BEGIN; "
+        f"SELECT set_config('voxpipe.tenant_id', '{tenant_uuid}', true); "
+        f"{query.rstrip(';')}; "
+        "COMMIT;"
+    )
+    result = product_dev.compose(
+        "exec", "-T", "voxpipe-postgres", "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1",
+        "-U", "voxpipe_app", "-d", "voxpipe_dev", "-Atc", statement,
+        capture_output=True,
+    )
+    rows = result.stdout.strip().splitlines()
+    if not rows:
+        raise RuntimeError("VoxPipe tenant-scoped verification query returned no result")
+    return rows[-1]
+
+
 def verify_local_provider_erasure(
     recording_id: str,
     tenant_id: str,
@@ -377,10 +396,7 @@ def verify_local_provider_erasure(
         "FROM ingestion_erasures "
         f"WHERE erasure_id='{erasure_uuid}' AND tenant_id='{tenant_uuid}' AND session_id='{session_uuid}'"
     )
-    voxpipe_erasure = product_dev.compose(
-        "exec", "-T", "voxpipe-postgres", "psql", "-U", "voxpipe_app", "-d", "voxpipe_dev", "-Atc", voxpipe_sql,
-        capture_output=True,
-    ).stdout.strip()
+    voxpipe_erasure = voxpipe_tenant_query(tenant_uuid, voxpipe_sql)
     if voxpipe_erasure != "1|1|1|1":
         raise RuntimeError(
             "VoxPipe did not verify completed tenant-scoped local erasure and removal of active asset/workflow rows: "
@@ -436,14 +452,8 @@ def verify_single_durable_workflow(
         "exec", "-T", "ghif-postgres", "psql", "-U", "ghif", "-d", "ghif", "-Atc", audio_hash_sql,
         capture_output=True,
     ).stdout.strip()
-    voxpipe_sessions = product_dev.compose(
-        "exec", "-T", "voxpipe-postgres", "psql", "-U", "voxpipe_app", "-d", "voxpipe_dev", "-Atc", voxpipe_session_sql,
-        capture_output=True,
-    ).stdout.strip()
-    voxpipe_workflows = product_dev.compose(
-        "exec", "-T", "voxpipe-postgres", "psql", "-U", "voxpipe_app", "-d", "voxpipe_dev", "-Atc", voxpipe_sql,
-        capture_output=True,
-    ).stdout.strip()
+    voxpipe_sessions = voxpipe_tenant_query(tenant_uuid, voxpipe_session_sql)
+    voxpipe_workflows = voxpipe_tenant_query(tenant_uuid, voxpipe_sql)
     try:
         job_count, attempts, max_attempts, succeeded_jobs = (int(value) for value in ghif_jobs.split("|"))
     except (ValueError, TypeError):
