@@ -18,6 +18,7 @@ servers:
 tags:
   - name: Authentication
   - name: Devices
+  - name: Push Tokens
   - name: Account
   - name: Recordings
   - name: Processing
@@ -218,6 +219,69 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthError'
+  /v1/push-tokens:
+    get:
+      tags: [Push Tokens]
+      operationId: listPushTokenRegistrations
+      security: [{bearerAuth: []}]
+      summary: List push-token registrations for the authenticated installation
+      description: Returns provider/platform/state metadata only. Raw provider tokens are never returned.
+      responses:
+        '200':
+          description: Current installation's registrations
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PushTokenRegistrationList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409':
+          description: The session is not bound to an active device
+    post:
+      tags: [Push Tokens]
+      operationId: registerOrRotatePushToken
+      security: [{bearerAuth: []}]
+      summary: Register or rotate a push token for the authenticated installation
+      description: |
+        The owner and device are derived from the authenticated device-bound
+        session. The client cannot choose an account or device ID. Repeating the
+        same registration is idempotent; a new token replaces the previous token
+        for that provider and installation. Token material is encrypted at rest,
+        never echoed, and excluded from logs and telemetry. A token already bound
+        to another installation is rejected. This operation does not submit a
+        notification and does not prove provider delivery.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PushTokenRegistrationRequest'}
+      responses:
+        '200':
+          description: Registration accepted or existing registration updated
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PushTokenRegistration'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409':
+          description: Device-bound session required or token already belongs to another installation
+        '413':
+          description: Request body exceeds 16 KiB
+  /v1/push-tokens/{provider}:
+    delete:
+      tags: [Push Tokens]
+      operationId: revokePushToken
+      security: [{bearerAuth: []}]
+      summary: Revoke the current installation's token for one provider
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: {type: string, enum: [apns, fcm]}
+      responses:
+        '204': {description: Token revoked}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {description: No registration exists for this provider and installation}
+        '409': {description: Device-bound session required}
   /v1/account:
     delete:
       tags: [Account]
@@ -720,6 +784,43 @@ components:
         active:
           type: boolean
           const: true
+    PushTokenRegistrationRequest:
+      type: object
+      additionalProperties: false
+      required: [provider, platform, token]
+      properties:
+        provider: {type: string, enum: [apns, fcm]}
+        platform: {type: string, enum: [android, ios]}
+        token: {type: string, minLength: 16, maxLength: 4096}
+    PushTokenRegistration:
+      type: object
+      additionalProperties: false
+      required: [registration_id, provider, platform, state, created_at, updated_at]
+      properties:
+        registration_id: {type: string, format: uuid}
+        provider: {type: string, enum: [apns, fcm]}
+        platform: {type: string, enum: [android, ios]}
+        state: {type: string, const: registered}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    PushTokenRegistrationList:
+      type: object
+      additionalProperties: false
+      required: [registrations]
+      properties:
+        registrations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [registration_id, provider, platform, state, created_at, updated_at]
+            properties:
+              registration_id: {type: string, format: uuid}
+              provider: {type: string, enum: [apns, fcm]}
+              platform: {type: string, enum: [android, ios]}
+              state: {type: string, enum: [registered, revoked]}
+              created_at: {type: string, format: date-time}
+              updated_at: {type: string, format: date-time}
     DeviceRequest:
       type: object
       additionalProperties: false

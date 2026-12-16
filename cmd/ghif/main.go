@@ -22,6 +22,7 @@ import (
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 	"github.com/mojtaba-arvin/ghif/internal/observability"
 	"github.com/mojtaba-arvin/ghif/internal/processing"
+	"github.com/mojtaba-arvin/ghif/internal/pushtokens"
 	"github.com/mojtaba-arvin/ghif/internal/recordings"
 	"github.com/mojtaba-arvin/ghif/internal/telemetry"
 	"github.com/mojtaba-arvin/ghif/internal/tombstones"
@@ -168,6 +169,17 @@ func main() {
 		v1Routes.Handle("/v1/devices/", identityRoutes)
 		v1Routes.Handle("/v1/account", identityRoutes)
 		v1Routes.Handle("/v1/account/", identityRoutes)
+		if cfg.PushTokenAPIEnabled {
+			pushRepository := pushtokens.NewRepository(dbPool)
+			pushService, pushErr := pushtokens.NewService(pushRepository, cfg.PushTokenEncryptionKey)
+			if pushErr != nil {
+				logger.Error("push token service initialization failed", "error", pushErr)
+				os.Exit(2)
+			}
+			v1Routes.Handle("/v1/push-tokens", pushtokens.NewHTTPHandler(pushService, identityService.RequireAuth))
+			v1Routes.Handle("/v1/push-tokens/", pushtokens.NewHTTPHandler(pushService, identityService.RequireAuth))
+			logger.Info("optional mobile push-token lifecycle API enabled")
+		}
 		if cfg.MobileTelemetryEnabled {
 			initializedTelemetryRepository, telemetryErr := telemetry.NewRepository(dbPool)
 			if telemetryErr != nil {

@@ -473,6 +473,59 @@
           "total_segments": 1
         }
       }
+    },
+    {
+      "name": "push-token-register-request",
+      "path": "/v1/push-tokens",
+      "method": "post",
+      "direction": "request",
+      "body": {
+        "provider": "fcm",
+        "platform": "android",
+        "token": "fixture-only-not-a-real-token"
+      }
+    },
+    {
+      "name": "push-token-register-response",
+      "path": "/v1/push-tokens",
+      "method": "post",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "registration_id": "00000000-0000-4000-8000-000000000401",
+        "provider": "fcm",
+        "platform": "android",
+        "state": "registered",
+        "created_at": "2026-12-16T12:00:00.000Z",
+        "updated_at": "2026-12-16T12:00:00.000Z"
+      }
+    },
+    {
+      "name": "push-token-list-response",
+      "path": "/v1/push-tokens",
+      "method": "get",
+      "direction": "response",
+      "status": "200",
+      "body": {
+        "registrations": [
+          {
+            "registration_id": "00000000-0000-4000-8000-000000000401",
+            "provider": "fcm",
+            "platform": "android",
+            "state": "registered",
+            "created_at": "2026-12-16T12:00:00.000Z",
+            "updated_at": "2026-12-16T12:00:00.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "push-token-revoke-response",
+      "path": "/v1/push-tokens/{provider}",
+      "method": "delete",
+      "direction": "response",
+      "status": "204",
+      "body": null
     }
   ]
 }
