@@ -264,7 +264,7 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             self.assertEqual(compose.call_count, 10)
             self.assertEqual(compose_modes, ["1"] * 9 + [None])
             self.assertEqual(compose.call_args_list[0].args, ("rm", "-sf", "voxpipe-fault-proxy"))
-            self.assertEqual(compose.call_args_list[1].args, ("up", "--detach", "--force-recreate", "voxpipe-api", "voxpipe-fault-proxy"))
+            self.assertEqual(compose.call_args_list[1].args, ("up", "--detach", "--wait", "--force-recreate", "voxpipe-api", "voxpipe-fault-proxy"))
             self.assertEqual(compose.call_args_list[2].args, ("ps", "-a"))
             self.assertEqual(
                 compose.call_args_list[3].args[:4],
