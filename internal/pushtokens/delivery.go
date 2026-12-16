@@ -24,12 +24,8 @@ func (s *DeliveryTokenSource) Resolve(ctx context.Context, userID, deviceID, pro
 	return s.service.Resolve(ctx, userID, deviceID, provider)
 }
 
-func (s *DeliveryTokenSource) Revoke(ctx context.Context, userID, deviceID, provider string) error {
-	err := s.service.Revoke(ctx, userID, deviceID, provider)
-	if errors.Is(err, ErrNotFound) {
-		return nil
-	}
-	return err
+func (s *DeliveryTokenSource) RevokeIfMatches(ctx context.Context, userID, deviceID, provider, token string) error {
+	return s.service.RevokeIfMatches(ctx, userID, deviceID, provider, token)
 }
 
 var _ pushdelivery.TokenSource = (*DeliveryTokenSource)(nil)
