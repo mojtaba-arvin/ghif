@@ -240,7 +240,9 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
     def test_e2e_command_enables_private_override_then_restores_default_stack(self):
         with tempfile.TemporaryDirectory() as temporary:
             env_path = Path(temporary) / ".env.product.local"
-            env_path.write_text("LOCAL=1\n", encoding="utf-8")
+            values = product_dev.generate_environment()
+            env_path.write_text("".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8")
+            os.chmod(env_path, stat.S_IRUSR | stat.S_IWUSR)
             compose_result = type("ComposeResult", (), {"returncode": 0, "stdout": "", "stderr": ""})()
             script_result = type("ScriptResult", (), {"returncode": 17})()
             compose_modes = []
