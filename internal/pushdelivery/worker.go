@@ -57,6 +57,10 @@ func (w *Worker) RunOnce(ctx context.Context) error {
 		return w.markRetryable(ctx, delivery, leaseToken, "TOKEN_RESOLUTION_FAILED")
 	}
 
+	if strings.TrimSpace(token) == "" {
+		return w.store.MarkPermanentFailure(ctx, delivery.ID, leaseToken, "TOKEN_SOURCE_RETURNED_EMPTY_TOKEN")
+	}
+
 	provider, ok := w.providers.Provider(delivery.Provider)
 	if !ok || provider == nil {
 		return w.store.MarkPermanentFailure(ctx, delivery.ID, leaseToken, "PROVIDER_UNAVAILABLE")
