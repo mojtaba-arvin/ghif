@@ -1,7 +1,5 @@
 services:
   voxpipe-api:
-    ports: !override
-      - "127.0.0.1:18081:8080"
 
   # Bound both GHif and VoxPipe leases so restart recovery is observable in E2E.
   voxpipe-workflow-worker:
