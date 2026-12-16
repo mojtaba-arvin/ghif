@@ -6,6 +6,8 @@ on:
     paths:
       - "assets/brand/ghif-mark.svg"
       - "scripts/generate_white_label_assets.py"
+      - "tests/test_white_label_generator.py"
+      - "requirements-white-label.txt"
       - "docs/white-label/BRAND_DECISION.md"
       - ".github/workflows/generate-white-label-assets.yml"
 
