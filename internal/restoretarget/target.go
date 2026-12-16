@@ -124,10 +124,10 @@ func (t *Target) Snapshot(ctx context.Context) (tombstones.RestoreSnapshot, erro
 		"(SELECT count(*) FROM processing_results pr WHERE pr.recording_id=r.id),"+
 		"(SELECT count(*) FROM processing_jobs j "+
 		"LEFT JOIN recording_provider_erasure_jobs e ON e.processing_job_id=j.id "+
-		"LEFT JOIN account_deletion_provider_refs p ON p.processing_job_id=j.id "+
 		"WHERE j.recording_id=r.id AND j.provider='voxpipe' "+
 		"AND (j.provider_session_id IS NOT NULL OR j.attempts>0) "+
-		"AND (e.id IS NULL OR e.state<>'completed' OR (p.id IS NOT NULL AND p.state<>'completed'))) "+
+		"AND (e.id IS NULL OR e.state<>'completed' OR EXISTS (SELECT 1 FROM account_deletion_provider_refs p "+
+		"WHERE p.processing_job_id=j.id AND p.state<>'completed'))) "+
 		"FROM recordings r ORDER BY r.id")
 	if err != nil {
 		return tombstones.RestoreSnapshot{}, fmt.Errorf("read restore recording references: %w", err)
@@ -344,10 +344,10 @@ func (t *Target) Summary(ctx context.Context, plan tombstones.ReadOnlyPlan) (tom
 		var count int
 		if err := t.pool.QueryRow(ctx, "SELECT count(*) FROM processing_jobs j "+
 			"LEFT JOIN recording_provider_erasure_jobs e ON e.processing_job_id=j.id "+
-			"LEFT JOIN account_deletion_provider_refs p ON p.processing_job_id=j.id "+
 			"WHERE j.recording_id=$1 AND j.provider='voxpipe' "+
 			"AND (j.provider_session_id IS NOT NULL OR j.attempts>0) "+
-			"AND (e.id IS NULL OR e.state<>'completed' OR (p.id IS NOT NULL AND p.state<>'completed'))", recordingID).Scan(&count); err != nil {
+			"AND (e.id IS NULL OR e.state<>'completed' OR EXISTS (SELECT 1 FROM account_deletion_provider_refs p "+
+			"WHERE p.processing_job_id=j.id AND p.state<>'completed'))", recordingID).Scan(&count); err != nil {
 			return tombstones.ApplyTargetSummary{}, err
 		}
 		pending += count
