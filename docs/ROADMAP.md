@@ -24,6 +24,14 @@ Protected `main` at this documentation branch's base: `0c0bb73a5a9c0ca115871156c
 - VoxPipe's PostgreSQL timestamp wire-format defect is fixed and merged by [VoxPipe PR #498](https://github.com/mojtaba-arvin/voxpipe/pull/498), merge commit `1b5c16fc2e5d12cccbf26ba88b2aa9243b127ec0`. It scans `timestamptz` and emits UTC RFC3339Nano while preserving nullable `completed_at`. PR #495 was superseded and closed unmerged.
 - On the current Ghif head, local product bootstrap passed (#49730580998); receipt/cursor, Product Compose, identity and Remote Vault live conformance passed (#49730581106, #49730580974, #49730580973 and #49730581031). The real local VoxPipe E2E is still running in #49730580998. It started before VoxPipe #498 merged, so if it fails against the old VoxPipe checkout, rerun it against the merged `1b5c16f` source before deciding the gate.
 - Keep #346 and PR #359 open until the exact local POST/GET erasure flow, restart/retry behavior, tenant isolation and recording cleanup all pass against the merged VoxPipe source. Local completion is not provider-side deletion or backup expiry; those remain governed by Ghif #68.
+### Push delivery (#358) — worker foundation in review
+
+- Ghif PRs #356/#357 implement and test the optional APNs/FCM token-registration lifecycle.
+- Draft Ghif PR #363 adds provider-neutral APNs/FCM adapter ports, a PostgreSQL outbox/receipt repository, lease fencing, bounded retry, receipt replay/race handling, privacy-limited payloads and device-scoped token resolution.
+- The worker revokes only the exact token whose keyed hash matches synchronous invalid-token feedback; delayed receipts cannot revoke a rotated registration. Provider acceptance is not device delivery.
+- The first exact-head Go test run exposed a nullable `provider_message_id` scan in the claim query. The query now coalesces that field, and an integration test covers idempotent enqueue replay after token revocation. Fresh PR policy run #49731037965 is pending.
+- #358 remains open for production APNs/FCM transports, operator-managed credentials, feature-gated worker-loop/runtime wiring, application enqueue API and provider-specific receipt verification. No live provider sends or delivery guarantees are claimed.
+
 ---
 
 
