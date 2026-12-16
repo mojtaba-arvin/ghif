@@ -456,6 +456,7 @@ def e2e() -> int:
         if restored.returncode != 0:
             output = redact_sensitive((restored.stdout or "") + (restored.stderr or ""))
             raise RuntimeError("unable to restore the default private VoxPipe Compose network: " + output[-2000:])
+        wait_for_api()
     return result_code
 
 
