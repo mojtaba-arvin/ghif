@@ -307,16 +307,34 @@ def verify_voxpipe_tenant_isolation(
     if primary_tenant == isolation_tenant or primary_token == isolation_token:
         raise RuntimeError("the VoxPipe tenant isolation fixture reused a tenant or credential")
     session_uuid = str(uuid.UUID(session_id))
-    own_status, own_result = api_request(
-        "GET", f"/v1/ingestions/{session_uuid}/result", primary_token,
-        base_url=VOXPIPE_DEBUG_BASE,
+    probe = "\n".join((
+        "import json, os, urllib.error, urllib.request",
+        "base = 'http://voxpipe-api:8080/v1/ingestions/' + os.environ['SESSION_ID'] + '/result'",
+        "def probe(token):",
+        "    request = urllib.request.Request(base, headers={'Accept': 'application/json', 'Authorization': 'Bearer ' + token})",
+        "    try:",
+        "        with urllib.request.urlopen(request, timeout=20) as response:",
+        "            return response.status",
+        "    except urllib.error.HTTPError as error:",
+        "        return error.code",
+        "print(json.dumps({'primary': probe(os.environ['PRIMARY_TOKEN']), 'other': probe(os.environ['ISOLATION_TOKEN'])}))",
+    ))
+    result = product_dev.compose(
+        "exec", "-T",
+        "-e", f"SESSION_ID={session_uuid}",
+        "-e", f"PRIMARY_TOKEN={primary_token}",
+        "-e", f"ISOLATION_TOKEN={isolation_token}",
+        "voxpipe-fault-proxy", "python3", "-c", probe,
+        capture_output=True,
     )
-    if own_status != 200 or not own_result:
+    try:
+        evidence = json.loads(result.stdout.strip())
+        own_status = int(evidence["primary"])
+        other_status = int(evidence["other"])
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+        raise RuntimeError("VoxPipe tenant isolation probe returned invalid sanitized evidence") from None
+    if own_status != 200:
         raise RuntimeError(f"the primary VoxPipe tenant could not read its own session result: HTTP {own_status}")
-    other_status, _ = api_request(
-        "GET", f"/v1/ingestions/{session_uuid}/result", isolation_token,
-        base_url=VOXPIPE_DEBUG_BASE,
-    )
     if other_status != 404:
         raise RuntimeError(
             "a different VoxPipe tenant could access the primary tenant's ingestion result "
