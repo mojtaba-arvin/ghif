@@ -5,7 +5,6 @@ import (
     "errors"
     "io"
     "net/http"
-    "strings"
 
     "github.com/mojtaba-arvin/ghif/internal/identity"
 )
@@ -146,4 +145,3 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
     _ = json.NewEncoder(w).Encode(value)
 }
 
-var _ = strings.TrimSpace
