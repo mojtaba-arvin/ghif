@@ -947,7 +947,7 @@ func TestDeleteRecordingWaitsForLocalVoxPipeErasureThenReconciles(t *testing.T) 
 		t.Fatal(err)
 	}
 	if _, err = pool.Exec(ctx, `UPDATE recording_provider_erasure_jobs
-		SET provider_erasure_id=$2,state='completed',provider_local_state='completed',
+		SET provider_session_id=gen_random_uuid(),provider_erasure_id=$2,state='completed',provider_local_state='completed',
 			provider_end_to_end_state='pending',provider_state='pending',completed_at=now(),updated_at=now()
 		WHERE processing_job_id=$1`, processingJobID, erasureID); err != nil {
 		t.Fatal(err)
@@ -1029,7 +1029,7 @@ func TestAccountDeletionWaitsForLocalErasureButNotExternalProviderEvidence(t *te
 		t.Fatal(err)
 	}
 	if _, err = pool.Exec(ctx, `UPDATE recording_provider_erasure_jobs
-		SET provider_erasure_id=$2,state='completed',provider_local_state='completed',
+		SET provider_session_id=gen_random_uuid(),provider_erasure_id=$2,state='completed',provider_local_state='completed',
 			provider_end_to_end_state='pending',provider_state='pending',completed_at=now(),updated_at=now()
 		WHERE processing_job_id=$1`, processingJobID, erasureID); err != nil {
 		t.Fatal(err)
