@@ -71,6 +71,10 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             self.assertEqual(values["GHIF_RUNTIME_MODE"], "local")
             self.assertEqual(values["GHIF_OTP_PROVIDER"], "local")
             self.assertEqual(values["GHIF_AUTH_ENABLED"], "true")
+            self.assertEqual(values["GHIF_MOBILE_TELEMETRY_ENABLED"], "true")
+            telemetry_key = values["GHIF_TELEMETRY_OPERATOR_KEY"]
+            telemetry_key += "=" * (-len(telemetry_key) % 4)
+            self.assertEqual(len(base64.urlsafe_b64decode(telemetry_key)), 32)
             for key in (
                 "GHIF_AUTH_OTP_PEPPER", "GHIF_AUTH_REFRESH_PEPPER",
                 "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY",
