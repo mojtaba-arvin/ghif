@@ -265,6 +265,30 @@ def wait_for_recording_deleted(recording_id: str, token: str, timeout_seconds: i
         if state != "deletion_pending":
             raise RuntimeError(f"GHif recording entered unexpected deletion state {state!r}")
         time.sleep(2)
+    status_code, recording = api_request("GET", path, token)
+    recording_uuid = str(uuid.UUID(recording_id))
+    query = (
+        "SELECT json_build_object("
+        "'recording_state',r.status,"
+        "'deleted_at_present',r.deleted_at IS NOT NULL,"
+        "'cleanup_jobs',(SELECT COALESCE(json_agg(json_build_object('state',state,'attempts',attempts,'error',last_error_code)),'[]'::json) FROM recording_cleanup_jobs WHERE recording_id=r.id),"
+        "'upload_parts',(SELECT COALESCE(json_agg(json_build_object('state',p.status)),'[]'::json) FROM upload_parts p JOIN upload_sessions u ON u.id=p.session_id WHERE u.recording_id=r.id),"
+        "'provider_erasure_jobs',(SELECT COALESCE(json_agg(json_build_object('state',e.state,'local_state',e.provider_local_state,'attempts',e.attempts,'error',e.last_error_code,'has_erasure_id',e.provider_erasure_id IS NOT NULL)),'[]'::json) FROM recording_provider_erasure_jobs e WHERE e.recording_id=r.id),"
+        "'processing_jobs',(SELECT COALESCE(json_agg(json_build_object('state',j.state,'attempts',j.attempts,'has_session',j.provider_session_id IS NOT NULL)),'[]'::json) FROM processing_jobs j WHERE j.recording_id=r.id)"
+        ")::text FROM recordings r WHERE r.id='"
+        + recording_uuid + "'"
+    )
+    database_state = product_dev.compose(
+        "exec", "-T", "ghif-postgres", "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1",
+        "-U", "ghif", "-d", "ghif", "-Atc", query, capture_output=True,
+    ).stdout.strip()
+    diagnostics = {
+        "http_status": status_code,
+        "recording_state": recording.get("status"),
+        "deleted_at_present": bool(recording.get("deleted_at")),
+        "database": json.loads(database_state) if database_state else None,
+    }
+    print("GHIF_DELETION_DIAGNOSTICS=" + product_dev.redact_sensitive(json.dumps(diagnostics, sort_keys=True)))
     raise TimeoutError("GHif did not verify both local media cleanup and VoxPipe local erasure within five minutes")
 
 
