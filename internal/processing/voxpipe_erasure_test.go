@@ -125,6 +125,14 @@ func TestVoxPipeErasureAcceptsProviderRetentionLifecycleStates(t *testing.T) {
 	if !validErasureStatus(status) {
 		t.Fatal("VoxPipe v1.5 accepted provider-retention response was rejected")
 	}
+	if reason := erasureStatusContractError(status); reason != "" {
+		t.Fatalf("valid provider-retention response returned contract reason %q", reason)
+	}
+	invalidProviderState := status
+	invalidProviderState.ProviderState = "accepted"
+	if reason := erasureStatusContractError(invalidProviderState); reason != "invalid_provider_state" {
+		t.Fatalf("invalid aggregate provider state reason = %q", reason)
+	}
 	status.ProviderRetention[0].Status = "retryable"
 	status.ProviderState = "retryable"
 	if !validErasureStatus(status) {
