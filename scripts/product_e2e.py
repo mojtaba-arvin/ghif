@@ -272,7 +272,7 @@ def get_provider_session_id(recording_id: str) -> str:
 
 
 def verify_voxpipe_tenant_isolation(
-    recording_id: str,
+    session_id: str,
     primary_tenant_id: str,
     primary_token: str,
     isolation_tenant_id: str,
@@ -282,15 +282,15 @@ def verify_voxpipe_tenant_isolation(
     isolation_tenant = str(uuid.UUID(isolation_tenant_id))
     if primary_tenant == isolation_tenant or primary_token == isolation_token:
         raise RuntimeError("the VoxPipe tenant isolation fixture reused a tenant or credential")
-    session_id = get_provider_session_id(recording_id)
+    session_uuid = str(uuid.UUID(session_id))
     own_status, own_result = api_request(
-        "GET", f"/v1/ingestions/{session_id}/result", primary_token,
+        "GET", f"/v1/ingestions/{session_uuid}/result", primary_token,
         base_url=VOXPIPE_DEBUG_BASE,
     )
     if own_status != 200 or not own_result:
         raise RuntimeError(f"the primary VoxPipe tenant could not read its own session result: HTTP {own_status}")
     other_status, _ = api_request(
-        "GET", f"/v1/ingestions/{session_id}/result", isolation_token,
+        "GET", f"/v1/ingestions/{session_uuid}/result", isolation_token,
         base_url=VOXPIPE_DEBUG_BASE,
     )
     if other_status != 404:
@@ -302,6 +302,7 @@ def verify_voxpipe_tenant_isolation(
 def verify_local_provider_erasure(recording_id: str, tenant_id: str) -> None:
     recording_uuid = str(uuid.UUID(recording_id))
     tenant_uuid = str(uuid.UUID(tenant_id))
+    session_uuid = str(uuid.UUID(session_id))
     ghif_sql = (
         "SELECT count(*)::text || '|' || "
         "count(*) FILTER (WHERE e.state='completed' AND e.provider_local_state='completed' "
@@ -344,7 +345,7 @@ def verify_local_provider_erasure(recording_id: str, tenant_id: str) -> None:
         )
 
 
-def verify_single_durable_workflow(recording_id: str, tenant_id: str, expected_audio_digest: str) -> None:
+def verify_single_durable_workflow(recording_id: str, tenant_id: str, expected_audio_digest: str, session_id: str) -> None:
     recording_uuid = str(uuid.UUID(recording_id))
     tenant_uuid = str(uuid.UUID(tenant_id))
     ghif_sql = (
@@ -361,8 +362,10 @@ def verify_single_durable_workflow(recording_id: str, tenant_id: str, expected_a
         f"{expected_audio_digest}') FROM processing_results WHERE recording_id='{recording_uuid}'"
     )
     voxpipe_sql = (
-        "SELECT count(*), count(*) FILTER (WHERE state='completed') "
-        f"FROM workflow_runs WHERE tenant_id='{tenant_uuid}'"
+        "SELECT count(*), count(*) FILTER (WHERE w.state='completed') "
+        "FROM workflow_runs w JOIN ingestion_sessions s ON s.tenant_id=w.tenant_id "
+        "AND s.payload->>'asset_id'=w.asset_id::text "
+        f"WHERE w.tenant_id='{tenant_uuid}' AND s.session_id='{session_uuid}'"
     )
     ghif_jobs = product_dev.compose(
         "exec", "-T", "ghif-postgres", "psql", "-U", "ghif", "-d", "ghif", "-Atc", ghif_sql,
@@ -409,9 +412,10 @@ def run() -> int:
             raise RuntimeError("GHif recording metadata does not match the original uploaded WAV bytes")
         environment = product_dev.read_environment_file()
         tenant_id = environment["VOXPIPE_TENANT_ID"]
-        verify_single_durable_workflow(recording_id, tenant_id, digest)
+        session_id = get_provider_session_id(recording_id)
+        verify_single_durable_workflow(recording_id, tenant_id, digest, session_id)
         verify_voxpipe_tenant_isolation(
-            recording_id,
+            session_id,
             tenant_id,
             environment["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"],
             environment["VOXPIPE_ISOLATION_TENANT_ID"],
