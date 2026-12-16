@@ -11,10 +11,10 @@ import (
 
 type memoryStore struct {
 	registration Registration
-	ciphertext []byte
-	tokenHash []byte
-	upserts int
-	revoked string
+	ciphertext   []byte
+	tokenHash    []byte
+	upserts      int
+	revoked      string
 }
 
 func (m *memoryStore) Upsert(_ context.Context, userID, deviceID, provider, platform string, ciphertext, tokenHash []byte) (Registration, error) {
@@ -102,7 +102,7 @@ func TestRegisterRejectsInvalidProviderPlatformAndToken(t *testing.T) {
 	cases := []struct {
 		provider string
 		platform string
-		token string
+		token    string
 	}{
 		{"apns", "android", "0123456789abcdef"},
 		{"unknown", "ios", "0123456789abcdef"},
