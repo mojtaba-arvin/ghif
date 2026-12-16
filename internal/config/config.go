@@ -267,9 +267,11 @@ func Load(getenv func(string) string) (Config, error) {
 		if runtimeMode != "local" {
 			return Config{}, fmt.Errorf("GHIF_VOXPIPE_LOCAL_BEARER_TOKEN is accepted only when GHIF_RUNTIME_MODE=local")
 		}
+		e2eFaultProxyAllowed := strings.TrimSpace(getenv("GHIF_PRODUCT_E2E")) == "1" &&
+			cfg.VoxPipeBaseURL == "http://voxpipe-fault-proxy:8080"
 		if len(cfg.VoxPipeBearerToken) < 32 || !validUUID(cfg.VoxPipeTenantID) ||
-			cfg.VoxPipeBaseURL != "http://voxpipe-api:8080" {
-			return Config{}, fmt.Errorf("local VoxPipe auth requires a generated token, explicit tenant UUID and the private voxpipe-api service URL")
+			(cfg.VoxPipeBaseURL != "http://voxpipe-api:8080" && !e2eFaultProxyAllowed) {
+			return Config{}, fmt.Errorf("local VoxPipe auth requires a generated token, explicit tenant UUID and the private voxpipe-api service URL (or the explicit E2E fault proxy)")
 		}
 		if cfg.VoxPipeTokenURL != "" || cfg.VoxPipeClientID != "" || cfg.VoxPipeClientSecret != "" ||
 			cfg.VoxPipeIssuer != "" || cfg.VoxPipeAudience != "" || strings.TrimSpace(getenv("GHIF_VOXPIPE_OIDC_TENANT_ID")) != "" {

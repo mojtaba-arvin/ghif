@@ -395,6 +395,47 @@ func TestProcessingRejectsLocalVoxPipeCredentialOutsideLocalRuntime(t *testing.T
 	}
 }
 
+func TestProcessingAllowsExplicitE2EFaultProxyForLocalVoxPipeCredential(t *testing.T) {
+	values := validProcessingEnvironment()
+	for _, key := range []string{
+		"GHIF_VOXPIPE_OIDC_TOKEN_URL", "GHIF_VOXPIPE_OIDC_CLIENT_ID",
+		"GHIF_VOXPIPE_OIDC_CLIENT_SECRET", "GHIF_VOXPIPE_OIDC_ISSUER",
+		"GHIF_VOXPIPE_OIDC_AUDIENCE", "GHIF_VOXPIPE_OIDC_TENANT_ID",
+	} {
+		delete(values, key)
+	}
+	values["GHIF_RUNTIME_MODE"] = "local"
+	values["GHIF_PRODUCT_E2E"] = "1"
+	values["GHIF_VOXPIPE_BASE_URL"] = "http://voxpipe-fault-proxy:8080"
+	values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"] = "ephemeral-local-token-with-at-least-32-bytes"
+	values["GHIF_VOXPIPE_LOCAL_TENANT_ID"] = "11111111-1111-4111-8111-111111111111"
+	cfg, err := Load(func(key string) string { return values[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.VoxPipeLocalMode || cfg.VoxPipeTenantID != values["GHIF_VOXPIPE_LOCAL_TENANT_ID"] {
+		t.Fatal("explicit E2E fault proxy did not preserve local tenant-scoped authentication")
+	}
+}
+
+func TestProcessingRejectsE2EFaultProxyWithoutExplicitE2EFlag(t *testing.T) {
+	values := validProcessingEnvironment()
+	for _, key := range []string{
+		"GHIF_VOXPIPE_OIDC_TOKEN_URL", "GHIF_VOXPIPE_OIDC_CLIENT_ID",
+		"GHIF_VOXPIPE_OIDC_CLIENT_SECRET", "GHIF_VOXPIPE_OIDC_ISSUER",
+		"GHIF_VOXPIPE_OIDC_AUDIENCE", "GHIF_VOXPIPE_OIDC_TENANT_ID",
+	} {
+		delete(values, key)
+	}
+	values["GHIF_RUNTIME_MODE"] = "local"
+	values["GHIF_VOXPIPE_BASE_URL"] = "http://voxpipe-fault-proxy:8080"
+	values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"] = "ephemeral-local-token-with-at-least-32-bytes"
+	values["GHIF_VOXPIPE_LOCAL_TENANT_ID"] = "11111111-1111-4111-8111-111111111111"
+	if _, err := Load(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("E2E fault proxy must be rejected without GHIF_PRODUCT_E2E=1")
+	}
+}
+
 func TestProcessingRejectsLocalVoxPipeCredentialForNonProductHost(t *testing.T) {
 	values := validProcessingEnvironment()
 	for _, key := range []string{
@@ -405,6 +446,7 @@ func TestProcessingRejectsLocalVoxPipeCredentialForNonProductHost(t *testing.T) 
 		delete(values, key)
 	}
 	values["GHIF_RUNTIME_MODE"] = "local"
+	values["GHIF_PRODUCT_E2E"] = "1"
 	values["GHIF_VOXPIPE_BASE_URL"] = "http://external.example.invalid:8080"
 	values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"] = "ephemeral-local-token-with-at-least-32-bytes"
 	values["GHIF_VOXPIPE_LOCAL_TENANT_ID"] = "11111111-1111-4111-8111-111111111111"
