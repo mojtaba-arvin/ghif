@@ -449,6 +449,13 @@ def identity() -> int:
 
 def capture_product_e2e_diagnostics() -> None:
     try:
+        config = compose("config", "--format", "json", check=False, capture_output=True)
+        try:
+            services = json.loads(config.stdout or "{}").get("services", {})
+            ports = services.get("voxpipe-api", {}).get("ports", [])
+            print("LOCAL_PRODUCT_E2E_VOXPIPE_API_PORTS=" + json.dumps(ports, sort_keys=True))
+        except (ValueError, AttributeError, TypeError):
+            print("LOCAL_PRODUCT_E2E_COMPOSE_CONFIG=unavailable")
         ps = compose("ps", "-a", check=False, capture_output=True)
         output = redact_sensitive((ps.stdout or "") + (ps.stderr or ""))
         print("LOCAL_PRODUCT_COMPOSE_PS=" + output[-12000:])
