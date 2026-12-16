@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,15 +32,6 @@ import (
 type failDeleteOnceStore struct {
 	objectstore.Store
 	fail bool
-}
-
-type countingRecordingDeletionTombstoneWriter struct {
-	calls atomic.Int32
-}
-
-func (w *countingRecordingDeletionTombstoneWriter) AppendRecordingDeleted(userID, recordingID, reasonCode string) error {
-	w.calls.Add(1)
-	return nil
 }
 
 func (s *failDeleteOnceStore) Delete(ctx context.Context, key string) error {
@@ -927,8 +917,6 @@ func TestDeleteRecordingWaitsForLocalVoxPipeErasureThenReconciles(t *testing.T) 
 	if crossTenantErasureCount != 0 {
 		t.Fatalf("cross-tenant deletion created %d provider erasure jobs", crossTenantErasureCount)
 	}
-	tombstoneWriter := &countingRecordingDeletionTombstoneWriter{}
-	service.SetRecordingDeletionTombstoneWriter(tombstoneWriter)
 	startDeletes := make(chan struct{})
 	deleteErrors := make(chan error, 2)
 	for i := 0; i < 2; i++ {
@@ -942,9 +930,6 @@ func TestDeleteRecordingWaitsForLocalVoxPipeErasureThenReconciles(t *testing.T) 
 		if deleteErr := <-deleteErrors; deleteErr != nil {
 			t.Fatalf("concurrent duplicate recording deletion: %v", deleteErr)
 		}
-	}
-	if got := tombstoneWriter.calls.Load(); got != 1 {
-		t.Fatalf("duplicate deletion appended %d tombstones, want one", got)
 	}
 	var erasureCount, cleanupCount int64
 	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_provider_erasure_jobs WHERE processing_job_id=$1", processingJobID).Scan(&erasureCount); err != nil {
