@@ -202,11 +202,6 @@ func (r *Repository) MarkAccepted(ctx context.Context, deliveryID, leaseToken, m
 		if err != nil {
 			return err
 		}
-		if receiptState == string(StateUnregistered) {
-			if err = r.revokeDeliveryRegistration(ctx, tx, deliveryID); err != nil {
-				return err
-			}
-		}
 	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -283,11 +278,10 @@ func (r *Repository) ApplyReceipt(ctx context.Context, receipt VerifiedReceipt) 
 	}
 	defer tx.Rollback(ctx)
 
-	var userID, deviceID, provider, existingMessageID, currentState string
-	err = tx.QueryRow(ctx, `SELECT user_id::text,device_id::text,provider,
-			COALESCE(provider_message_id,''),state
+	var provider, existingMessageID, currentState string
+	err = tx.QueryRow(ctx, `SELECT provider,COALESCE(provider_message_id,''),state
 		FROM push_deliveries WHERE id=$1 FOR UPDATE`, receipt.DeliveryID).Scan(
-		&userID, &deviceID, &provider, &existingMessageID, &currentState,
+		&provider, &existingMessageID, &currentState,
 	)
 	if err != nil || provider != receipt.Provider {
 		return ErrInvalidReceipt
@@ -342,15 +336,6 @@ func (r *Repository) ApplyReceipt(ctx context.Context, receipt VerifiedReceipt) 
 	if err != nil {
 		return err
 	}
-	if receipt.State == StateUnregistered {
-		_, err = tx.Exec(ctx, `UPDATE push_token_registrations
-			SET revoked_at=COALESCE(revoked_at,now()),updated_at=now()
-			WHERE user_id=$1 AND device_id=$2 AND provider=$3 AND revoked_at IS NULL`,
-			userID, deviceID, provider)
-		if err != nil {
-			return err
-		}
-	}
 	return tx.Commit(ctx)
 }
 
@@ -397,15 +382,6 @@ func (r *Repository) getDeliveryByKey(ctx context.Context, tx pgx.Tx, userID, de
 		return storedDelivery{}, ErrInvalidDelivery
 	}
 	return result, nil
-}
-
-func (r *Repository) revokeDeliveryRegistration(ctx context.Context, tx pgx.Tx, deliveryID string) error {
-	_, err := tx.Exec(ctx, `UPDATE push_token_registrations p
-		SET revoked_at=COALESCE(p.revoked_at,now()),updated_at=now()
-		FROM push_deliveries d
-		WHERE d.id=$1 AND p.user_id=d.user_id AND p.device_id=d.device_id
-			AND p.provider=d.provider AND p.revoked_at IS NULL`, deliveryID)
-	return err
 }
 
 var _ Store = (*Repository)(nil)
