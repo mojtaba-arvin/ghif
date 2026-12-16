@@ -35,6 +35,7 @@ REQUIRED_ENV = {
     "GHIF_AUTH_ACCESS_TOKEN_PRIVATE_KEY", "GHIF_AUTH_ACCESS_TOKEN_KEY_ID",
     "GHIF_AUTH_ISSUER", "GHIF_AUTH_AUDIENCE", "GHIF_RUNTIME_MODE",
     "GHIF_AUTH_ENABLED", "GHIF_OTP_PROVIDER", "GHIF_LOCAL_OTP_FILE",
+    "GHIF_MOBILE_TELEMETRY_ENABLED", "GHIF_TELEMETRY_OPERATOR_KEY",
     "GHIF_VOXPIPE_BASE_URL", "GHIF_VOXPIPE_LOCAL_BEARER_TOKEN",
     "GHIF_VOXPIPE_LOCAL_TENANT_ID", "VOXPIPE_TENANT_ID",
     "POSTGRES_PASSWORD", "APP_DB_PASSWORD", "TENANT_ID", "API_TOKEN_HASHES",
@@ -46,6 +47,10 @@ REQUIRED_ENV = {
 
 def _b64secret() -> str:
     return base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+
+
+def _b64urlsecret() -> str:
+    return base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii").rstrip("=")
 
 
 def generate_environment() -> dict[str, str]:
@@ -72,6 +77,8 @@ def generate_environment() -> dict[str, str]:
         "GHIF_AUTH_AUDIENCE": "ghif-api",
         "GHIF_RUNTIME_MODE": "local",
         "GHIF_AUTH_ENABLED": "true",
+        "GHIF_MOBILE_TELEMETRY_ENABLED": "true",
+        "GHIF_TELEMETRY_OPERATOR_KEY": _b64urlsecret(),
         "GHIF_OTP_PROVIDER": "local",
         "GHIF_LOCAL_OTP_FILE": "/run/ghif-dev/otp.json",
         "GHIF_VOXPIPE_BASE_URL": "http://voxpipe-api:8080",
@@ -110,12 +117,17 @@ def validate_environment(values: dict[str, str]) -> None:
         ):
             if len(base64.b64decode(values[key], validate=True)) != 32:
                 raise ValueError
+        telemetry_key = values["GHIF_TELEMETRY_OPERATOR_KEY"]
+        telemetry_key += "=" * (-len(telemetry_key) % 4)
+        if len(base64.urlsafe_b64decode(telemetry_key)) != 32:
+            raise ValueError
     except (KeyError, ValueError, TypeError):
         raise RuntimeError("local product secrets or tenant mapping are invalid") from None
     if (
         values.get("GHIF_RUNTIME_MODE") != "local"
         or values.get("GHIF_OTP_PROVIDER") != "local"
         or values.get("GHIF_AUTH_ENABLED") != "true"
+        or values.get("GHIF_MOBILE_TELEMETRY_ENABLED") != "true"
         or values.get("GHIF_LOCAL_OTP_FILE") != "/run/ghif-dev/otp.json"
         or values.get("GHIF_VOXPIPE_BASE_URL") != "http://voxpipe-api:8080"
         or values.get("GHIF_VOXPIPE_LOCAL_TENANT_ID") != tenant_id
