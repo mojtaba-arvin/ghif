@@ -26,6 +26,7 @@ var (
 	ErrDuplicateReceipt = errors.New("duplicate push delivery receipt")
 	ErrReceiptConflict  = errors.New("push delivery receipt conflicts with an earlier event")
 	ErrIdempotencyConflict = errors.New("push delivery idempotency key conflicts with an earlier request")
+	ErrLeaseLost = errors.New("push delivery lease is no longer owned by this worker")
 	ErrInvalidDelivery  = errors.New("invalid push delivery")
 	ErrInvalidReceipt   = errors.New("invalid push delivery receipt")
 )
@@ -45,6 +46,7 @@ type Delivery struct {
 	State             State
 	ProviderMessageID string
 	Attempts          int
+	MaxAttempts       int
 }
 
 type SendRequest struct {
@@ -145,10 +147,10 @@ func CanTransition(from, to State) bool {
 		return to == StateSubmitted || to == StatePermanentFailure || to == StateUnregistered
 	case StateSubmitted:
 		return to == StateProviderAccepted || to == StateRetryableFailure ||
-			to == StatePermanentFailure || to == StateUnregistered || to == StateUnknown
+			to == StatePermanentFailure || to == StateUnregistered || to == StateUnknown || to == StateDelivered
 	case StateRetryableFailure:
 		return to == StateSubmitted || to == StatePermanentFailure ||
-			to == StateUnregistered || to == StateUnknown
+			to == StateUnregistered || to == StateUnknown || to == StateDelivered
 	case StateProviderAccepted:
 		return to == StateDelivered || to == StatePermanentFailure ||
 			to == StateUnregistered || to == StateUnknown
