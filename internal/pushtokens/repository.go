@@ -68,7 +68,6 @@ func (r *Repository) List(ctx context.Context, userID, deviceID string) ([]Regis
 	return items, rows.Err()
 }
 
-
 func (r *Repository) ResolveActive(ctx context.Context, userID, deviceID, provider string) ([]byte, error) {
 	var ciphertext []byte
 	err := r.pool.QueryRow(ctx, `

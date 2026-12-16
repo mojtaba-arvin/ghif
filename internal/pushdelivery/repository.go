@@ -18,7 +18,7 @@ import (
 const defaultMaxAttempts = 8
 
 var (
-	deliveryUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	deliveryUUIDPattern   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,128}$`)
 )
 
@@ -397,7 +397,6 @@ func newDeliveryUUID() (string, error) {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", value[0:4], value[4:6], value[6:8], value[8:10], value[10:16]), nil
 }
 
-
 func equalBytes(left, right []byte) bool {
 	if len(left) != len(right) {
 		return false
@@ -421,4 +420,3 @@ func validErrorCode(value string) bool {
 	}
 	return true
 }
-

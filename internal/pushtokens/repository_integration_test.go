@@ -168,7 +168,6 @@ func TestPushTokenRegistrationIsScopedEncryptedReplaceableAndRevokedWithDevice(t
 	}
 }
 
-
 func TestPushTokenServiceResolvesOnlyActiveDeviceTokenForDeliveryWorker(t *testing.T) {
 	ctx, pool := pushTokenTestDB(t)
 	ownerID, deviceID := insertPushTokenSubject(t, ctx, pool, "android")
@@ -197,7 +196,6 @@ func TestPushTokenServiceResolvesOnlyActiveDeviceTokenForDeliveryWorker(t *testi
 		t.Fatalf("revoked token resolution = %v", err)
 	}
 }
-
 
 func TestStaleProviderFeedbackCannotRevokeRotatedToken(t *testing.T) {
 	ctx, pool := pushTokenTestDB(t)

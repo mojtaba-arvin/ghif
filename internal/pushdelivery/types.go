@@ -21,14 +21,14 @@ const (
 )
 
 var (
-	ErrNoWork           = errors.New("no push delivery work available")
-	ErrUnregistered     = errors.New("push token registration is unavailable")
-	ErrDuplicateReceipt = errors.New("duplicate push delivery receipt")
-	ErrReceiptConflict  = errors.New("push delivery receipt conflicts with an earlier event")
+	ErrNoWork              = errors.New("no push delivery work available")
+	ErrUnregistered        = errors.New("push token registration is unavailable")
+	ErrDuplicateReceipt    = errors.New("duplicate push delivery receipt")
+	ErrReceiptConflict     = errors.New("push delivery receipt conflicts with an earlier event")
 	ErrIdempotencyConflict = errors.New("push delivery idempotency key conflicts with an earlier request")
-	ErrLeaseLost = errors.New("push delivery lease is no longer owned by this worker")
-	ErrInvalidDelivery  = errors.New("invalid push delivery")
-	ErrInvalidReceipt   = errors.New("invalid push delivery receipt")
+	ErrLeaseLost           = errors.New("push delivery lease is no longer owned by this worker")
+	ErrInvalidDelivery     = errors.New("invalid push delivery")
+	ErrInvalidReceipt      = errors.New("invalid push delivery receipt")
 )
 
 type Notification struct {
