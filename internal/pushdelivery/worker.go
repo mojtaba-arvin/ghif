@@ -9,14 +9,14 @@ import (
 )
 
 type Worker struct {
-	store      Store
-	tokens     TokenSource
-	providers  ProviderRegistry
-	verifiers  map[string]ReceiptVerifier
-	workerID   string
-	lease      time.Duration
-	retry      RetryPolicy
-	now        func() time.Time
+	store     Store
+	tokens    TokenSource
+	providers ProviderRegistry
+	verifiers map[string]ReceiptVerifier
+	workerID  string
+	lease     time.Duration
+	retry     RetryPolicy
+	now       func() time.Time
 }
 
 func NewWorker(store Store, tokens TokenSource, providers ProviderRegistry, verifiers map[string]ReceiptVerifier, workerID string, lease time.Duration, retry RetryPolicy) (*Worker, error) {
@@ -44,7 +44,8 @@ func (w *Worker) RunOnce(ctx context.Context) error {
 	}
 	if delivery.ID == "" || delivery.UserID == "" || delivery.DeviceID == "" ||
 		(delivery.Provider != "apns" && delivery.Provider != "fcm") ||
-		delivery.IdempotencyKey == "" || leaseToken == "" || delivery.Attempts < 0 {
+		delivery.IdempotencyKey == "" || leaseToken == "" || delivery.Attempts < 0 ||
+		!validNotification(delivery.Notification) {
 		return w.store.MarkPermanentFailure(ctx, delivery.ID, leaseToken, "INVALID_DELIVERY")
 	}
 
@@ -114,12 +115,14 @@ func (w *Worker) ApplyReceipt(ctx context.Context, receipt Receipt) error {
 }
 
 func (w *Worker) markUnregistered(ctx context.Context, delivery Delivery, leaseToken, code string) error {
-	markErr := w.store.MarkUnregistered(ctx, delivery.ID, leaseToken, code)
-	revokeErr := w.tokens.Revoke(ctx, delivery.UserID, delivery.DeviceID, delivery.Provider)
-	if markErr != nil {
-		return markErr
+	if err := w.tokens.Revoke(ctx, delivery.UserID, delivery.DeviceID, delivery.Provider); err != nil {
+		markErr := w.markRetryable(ctx, delivery, leaseToken, "TOKEN_REVOCATION_FAILED")
+		if markErr != nil {
+			return markErr
+		}
+		return err
 	}
-	return revokeErr
+	return w.store.MarkUnregistered(ctx, delivery.ID, leaseToken, code)
 }
 
 func (w *Worker) markRetryable(ctx context.Context, delivery Delivery, leaseToken, code string) error {
