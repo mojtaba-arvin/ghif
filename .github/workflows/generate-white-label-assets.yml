@@ -42,5 +42,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/white-label/brand-profile.json docs/white-label/assets
-          git commit -m "build(brand): generate Ghif production profile and assets"
-          git push origin "HEAD:automation/ghif-production-brand-assets-${GITHUB_RUN_ID}"
+          if git diff --cached --quiet; then
+            echo "Committed profile and archives already match deterministic generator output."
+          else
+            git commit -m "build(brand): generate ghif production profile and assets"
+            git push origin "HEAD:automation/ghif-production-brand-assets-${GITHUB_RUN_ID}"
+          fi
