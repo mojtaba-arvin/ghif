@@ -24,6 +24,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.MobileTelemetryEnabled {
 		t.Fatal("mobile telemetry must be disabled by default")
 	}
+	if cfg.PushTokenAPIEnabled || len(cfg.PushTokenEncryptionKey) != 0 {
+		t.Fatal("push-token API and encryption key must remain unset by default")
+	}
 	if cfg.DatabaseConfigured() || cfg.StorageConfigured() {
 		t.Fatal("unset dependencies must remain optional")
 	}
@@ -568,4 +571,32 @@ func TestParseRemoteVaultReceiptKeys(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPushTokenAPIRequiresAuthenticationAndEncryptionKey(t *testing.T) {
+    tests := []struct {
+        name string
+        values map[string]string
+    }{
+        {
+            name: "requires authentication",
+            values: map[string]string{"GHIF_PUSH_TOKEN_API_ENABLED": "true"},
+        },
+        {
+            name: "requires encryption key",
+            values: map[string]string{"GHIF_AUTH_ENABLED": "true", "GHIF_PUSH_TOKEN_API_ENABLED": "true"},
+        },
+        {
+            name: "rejects malformed encryption key",
+            values: map[string]string{"GHIF_PUSH_TOKEN_ENCRYPTION_KEY": "not-base64"},
+        },
+    }
+    for _, test := range tests {
+        t.Run(test.name, func(t *testing.T) {
+            _, err := Load(func(key string) string { return test.values[key] })
+            if err == nil {
+                t.Fatal("expected invalid push-token configuration to fail")
+            }
+        })
+    }
 }
