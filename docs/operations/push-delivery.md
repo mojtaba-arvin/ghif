@@ -27,6 +27,7 @@ A successful APNs/FCM HTTP response is only `provider_accepted`. The service mus
 ## Privacy and ownership
 
 - The authenticated account/device owns the registration and delivery. A client cannot nominate another account or installation.
+- Notification payloads contain only an allowlisted category and an opaque resource reference. They do not contain user-generated text, phone numbers, contacts, recording content, media bytes or provider credentials.
 - Raw APNs/FCM tokens and provider credentials are never logged or returned by delivery APIs.
 - Provider-accepted message identifiers are opaque metadata; raw provider payloads are not stored in receipt records.
 - Invalid/unregistered feedback revokes only the matching provider registration for the owning device.
