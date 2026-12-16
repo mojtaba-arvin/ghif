@@ -40,7 +40,7 @@ func NewVoxPipeClient(cfg VoxPipeConfig) (*VoxPipeClient, error) {
 		base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
 		(base.Path != "" && base.Path != "/") ||
 		(base.Scheme == "http" && !isLoopbackHost(base.Hostname()) &&
-			!(cfg.AllowInsecureHTTP && base.Hostname() == "voxpipe-api")) ||
+			!(cfg.AllowInsecureHTTP && (base.Hostname() == "voxpipe-api" || base.Hostname() == "voxpipe-fault-proxy"))) ||
 		cfg.RequestTimeout <= 0 || cfg.MaxResponseBytes < 256 || cfg.MaxResponseBytes > 1<<20 {
 		return nil, errors.New("invalid VoxPipe client configuration")
 	}
