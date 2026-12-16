@@ -197,3 +197,40 @@ func TestPushTokenServiceResolvesOnlyActiveDeviceTokenForDeliveryWorker(t *testi
 		t.Fatalf("revoked token resolution = %v", err)
 	}
 }
+
+
+func TestStaleProviderFeedbackCannotRevokeRotatedToken(t *testing.T) {
+	ctx, pool := pushTokenTestDB(t)
+	ownerID, deviceID := insertPushTokenSubject(t, ctx, pool, "android")
+	repository := NewRepository(pool)
+	key := []byte("0123456789abcdef0123456789abcdef")
+	service, err := NewService(repository, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deliveryTokens, err := NewDeliveryTokenSource(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldToken := "fcm-old-delivery-token-0123456789"
+	newToken := "fcm-new-delivery-token-9876543210"
+	if _, err = service.Register(ctx, ownerID, deviceID, "fcm", "android", oldToken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Register(ctx, ownerID, deviceID, "fcm", "android", newToken); err != nil {
+		t.Fatal(err)
+	}
+	if err = deliveryTokens.RevokeIfMatches(ctx, ownerID, deviceID, "fcm", oldToken); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := deliveryTokens.Resolve(ctx, ownerID, deviceID, "fcm")
+	if err != nil || resolved != newToken {
+		t.Fatalf("stale invalid-token feedback revoked the rotated token: resolved=%q err=%v", resolved, err)
+	}
+	if err = deliveryTokens.RevokeIfMatches(ctx, ownerID, deviceID, "fcm", newToken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = deliveryTokens.Resolve(ctx, ownerID, deviceID, "fcm"); !errors.Is(err, pushdelivery.ErrUnregistered) {
+		t.Fatalf("matching invalid-token feedback did not revoke registration: %v", err)
+	}
+}
