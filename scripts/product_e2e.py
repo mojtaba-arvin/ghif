@@ -586,7 +586,7 @@ def write_sanitized_evidence(transcript_characters: int) -> Path:
         "result": "passed",
         "integration": "real-local-ghif-voxpipe",
         "ghif_commit": ghif_commit,
-        "voxpipe_commit": "0649f4be25cc483c86407a6cff5c6b95f0c69a2f",
+        "voxpipe_commit": "dde55d6ffbeb08ab28448a7826c0f66317e52b07",
         "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
         "fixture": "synthetic-wav",
         "speech_runtime": "local-faster-whisper",
