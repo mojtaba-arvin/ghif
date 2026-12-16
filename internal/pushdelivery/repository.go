@@ -408,6 +408,9 @@ func (r *Repository) revokeDeliveryRegistration(ctx context.Context, tx pgx.Tx, 
 	return err
 }
 
+var _ Store = (*Repository)(nil)
+var _ Enqueuer = (*Repository)(nil)
+
 func newDeliveryUUID() (string, error) {
 	var value [16]byte
 	if _, err := rand.Read(value[:]); err != nil {
