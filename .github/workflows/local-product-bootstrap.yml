@@ -77,6 +77,15 @@ jobs:
       - name: Exercise real local speech processing through GHif
         working-directory: ghif
         run: python3 scripts/product_dev.py e2e
+      - name: Upload sanitized real-service acceptance evidence
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ghif-local-voxpipe-acceptance
+          path: ghif/.artifacts/local-product-e2e-evidence.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Capture local worker diagnostics on failure
         if: failure()
         working-directory: ghif
