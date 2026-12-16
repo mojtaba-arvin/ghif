@@ -127,6 +127,9 @@ func (r *Repository) ApplyErasureStatus(ctx context.Context, job ErasureJob, sta
 	if status.ErrorCode != "" {
 		errorCode = sanitizeCode(status.ErrorCode)
 	}
+	if status.LocalState == "failed" && errorCode == "" {
+		errorCode = "provider_erasure_failed"
+	}
 	tag, err := r.pool.Exec(ctx, `UPDATE recording_provider_erasure_jobs
 		SET provider_session_id=$3,provider_erasure_id=COALESCE(provider_erasure_id,$4),
 			state=$5,provider_local_state=$6,provider_end_to_end_state=$7,
