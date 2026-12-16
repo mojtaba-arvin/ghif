@@ -87,6 +87,15 @@ func (r *Repository) ResolveActive(ctx context.Context, userID, deviceID, provid
 	return ciphertext, nil
 }
 
+func (r *Repository) RevokeIfHashMatches(ctx context.Context, userID, deviceID, provider string, tokenHash []byte) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE push_token_registrations
+		SET revoked_at=COALESCE(revoked_at,now()),updated_at=now()
+		WHERE user_id=$1 AND device_id=$2 AND provider=$3 AND token_hash=$4 AND revoked_at IS NULL
+	`, userID, deviceID, provider, tokenHash)
+	return err
+}
+
 func (r *Repository) Revoke(ctx context.Context, userID, deviceID, provider string) error {
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE push_token_registrations
@@ -104,3 +113,4 @@ func (r *Repository) Revoke(ctx context.Context, userID, deviceID, provider stri
 
 var _ Store = (*Repository)(nil)
 var _ activeTokenStore = (*Repository)(nil)
+var _ tokenHashRevoker = (*Repository)(nil)
