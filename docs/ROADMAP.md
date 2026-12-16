@@ -12,7 +12,7 @@ Protected `main` is `69040337932ed03c3c9a0d14cb58d002dbd10b60`, merged from exac
 - GHif #307 (product Compose), #309 (disposable identity/tenant bootstrap), #311 (quickstart), #308 (VoxPipe worker integration) and #346 (local erasure orchestration) are closed as completed. GHif #310 remains open only until the native iOS Simulator E2E passes and publishes sanitized evidence. Backend acceptance criteria for #310 are now evidenced by run #49742516715.
 - Android native E2E is implemented and merged in [Android PR #307](https://github.com/mojtaba-arvin/android-sim-call-recorder/pull/307); its exact-head emulator product E2E passed in [run #49611417152](https://github.com/mojtaba-arvin/android-sim-call-recorder/actions/runs/49611417152), with artifact #16913133888. Android #243 remains open for its independent production brand-profile/asset and optional capability gates; app-layer E2E does not claim physical SIM capture.
 - iOS native E2E is implemented in [iOS PR #290](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/290). The current live Simulator workflow [run #49742793827](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/49742793827) is running against the integrated local backend; Release Preflight [run #49742818478](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/49742818478) has completed policy, Swift, backend, Terraform and audio-analyzer jobs successfully while simulator XCTest jobs are running. Keep iOS #248, PR #290, GHif #310 and this epic open until live Simulator assertions and sanitized evidence pass.
-- GHif #306 remains open until iOS native acceptance completes. Current GHif branch inventory is exactly `main`; no open Ghif PRs remain.
+- GHif #306 remains open until iOS native acceptance completes. The only non-main branch is `docs/issue-306-roadmap-refresh`, which carries this documentation-only PR #367; after its merge, only protected `main` should remain.
 
 ### Mobile telemetry (#175) — completed
 
@@ -37,7 +37,7 @@ Protected `main` is `69040337932ed03c3c9a0d14cb58d002dbd10b60`, merged from exac
 
 ### Branch lifecycle
 
-- Ghif protected `main` is the only remaining branch. PR #359 merged after exact-head validation; its branch was automatically removed.
+- PR #359 merged after exact-head validation; its product branch was automatically removed. The sole active non-main ref is `docs/issue-306-roadmap-refresh` for this documentation-only PR #367; no product implementation branches remain.
 - Two superseded local-erasure/VoxPipe-erasure predecessor branches were deleted through SHA-guarded GH-005 operations after their unique paths were compared against the replacement implementation in PR #359.
 - Do not retain obsolete branches or archive/provenance them by default. Keep a branch only while it carries active, not-yet-integrated work.
 
