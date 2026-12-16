@@ -36,7 +36,7 @@ func NewFCMAdapter(client FCMClient) (*FCMAdapter, error) {
 }
 
 func (a *APNSAdapter) Submit(ctx context.Context, request SendRequest) (Submission, error) {
-	if a == nil || a.client == nil || request.Provider() != "apns" {
+	if a == nil || a.client == nil || request.Provider() != "apns" || !validNotification(request.Notification) {
 		return Submission{}, ErrInvalidDelivery
 	}
 	messageID, err := a.client.Send(ctx, request.Token, request.Notification, request.IdempotencyKey)
@@ -50,7 +50,7 @@ func (a *APNSAdapter) Submit(ctx context.Context, request SendRequest) (Submissi
 }
 
 func (a *FCMAdapter) Submit(ctx context.Context, request SendRequest) (Submission, error) {
-	if a == nil || a.client == nil || request.Provider() != "fcm" {
+	if a == nil || a.client == nil || request.Provider() != "fcm" || !validNotification(request.Notification) {
 		return Submission{}, ErrInvalidDelivery
 	}
 	messageID, err := a.client.Send(ctx, request.Token, request.Notification, request.IdempotencyKey)
@@ -61,11 +61,4 @@ func (a *FCMAdapter) Submit(ctx context.Context, request SendRequest) (Submissio
 		return Submission{}, &ProviderError{Code: "EMPTY_PROVIDER_MESSAGE_ID"}
 	}
 	return Submission{ProviderMessageID: messageID}, nil
-}
-
-func (r SendRequest) Provider() string {
-	if r.DeliveryID == "" || r.IdempotencyKey == "" || r.Token == "" {
-		return ""
-	}
-	return r.provider
 }
