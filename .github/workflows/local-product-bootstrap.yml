@@ -45,7 +45,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Compile local bootstrap and E2E runner
-        run: python -m py_compile scripts/product_dev.py scripts/product_e2e.py
+        run: python -m py_compile scripts/product_dev.py scripts/product_e2e.py scripts/voxpipe_fault_proxy.py
       - name: Test disposable secrets, OTP handling and tenant mapping
         run: python -m unittest scripts.tests.test_product_dev -v
 
@@ -64,7 +64,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mojtaba-arvin/voxpipe
-          ref: 970f5ee143fa267ae90a9bb54bb53f7b345aa7e1
+          ref: 0649f4be25cc483c86407a6cff5c6b95f0c69a2f
           path: voxpipe
           persist-credentials: false
       - name: Set up Python
