@@ -1003,7 +1003,7 @@ func TestAccountDeletionWaitsForLocalErasureButNotExternalProviderEvidence(t *te
 		processingJobID, recordingID, "account-delete-ingestion-"+processingJobID); err != nil {
 		t.Fatal(err)
 	}
-	deletion, err := identityService.RequestAccountDeletion(ctx, owner.userID, strings.Repeat("a", 43))
+	deletion, err := identityService.RequestAccountDeletion(ctx, owner.userID, strings.Repeat("A", 43))
 	if err != nil {
 		t.Fatal(err)
 	}
