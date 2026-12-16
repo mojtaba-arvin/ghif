@@ -20,25 +20,26 @@ Protected `main` at this documentation branch's base: `0c0bb73a5a9c0ca115871156c
 
 ### Cross-service local erasure (#346) — exact-head acceptance in progress
 
-- Ghif PR #359 contains the durable local-erasure worker and disposable real-service acceptance path. Gateway GH-020 updated its branch to the current Ghif base: head `20ae7ff497337d3ed4b8146d4fe5e0b4d70bc88c`, base `0c0bb73a5a9c0ca115871156c7eb5b45d1d27ff4`, `behind_by=0`.
+- Ghif PR #359 is at head `b435417c557bf956141211d77351da1c182cfa9b`, based on protected main `0c0bb73a5a9c0ca115871156c7eb5b45d1d27ff4` (`behind_by=0`). Gateway GH-020 completed the branch update.
 - VoxPipe's PostgreSQL timestamp wire-format defect is fixed and merged by [VoxPipe PR #498](https://github.com/mojtaba-arvin/voxpipe/pull/498), merge commit `1b5c16fc2e5d12cccbf26ba88b2aa9243b127ec0`. It scans `timestamptz` and emits UTC RFC3339Nano while preserving nullable `completed_at`. PR #495 was superseded and closed unmerged.
-- On the current Ghif head, local product bootstrap passed (#49730580998); receipt/cursor, Product Compose, identity and Remote Vault live conformance passed (#49730581106, #49730580974, #49730580973 and #49730581031). The real local VoxPipe E2E is still running in #49730580998. It started before VoxPipe #498 merged, so if it fails against the old VoxPipe checkout, rerun it against the merged `1b5c16f` source before deciding the gate.
-- Keep #346 and PR #359 open until the exact local POST/GET erasure flow, restart/retry behavior, tenant isolation and recording cleanup all pass against the merged VoxPipe source. Local completion is not provider-side deletion or backup expiry; those remain governed by Ghif #68.
+- The previous exact-head local E2E (#49730580998) failed because the loopback VoxPipe debug endpoint was not published by the initial Compose start; it was not a timestamp-decoding failure. PR #359 now enables the opt-in E2E Compose override for stack startup, force-recreates `voxpipe-api` with the loopback-only debug mapping, and pins the merged VoxPipe commit.
+- Fresh run #49731968261 is executing on the corrected head. Product Compose Contract passed (#49731968279); Local product bootstrap, Identity, Receipt/cursor and Remote Vault live conformance are still running (#49731968261, #49731968512, #49731968265 and #49731968485). Keep #346 and PR #359 open until local POST/GET erasure, restart/retry, cross-tenant denial and recording cleanup pass on this exact head.
+- Local completion is not provider-side deletion or backup expiry; those remain governed by Ghif #68.
+
 ### Push delivery (#358) — worker foundation in review
 
 - Ghif PRs #356/#357 implement and test the optional APNs/FCM token-registration lifecycle.
-- Draft Ghif PR #363 adds provider-neutral APNs/FCM adapter ports, a PostgreSQL outbox/receipt repository, lease fencing, bounded retry, receipt replay/race handling, privacy-limited payloads and device-scoped token resolution.
-- The worker revokes only the exact token whose keyed hash matches synchronous invalid-token feedback; delayed receipts cannot revoke a rotated registration. Provider acceptance is not device delivery.
-- The first exact-head Go test run exposed a nullable `provider_message_id` scan in the claim query. The query now coalesces that field, and an integration test covers idempotent enqueue replay after token revocation. Fresh PR policy run #49731037965 is pending.
-- #358 remains open for production APNs/FCM transports, operator-managed credentials, feature-gated worker-loop/runtime wiring, application enqueue API and provider-specific receipt verification. No live provider sends or delivery guarantees are claimed.
+- Ghif PR #363 is ready for review at head `5d02e128aaa447a0183c3339ff536deb0f97d289`. It adds provider-neutral APNs/FCM adapter ports, a PostgreSQL outbox/receipt repository, lease fencing, bounded retry, receipt replay/race handling, privacy-limited payloads and device-scoped token resolution.
+- The worker revokes only the exact token whose keyed hash matches synchronous invalid-token feedback; delayed receipts cannot revoke a rotated registration. Idempotent enqueue replay returns the original delivery even after token revocation. Provider acceptance is not device delivery.
+- The first exact-head test runs exposed a nullable `provider_message_id` scan and a short-declaration compile error in the idempotency lookup; both are fixed. Fresh PR policy run #49731537400 is in progress (Compose E2E passed; Go tests/container checks still running).
+- #358 remains a provider-neutral lifecycle capability. Live provider credentials and sends are operator-managed and not required for software conformance; the worker remains an independent optional path, not part of synchronous recording/upload/processing/deletion.
 
 ### Product composition and remaining acceptance (#306)
 
-- #309 remains open: PR #339 delivered the local-only identity/bootstrap, but the live acceptance still needs a second disposable VoxPipe tenant credential and an explicit cross-tenant read-denial assertion. Two-GHif-owner isolation alone is not the full VoxPipe tenant-isolation proof.
+- #309 remains open until the real local E2E proves a second disposable VoxPipe tenant credential and explicit cross-tenant read denial; two-GHif-owner isolation alone is insufficient.
 - #308/#310 remain open until the exact real local VoxPipe HTTP path passes with separate PostgreSQL instances, accepted-create/lost-response replay, worker/API restart recovery, cross-tenant denial, deleted-recording fencing/result invalidation and a sanitized evidence artifact. Fake-provider and HTTP-client contract tests are supporting evidence, not a substitute for this run.
 - #306 remains open for the full local product definition of done and native iOS acceptance. Keep #174, #175, #208, #68, #88, #91, #99, #109 and #192–#194 as independent gates; local Compose success does not close them.
 - Branch lifecycle: the unused #353 token-lifecycle branch was deleted after preservation checks. Superseded #358 refs and #346 predecessor refs remain only until their replacement PRs merge; GH-005 correctly blocks deleting unique work before it reaches protected main. Delete those refs after the corresponding merges, without archiving by default.
-
 ---
 
 
