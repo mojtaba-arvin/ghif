@@ -69,7 +69,7 @@ The setting is intentionally opt-in for ordinary non-restored installations. It 
 
 The signed event format supports hold-created and hold-released events. The operator create/release service and shipped command are merged in #111 / PR #114. Do not use manual SQL to create or release a hold; use the commands in [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md).
 
-A schema-v2 hold created after the backup must be reconstructed with its validated reference hash, operator role and stable `register_hold_ref` before any deletion replay. The apply phase may generate a new local row UUID, but must preserve the exact opaque register reference so later release events still join the original event stream. A currently active hold blocks destructive replay. A release event records the releasing operator role and does not erase the earlier hold event. Legacy v1 hold events remain verifiable, but if an active v1 hold lacks reconstruction metadata the planner must return `manual_recovery_required`; no replacement hash or actor may be fabricated.
+A schema-v2 hold created after the backup must be reconstructed with its validated reference hash, operator role and stable `register_hold_ref` before any deletion replay. The apply phase may generate a new local row UUID, but must preserve the exact opaque register reference so later release events still join the original event stream. A currently active hold blocks destructive replay and the local VoxPipe erasure worker. A release event records the releasing operator role and does not erase the earlier hold event. Legacy v1 hold events remain verifiable, but if an active v1 hold lacks reconstruction metadata the planner must return `manual_recovery_required`; no replacement hash or actor may be fabricated.
 
 ## Plan, review, apply and receipt
 
@@ -125,7 +125,7 @@ GHIF_TOMBSTONE_PUBLIC_KEY="$TOMBSTONE_PUBLIC_KEY" \
 
 Use a fixed RFC3339 `--evaluated-at` value when comparing/repeating a plan; changing it can legitimately change expiry/hold outcomes and the plan hash. The command is read-only and requires only the public verification key.
 2. **Operator review:** confirm the exact plan hash, event sequence range, aggregate counts and hold exceptions. Approval must bind to that plan hash.
-3. **Apply (#116):** after the operator has reviewed and approved the exact plan_hash, keep the API, ingress and workers stopped and keep the restore gate enabled. The apply command requires GHIF_RESTORE_RECONCILIATION_REQUIRED=true, the exact backup ID, an absolute independent register path, a separate absolute receipt path, the HMAC key, PostgreSQL and the existing MinIO bucket. It uses existing identity/recording cleanup and retention semantics, preserves active holds, refuses legacy holds without reconstructable evidence, verifies object absence and appends the receipt only after all actions pass. It never calls an external provider erasure API.
+3. **Apply (#116):** after the operator has reviewed and approved the exact plan_hash, keep the API, ingress and workers stopped and keep the restore gate enabled. The apply command requires GHIF_RESTORE_RECONCILIATION_REQUIRED=true, the exact backup ID, an absolute independent register path, a separate absolute receipt path, the HMAC key, PostgreSQL and the existing MinIO bucket. It uses existing identity/recording cleanup and retention semantics, preserves active holds, refuses legacy holds without reconstructable evidence, verifies object absence and appends the receipt only after all actions pass. Recording cleanup enqueues the durable local VoxPipe erasure dependency; the normal GHif worker processes it only after the restore fence is released. Apply never calls external-provider or backup-deletion APIs directly.
 Apply only after review. The plan hash is the explicit approval binding; the restore fence must remain enabled in both API and worker environments:
 ```sh
 GHIF_RESTORE_RECONCILIATION_REQUIRED=true \
@@ -161,7 +161,7 @@ GHIF_RESTORE_IDENTIFIER_HMAC_KEY="$RESTORE_IDENTIFIER_HMAC_KEY" \
 4. **Receipt:** the signed append-only receipt ledger and chain verifier are implemented. The coordinator emits one outcome per replay event and appends only after all target actions are verified. The startup helper additionally checks backup ID, checkpoint hash and current register head; API/worker startup verification is wired and remains mandatory in restored deployments.
 5. **Restore drill (#117):** restore a backup taken before deletion, replay the later tombstones against the real PostgreSQL/MinIO target, repeat the replay, inject partial failure and retry the same plan, prove unrelated tenant isolation, preserve active-held media, and verify released/expired hold cleanup. The drill must verify the signed receipt against the independent register head.
 
-Only after all five steps pass may the operator proceed to readiness checks and controlled ingress restoration. Enable processing workers last, after provider credentials and tenant mapping are separately validated.
+Only after all five steps pass may the operator proceed to readiness checks and controlled ingress restoration. Enable processing workers last, after provider credentials, tenant mapping and the operator-managed production `ingestion:erase` OIDC scope are separately validated. If that scope is absent, local erasure remains pending/failed and recordings are not marked deleted.
 
 ## Failure handling
 
@@ -169,7 +169,8 @@ Only after all five steps pass may the operator proceed to readiness checks and 
 - Sequence gap, unknown schema/event, invalid signature or backup checkpoint mismatch: stop; do not skip events.
 - Active legal hold: preserve the held data and report a retention exception.
 - Partial object deletion or database failure: keep the instance fenced and resume only from the same verified plan.
-- Provider erasure pending: preserve the truthful pending/exception state. Local replay is not a provider erasure receipt (#68).
+- Local VoxPipe erasure pending: keep the recording in deletion_pending until the tenant-scoped erasure worker verifies local_state=completed. A completed local receipt does not prove external-provider deletion or backup expiry.
+- External provider/backup erasure pending: preserve the truthful provider_pending/retention_exception state. Local VoxPipe erasure is not an external provider or backup erasure receipt (#68).
 - Missing evidence or unmeasured recovery duration: do not claim RPO/RTO or cryptographic erasure.
 
 ## Key custody and backup separation
