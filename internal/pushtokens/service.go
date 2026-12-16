@@ -17,14 +17,14 @@ import (
 
 var (
 	ErrInvalidInput = errors.New("invalid push token registration")
-	ErrTokenInUse = errors.New("push token is already registered to another installation")
-	ErrNotFound = errors.New("push token registration not found")
+	ErrTokenInUse   = errors.New("push token is already registered to another installation")
+	ErrNotFound     = errors.New("push token registration not found")
 )
 
 type Registration struct {
-	ID string
-	Provider string
-	Platform string
+	ID        string
+	Provider  string
+	Platform  string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	RevokedAt *time.Time
@@ -37,9 +37,9 @@ type Store interface {
 }
 
 type Service struct {
-	store Store
+	store         Store
 	encryptionKey []byte
-	hashKey []byte
+	hashKey       []byte
 }
 
 func NewService(store Store, encryptionKey []byte) (*Service, error) {
@@ -49,9 +49,9 @@ func NewService(store Store, encryptionKey []byte) (*Service, error) {
 	hash := hmac.New(sha256.New, encryptionKey)
 	_, _ = hash.Write([]byte("ghif-push-token-hash-v1"))
 	return &Service{
-		store: store,
+		store:         store,
 		encryptionKey: append([]byte(nil), encryptionKey...),
-		hashKey: hash.Sum(nil),
+		hashKey:       hash.Sum(nil),
 	}, nil
 }
 
