@@ -64,7 +64,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mojtaba-arvin/voxpipe
-          ref: 0649f4be25cc483c86407a6cff5c6b95f0c69a2f
+          ref: fix/issue-346-intel-go-build-runtime
           path: voxpipe
           persist-credentials: false
       - name: Set up Python
