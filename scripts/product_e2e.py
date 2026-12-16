@@ -299,7 +299,12 @@ def verify_voxpipe_tenant_isolation(
             f"(HTTP {other_status})"
         )
 
-def verify_local_provider_erasure(recording_id: str, tenant_id: str) -> None:
+def verify_local_provider_erasure(
+    recording_id: str,
+    tenant_id: str,
+    primary_token: str,
+    isolation_token: str,
+) -> None:
     recording_uuid = str(uuid.UUID(recording_id))
     tenant_uuid = str(uuid.UUID(tenant_id))
     ghif_sql = (
@@ -321,6 +326,21 @@ def verify_local_provider_erasure(recording_id: str, tenant_id: str) -> None:
     session_id, erasure_id = ghif_erasure[2], ghif_erasure[3]
     session_uuid = str(uuid.UUID(session_id))
     erasure_uuid = str(uuid.UUID(erasure_id))
+    own_erasure_status, own_erasure = api_request(
+        "GET", f"/v1/erasures/{erasure_uuid}", primary_token,
+        base_url=VOXPIPE_DEBUG_BASE,
+    )
+    if own_erasure_status != 200 or own_erasure.get("local_state") != "completed":
+        raise RuntimeError(f"the primary VoxPipe tenant could not read its completed erasure: HTTP {own_erasure_status}")
+    other_erasure_status, _ = api_request(
+        "GET", f"/v1/erasures/{erasure_uuid}", isolation_token,
+        base_url=VOXPIPE_DEBUG_BASE,
+    )
+    if other_erasure_status != 404:
+        raise RuntimeError(
+            "a different VoxPipe tenant could access the primary tenant's erasure receipt "
+            f"(HTTP {other_erasure_status})"
+        )
     voxpipe_sql = (
         "SELECT count(*)::text || '|' || "
         "count(*) FILTER (WHERE state='completed')::text || '|' || "
@@ -455,7 +475,12 @@ def run() -> int:
         finally:
             product_dev.compose("start", "ghif-worker")
         wait_for_recording_deleted(recording_id, owner_token)
-        verify_local_provider_erasure(recording_id, tenant_id)
+        verify_local_provider_erasure(
+            recording_id,
+            tenant_id,
+            environment["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"],
+            environment["VOXPIPE_ISOLATION_BEARER_TOKEN"],
+        )
 
         print("REAL LOCAL VOXPIPE E2E PASSED")
         print(f"recording_id={recording_id}")
