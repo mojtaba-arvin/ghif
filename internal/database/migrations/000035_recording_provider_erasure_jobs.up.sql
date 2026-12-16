@@ -88,7 +88,7 @@ WHERE p.session_id=u.id AND r.status='deletion_pending'
     AND p.status IN ('pending','stored','failed');
 
 UPDATE account_deletion_requests d
-SET state='local_cleanup_pending',local_completed_at=NULL,completed_at=NULL,updated_at=now()
+SET state='local_cleanup_pending',local_completed_at=NULL,completed_at=NULL
 WHERE d.state IN ('provider_pending','completed')
     AND EXISTS (
         SELECT 1 FROM recordings r
