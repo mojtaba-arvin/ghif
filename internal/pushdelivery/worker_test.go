@@ -168,6 +168,16 @@ func TestPermanentProviderFailureIsNotRetried(t *testing.T) {
 	if store.state != StatePermanentFailure || store.code != "INVALID_PAYLOAD" { t.Fatalf("state/code = %q/%q", store.state, store.code) }
 }
 
+func TestEmptyResolvedTokenDoesNotReachProvider(t *testing.T) {
+	store := &fakeStore{delivery: testDelivery(), lease: "lease-1"}
+	tokens := &fakeTokens{token: "   "}
+	provider := &fakeProvider{}
+	if err := testWorker(store, tokens, provider).RunOnce(context.Background()); err != nil { t.Fatal(err) }
+	if store.state != StatePermanentFailure || store.code != "TOKEN_SOURCE_RETURNED_EMPTY_TOKEN" || len(provider.requests) != 0 {
+		t.Fatalf("empty token result = state %q code %q provider calls %d", store.state, store.code, len(provider.requests))
+	}
+}
+
 func TestMissingProviderMessageIDRemainsUnknown(t *testing.T) {
 	store := &fakeStore{delivery: testDelivery(), lease: "lease-1"}
 	tokens := &fakeTokens{token: "opaque-token"}
