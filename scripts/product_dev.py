@@ -438,6 +438,7 @@ def identity() -> int:
 def e2e() -> int:
     if not ENV_FILE.is_file():
         raise RuntimeError("local product environment is missing; run product_dev.py up first")
+    read_environment_file()
     os.environ["GHIF_PRODUCT_E2E"] = "1"
     result_code = 1
     try:
