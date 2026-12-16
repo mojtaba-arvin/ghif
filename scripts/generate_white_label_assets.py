@@ -90,18 +90,31 @@ def main() -> None:
 """
     android["README.txt"] = "Ghif Android launcher resources. Adaptive icon and density fallback launcher icons.\n"
 
+    icon_png = png_bytes(render_icon(1024))
+    icon_manifest = json.dumps({
+        "images": [{
+            "filename": "AppIcon.png",
+            "idiom": "universal",
+            "platform": "ios",
+            "size": "1024x1024",
+        }],
+        "info": {"author": "xcode", "version": 1},
+    }, indent=2) + "\n"
+    ghif_icon_manifest = json.dumps({
+        "images": [{
+            "filename": "GhifAppIcon.png",
+            "idiom": "universal",
+            "platform": "ios",
+            "size": "1024x1024",
+        }],
+        "info": {"author": "xcode", "version": 1},
+    }, indent=2) + "\n"
     ios: dict[str, bytes | str] = {
         "BrandAssets.xcassets/Contents.json": json.dumps({"info": {"author": "xcode", "version": 1}}, indent=2) + "\n",
-        "BrandAssets.xcassets/GhifAppIcon.appiconset/Contents.json": json.dumps({
-            "images": [{
-                "filename": "GhifAppIcon.png",
-                "idiom": "universal",
-                "platform": "ios",
-                "size": "1024x1024",
-            }],
-            "info": {"author": "xcode", "version": 1},
-        }, indent=2) + "\n",
-        "BrandAssets.xcassets/GhifAppIcon.appiconset/GhifAppIcon.png": png_bytes(render_icon(1024)),
+        "BrandAssets.xcassets/AppIcon.appiconset/Contents.json": icon_manifest,
+        "BrandAssets.xcassets/AppIcon.appiconset/AppIcon.png": icon_png,
+        "BrandAssets.xcassets/GhifAppIcon.appiconset/Contents.json": ghif_icon_manifest,
+        "BrandAssets.xcassets/GhifAppIcon.appiconset/GhifAppIcon.png": icon_png,
         "README.txt": "Ghif iOS AppIcon asset catalog. Universal opaque 1024x1024 PNG.\n",
     }
 
