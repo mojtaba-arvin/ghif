@@ -973,3 +973,97 @@ func TestDeleteRecordingWaitsForLocalVoxPipeErasureThenReconciles(t *testing.T) 
 			localState, endToEndState, providerState)
 	}
 }
+
+func TestAccountDeletionWaitsForLocalErasureButNotExternalProviderEvidence(t *testing.T) {
+	service, _, store, pool, owner, _, ctx, identityService := newRecordingIntegrationWithAuth(t)
+	recordingID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	processingJobID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio := syntheticWAV()
+	digest := sha256.Sum256(audio)
+	hash := hex.EncodeToString(digest[:])
+	objectKey := "recordings/account-delete/" + recordingID
+	if _, err = store.Put(ctx, objectKey, bytes.NewReader(audio), int64(len(audio)), "audio/wav", map[string]string{"sha256": hash}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO recordings(
+		id,user_id,device_id,status,content_type,expected_size,actual_size,expected_sha256,sha256_hex,object_key,duration_ms,uploaded_at
+	) VALUES($1,$2,$3,'uploaded','audio/wav',$4,$4,$5,$5,$6,1000,now())`,
+		recordingID, owner.userID, owner.deviceID, len(audio), hash, objectKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO processing_jobs(
+		id,recording_id,workflow_version,provider,state,attempts,max_attempts,idempotency_key
+	) VALUES($1,$2,'speech-v1','voxpipe','dispatching',1,5,$3)`,
+		processingJobID, recordingID, "account-delete-ingestion-"+processingJobID); err != nil {
+		t.Fatal(err)
+	}
+	deletion, err := identityService.RequestAccountDeletion(ctx, owner.userID, strings.Repeat("a", 43))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deletion.State != "local_cleanup_pending" || deletion.ProviderErasurePending != 1 {
+		t.Fatalf("account deletion did not expose local and provider dependencies: %+v", deletion)
+	}
+	if err = service.ProcessCleanup(ctx); err != nil {
+		t.Fatalf("delete original GHif media: %v", err)
+	}
+	var recordingStatus, accountState string
+	if err = pool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", recordingID).Scan(&recordingStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, "SELECT state FROM account_deletion_requests WHERE user_id=$1", owner.userID).Scan(&accountState); err != nil {
+		t.Fatal(err)
+	}
+	if recordingStatus != "deletion_pending" || accountState != "local_cleanup_pending" {
+		t.Fatalf("account deletion completed before VoxPipe local erasure: recording=%s account=%s", recordingStatus, accountState)
+	}
+
+	erasureID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE recording_provider_erasure_jobs
+		SET provider_erasure_id=$2,state='completed',provider_local_state='completed',
+			provider_end_to_end_state='pending',provider_state='pending',completed_at=now(),updated_at=now()
+		WHERE processing_job_id=$1`, processingJobID, erasureID); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.ReconcileDeletionFinalization(ctx); err != nil {
+		t.Fatalf("reconcile account deletion after local erasure: %v", err)
+	}
+	var deletedAt *time.Time
+	if err = pool.QueryRow(ctx, "SELECT status,deleted_at FROM recordings WHERE id=$1", recordingID).Scan(&recordingStatus, &deletedAt); err != nil {
+		t.Fatal(err)
+	}
+	if recordingStatus != "deleted" || deletedAt == nil {
+		t.Fatalf("recording did not finish local deletion: status=%s deleted_at=%v", recordingStatus, deletedAt)
+	}
+	if err = pool.QueryRow(ctx, "SELECT state FROM account_deletion_requests WHERE user_id=$1", owner.userID).Scan(&accountState); err != nil {
+		t.Fatal(err)
+	}
+	if accountState != "provider_pending" {
+		t.Fatalf("local erasure was incorrectly treated as external provider/backup completion: %s", accountState)
+	}
+	var phone *string
+	var localCompletedAt, completedAt *time.Time
+	if err = pool.QueryRow(ctx, "SELECT phone_e164,deletion_state FROM users WHERE id=$1", owner.userID).
+		Scan(&phone, &accountState); err != nil {
+		t.Fatal(err)
+	}
+	if phone != nil || accountState != "provider_pending" {
+		t.Fatalf("account identity was not minimized while provider evidence remains pending: phone=%v state=%s", phone, accountState)
+	}
+	if err = pool.QueryRow(ctx, "SELECT local_completed_at,completed_at FROM account_deletion_requests WHERE user_id=$1", owner.userID).
+		Scan(&localCompletedAt, &completedAt); err != nil {
+		t.Fatal(err)
+	}
+	if localCompletedAt == nil || completedAt != nil {
+		t.Fatalf("local and end-to-end completion timestamps were conflated: local=%v complete=%v", localCompletedAt, completedAt)
+	}
+}
