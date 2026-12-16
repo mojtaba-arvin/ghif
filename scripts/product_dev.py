@@ -480,7 +480,7 @@ def e2e() -> int:
     result_code = 1
     try:
         compose("rm", "-sf", "voxpipe-fault-proxy", check=False, capture_output=True)
-        compose("up", "--detach", "--force-recreate", "voxpipe-api", "voxpipe-fault-proxy")
+        compose("up", "--detach", "--wait", "--force-recreate", "voxpipe-api", "voxpipe-fault-proxy")
         wait_for_api()
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "product_e2e.py")],
