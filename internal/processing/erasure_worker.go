@@ -80,7 +80,11 @@ func (w *ErasureWorker) RunOnce(ctx context.Context) error {
 	if err != nil {
 		return w.fail(ctx, job, err)
 	}
-	return w.repository.ApplyErasureStatus(ctx, job, status, w.config.PollInterval)
+	pollAfter := w.config.PollInterval
+	if status.LocalState == "held" {
+		pollAfter = 5 * time.Minute
+	}
+	return w.repository.ApplyErasureStatus(ctx, job, status, pollAfter)
 }
 
 func (w *ErasureWorker) fail(ctx context.Context, job ErasureJob, cause error) error {
