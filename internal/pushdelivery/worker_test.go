@@ -61,13 +61,15 @@ type fakeTokens struct {
 	resolveErr error
 	revokeErr error
 	revoked []string
+	revokedTokens []string
 }
 func (t *fakeTokens) Resolve(context.Context, string, string, string) (string, error) {
 	return t.token, t.resolveErr
 }
-func (t *fakeTokens) Revoke(_ context.Context, userID, deviceID, provider string) error {
+func (t *fakeTokens) RevokeIfMatches(_ context.Context, userID, deviceID, provider, token string) error {
 	if t.revokeErr != nil { return t.revokeErr }
 	t.revoked = append(t.revoked, userID+":"+deviceID+":"+provider)
+	t.revokedTokens = append(t.revokedTokens, token)
 	return nil
 }
 
@@ -145,7 +147,7 @@ func TestUnregisteredProviderResponseRevokesOnlyOwningDevice(t *testing.T) {
 	provider := &fakeProvider{outcomes: []providerOutcome{{err: &ProviderError{Code: "UNREGISTERED", Unregistered: true}}}}
 	if err := testWorker(store, tokens, provider).RunOnce(context.Background()); err != nil { t.Fatal(err) }
 	if store.state != StateUnregistered { t.Fatalf("state = %q", store.state) }
-	if len(tokens.revoked) != 1 || tokens.revoked[0] != "user-1:device-1:fcm" {
+	if len(tokens.revoked) != 1 || tokens.revoked[0] != "user-1:device-1:fcm" || len(tokens.revokedTokens) != 1 || tokens.revokedTokens[0] != "opaque-token" {
 		t.Fatalf("revoked registrations = %#v", tokens.revoked)
 	}
 }
