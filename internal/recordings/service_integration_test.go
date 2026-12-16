@@ -17,8 +17,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"testing"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
