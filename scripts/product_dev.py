@@ -442,6 +442,7 @@ def e2e() -> int:
     os.environ["GHIF_PRODUCT_E2E"] = "1"
     result_code = 1
     try:
+        compose("rm", "-sf", "voxpipe-fault-proxy", check=False, capture_output=True)
         compose("up", "--detach")
         wait_for_api()
         result = subprocess.run(
