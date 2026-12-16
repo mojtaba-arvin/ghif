@@ -65,10 +65,10 @@ func (w *ErasureWorker) RunOnce(ctx context.Context) error {
 			!strings.EqualFold(session.ExpectedSHA256, job.ExpectedSHA256) {
 			return w.repository.FailErasure(ctx, job.ID, job.LeaseToken, "provider_session_integrity_mismatch")
 		}
-		if err = w.repository.SaveErasureSession(ctx, job.ID, job.LeaseToken, session.ID); err != nil {
-			return err
-		}
 		job.ProviderSessionID = session.ID
+	}
+	if err = w.repository.SaveErasureSession(ctx, job.ID, job.LeaseToken, job.ProviderSessionID); err != nil {
+		return err
 	}
 
 	var status ErasureStatus
