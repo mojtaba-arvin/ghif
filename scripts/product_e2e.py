@@ -365,7 +365,7 @@ def verify_local_provider_erasure(
         f"WHERE erasure_id='{erasure_uuid}' AND tenant_id='{tenant_uuid}' AND session_id='{session_uuid}'"
     )
     voxpipe_erasure = product_dev.compose(
-        "exec", "-T", "voxpipe-postgres", "psql", "-U", "postgres", "-d", "voxpipe_dev", "-Atc", voxpipe_sql,
+        "exec", "-T", "voxpipe-postgres", "psql", "-U", "voxpipe_app", "-d", "voxpipe_dev", "-Atc", voxpipe_sql,
         capture_output=True,
     ).stdout.strip()
     if voxpipe_erasure != "1|1|1|1":
@@ -424,11 +424,11 @@ def verify_single_durable_workflow(
         capture_output=True,
     ).stdout.strip()
     voxpipe_sessions = product_dev.compose(
-        "exec", "-T", "voxpipe-postgres", "psql", "-U", "postgres", "-d", "voxpipe_dev", "-Atc", voxpipe_session_sql,
+        "exec", "-T", "voxpipe-postgres", "psql", "-U", "voxpipe_app", "-d", "voxpipe_dev", "-Atc", voxpipe_session_sql,
         capture_output=True,
     ).stdout.strip()
     voxpipe_workflows = product_dev.compose(
-        "exec", "-T", "voxpipe-postgres", "psql", "-U", "postgres", "-d", "voxpipe_dev", "-Atc", voxpipe_sql,
+        "exec", "-T", "voxpipe-postgres", "psql", "-U", "voxpipe_app", "-d", "voxpipe_dev", "-Atc", voxpipe_sql,
         capture_output=True,
     ).stdout.strip()
     try:
