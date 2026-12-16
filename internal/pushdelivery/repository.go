@@ -308,12 +308,16 @@ func (r *Repository) ApplyReceipt(ctx context.Context, receipt VerifiedReceipt) 
 	}
 	if tag.RowsAffected() == 0 {
 		var existingHash []byte
-		err = tx.QueryRow(ctx, `SELECT payload_hash FROM push_delivery_receipts
-			WHERE provider=$1 AND event_id=$2`, receipt.Provider, receipt.EventID).Scan(&existingHash)
+		var existingDeliveryID, existingMessageID, existingState string
+		err = tx.QueryRow(ctx, `SELECT delivery_id::text,provider_message_id,state,payload_hash
+			FROM push_delivery_receipts WHERE provider=$1 AND event_id=$2`, receipt.Provider, receipt.EventID).Scan(
+			&existingDeliveryID, &existingMessageID, &existingState, &existingHash,
+		)
 		if err != nil {
 			return err
 		}
-		if equalBytes(existingHash, receipt.PayloadHash) {
+		if existingDeliveryID == receipt.DeliveryID && existingMessageID == receipt.ProviderMessageID &&
+			existingState == string(receipt.State) && equalBytes(existingHash, receipt.PayloadHash) {
 			if commitErr := tx.Commit(ctx); commitErr != nil {
 				return commitErr
 			}
