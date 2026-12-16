@@ -105,7 +105,7 @@ func (r *Repository) Enqueue(ctx context.Context, userID, deviceID, provider, id
 		return Delivery{}, err
 	}
 
-	existing, err := r.getDeliveryByKey(ctx, tx, userID, deviceID, provider, idempotencyKey)
+	existing, err = r.getDeliveryByKey(ctx, tx, userID, deviceID, provider, idempotencyKey)
 	if err != nil {
 		return Delivery{}, err
 	}
