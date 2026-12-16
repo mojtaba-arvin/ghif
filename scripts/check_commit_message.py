@@ -10,7 +10,7 @@ from pathlib import Path
 
 ALLOWED_TYPES = (
     "feat", "fix", "docs", "test", "style", "refactor", "perf",
-    "ci", "build", "chore", "revert",
+    "ci", "build", "chore", "security", "revert",
 )
 HEADER_PATTERN = re.compile(
     r"^(?P<type>" + "|".join(ALLOWED_TYPES) + r")"
