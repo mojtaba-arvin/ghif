@@ -1,5 +1,47 @@
 # Ghif roadmap (2026-12)
 
+## Live audit correction — 2026-12-16 (mobile telemetry, brand profile and local erasure)
+
+Protected `main` at this documentation branch's base: `0c0bb73a5a9c0ca115871156c7eb5b45d1d27ff4`.
+
+### Mobile telemetry (#175) — completed
+
+- Stable telemetry contract v1.0.0 is published by PR #337 at immutable source commit `80f78050beb83106b81dbf93b3643e326742db3c`.
+- Android exact-version consumer pin/conformance is merged in [android-sim-call-recorder PR #312](https://github.com/mojtaba-arvin/android-sim-call-recorder/pull/312); iOS exact-version consumer pin/conformance is merged in [ios-sim-call-recorder PR #291](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/291).
+- Disposable local Compose deployment qualification passed on [Ghif PR #359 run #49718962424](https://github.com/mojtaba-arvin/ghif/actions/runs/49718962424): optional telemetry enabled only in the isolated test stack with an ephemeral 32-byte operator key; synthetic authenticated `app_opened`, duplicate idempotency and operator-protected aggregate KPI projection passed without identity dimensions.
+- Ghif #175 is closed as completed. Production telemetry remains opt-in and disabled unless an operator explicitly configures a deployment-managed key. Store-reported installs and APNs/FCM delivery receipts remain separate data sources and are not claimed by telemetry v1.0.0.
+
+### White-label brand profile (#208) — implementation complete; production content remains owner input
+
+- Ghif schema, immutable same-commit ZIP/SHA-256 archive contract and publication validator are merged in PRs #210, #218 and #231.
+- Android profile/archive ingestion and synthetic consumer validation are merged in [Android PR #268](https://github.com/mojtaba-arvin/android-sim-call-recorder/pull/268).
+- iOS profile parsing, archive integrity/safe extraction and Info.plist mapping are merged in [iOS PR #273](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/273).
+- No additional backend/schema work is justified. Ghif #208 remains open only for approved production Android application ID, iOS bundle/App Group/Keychain/background-session identifiers, final display name/palette, real launcher/app-icon/logo assets and immutable Android/iOS archives with their SHA-256 digests. Keep standalone defaults and branded release gates closed until those values/assets are approved; do not promote test fixtures or invented placeholders.
+
+### Cross-service local erasure (#346) — exact-head acceptance in progress
+
+- Ghif PR #359 is at head `11b9a766ca82723836ea609701b01d258cd84c6a`, originally based on protected main `0c0bb73a5a9c0ca115871156c7eb5b45d1d27ff4`. Main advanced to `d3001abb4b982ca97751a84e76442f130a6f0d63` when PR #363 merged, so #359 is one commit behind and must be updated through GH-020 before merge.
+- VoxPipe's PostgreSQL timestamp wire-format defect is fixed and merged by [VoxPipe PR #498](https://github.com/mojtaba-arvin/voxpipe/pull/498), merge commit `1b5c16fc2e5d12cccbf26ba88b2aa9243b127ec0`. It scans `timestamptz` and emits UTC RFC3339Nano while preserving nullable `completed_at`. PR #495 was superseded and closed unmerged.
+- Earlier E2E runs exposed harness-only issues: the fault proxy had to be recreated before worker restart, and host publication of the private VoxPipe API debug port was unreliable despite a valid Compose config. The final design removes that host-port dependency: the VoxPipe API remains private, and tenant-scoped erasure receipt checks execute from `voxpipe-fault-proxy` over the internal `ghif-voxpipe` network.
+- Fresh exact-head run #49735699889 is queued on the private-network implementation. Product Compose Contract #49735699759 is validating that only GHif API is host-exposed and VoxPipe API remains private. Keep #346 and PR #359 open until local POST/GET erasure, ambiguous-create replay, restart/retry, cross-tenant denial and recording cleanup pass on this exact head, then update the branch to current main and rerun required checks.
+- Local completion is not provider-side deletion or backup expiry; those remain governed by Ghif #68.
+
+### Push delivery (#358) — merged
+
+- Ghif PRs #356/#357 implement and test the optional APNs/FCM token-registration lifecycle.
+- Ghif PR #363 is merged as `d3001abb4b982ca97751a84e76442f130a6f0d63`; issue #358 is closed as completed.
+- The merged provider-neutral lifecycle includes a PostgreSQL outbox/receipt repository, lease fencing, bounded retry, receipt replay/race handling, privacy-limited payloads, idempotent enqueue replay after token revocation, device-scoped token resolution and exact-token hash invalidation. Delayed receipts cannot revoke a rotated registration.
+- Provider acceptance is not device delivery. Live provider credentials and sends remain operator-managed and were not required for software conformance; the worker is an independent optional path, not part of synchronous recording/upload/processing/deletion.
+
+### Product composition and remaining acceptance (#306)
+
+- #309 remains open until the real local E2E proves a second disposable VoxPipe tenant credential and explicit cross-tenant read denial; two-GHif-owner isolation alone is insufficient.
+- #308/#310 remain open until the exact real local VoxPipe HTTP path passes with separate PostgreSQL instances, accepted-create/lost-response replay, worker/API restart recovery, cross-tenant denial, deleted-recording fencing/result invalidation and a sanitized evidence artifact. Fake-provider and HTTP-client contract tests are supporting evidence, not a substitute for this run.
+- #306 remains open for the full local product definition of done and native iOS acceptance. #174, #175 and #88 are closed; #208, #68, #91, #99, #109 and #192–#194 remain independent open gates. Local Compose success does not close them.
+- Branch lifecycle: the unused #353 token-lifecycle branch was deleted after preservation checks. The #358 replacement PR has now merged, so its two superseded refs are eligible for GH-005 deletion. #346 predecessor refs remain until PR #359 merges; GH-005 correctly blocks deleting unique work before it reaches protected main. Delete refs after the corresponding merges, without archiving by default.
+---
+
+
 ## Live audit correction — 2026-12-15 (GHif local product composition)
 
 Protected `main` is `d8c84e696a98f2408f2be195c970dc1a7b4e100c` after GHif PR #344 merged from exact tested head `e049fe85ec1de940d8ead7aa4084b15cd9c478d7`.
@@ -267,7 +309,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 ## G4 — Product APIs and operational completeness
 
 - [ ] Complete and verify the versioned Android/iOS identity and device API contract (#174): PR #237 validates the draft OpenAPI contract against server routes and deterministic fixtures, with HTTP coverage for OTP, refresh, device lifecycle and account deletion. Android PR #264 has the isolated draft adapter; PR #271 is a Draft fixture PR. iOS #248 has not implemented its adapter and currently waits for stable promotion, creating a circular dependency because this Issue requires iOS consumer acceptance. Implement against the pinned draft with integration disabled, then promote only after both consumers pass; production SMS is not a CI requirement. PR #269 is retained as a Draft stable-promotion candidate only and must not merge before the route/error compatibility matrix passes on both clients.
-- [ ] Complete privacy-safe mobile telemetry and KPI delivery (#175): PRs #240/#249/#253 implement the five-event draft schema, bounded authenticated ingestion, strict validation, idempotency, rate limits, 90-day raw-event expiry, account deletion and HTTP integration tests. PR #261 merged the 400-day account-linked KPI contribution store, 90-day operation-correlation retention, account-deletion purge, operator-key-protected aggregate API, client-observed activation/activity/recording/retention metrics and server upload success from authoritative `upload_sessions`; PR #264 proves an analytics outage returns 503 without blocking authenticated recording upload-session creation. Exact-head policy, Go/race/integration, backup/restore, static analysis, Compose, container and aggregate checks passed; post-merge images with SBOM/provenance were published at main SHA `a25762e7616a03d93437b8b7c3df794f5d84f317`. Remaining: Android/iOS bounded offline queue adapters, logout/account-switch/retry/overflow handling, stable-contract promotion and consumer acceptance. Store-reported installs and APNs/FCM delivery remain separate external sources and are omitted until configured.
+- [x] Complete privacy-safe mobile telemetry and KPI delivery (#175): stable telemetry v1.0.0 is published in PR #337; Android PR #312 and iOS PR #291 pin the immutable contract/schema/fixture blobs and pass exact-version consumer conformance. Disposable local Compose deployment qualification passed in Ghif PR #359 run #49718962424 with ephemeral test-only credentials, authenticated synthetic ingest, duplicate idempotency and protected aggregate KPI checks. #175 closed as completed on 2026-12-16. Production activation remains operator-managed and disabled by default; store installs and APNs/FCM delivery receipts remain separate sources.
 - [x] Record the mobile/client ownership and privacy boundary in `docs/architecture/mobile-client-integration.md` (PR #176) and publish initial session inspection/OpenAPI coverage (PR #182); remaining implementation is tracked in #174/#175.
 - User-owned device and recording list/detail APIs.
 - Upload and processing status, transcript/insights availability.
