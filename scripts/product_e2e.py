@@ -26,6 +26,7 @@ E2E_PHONE = "+12025550124"
 ISOLATION_PHONE = "+12025550125"
 E2E_DEVICE = "ghif-local-e2e-device-v1"
 ISOLATION_DEVICE = "ghif-local-e2e-isolation-device-v1"
+VOXPIPE_DEBUG_BASE = "http://127.0.0.1:18081"
 
 
 def api_request(
@@ -35,12 +36,13 @@ def api_request(
     *,
     body: bytes | None = None,
     headers: dict[str, str] | None = None,
+    base_url: str | None = None,
 ) -> tuple[int, dict]:
     request_headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
     if headers:
         request_headers.update(headers)
     request = urllib.request.Request(
-        product_dev.API_BASE + path,
+        (base_url or product_dev.API_BASE) + path,
         data=body,
         headers=request_headers,
         method=method,
@@ -53,7 +55,7 @@ def api_request(
         status = error.code
         raw = error.read(64 * 1024 + 1)
     except (urllib.error.URLError, TimeoutError):
-        raise RuntimeError("local GHif API request failed; inspect the local Compose services") from None
+        raise RuntimeError("local API request failed; inspect the local Compose services") from None
     if len(raw) > 64 * 1024:
         raise RuntimeError("local GHif API returned an oversized response")
     if not raw:
@@ -251,6 +253,52 @@ def wait_for_recording_deleted(recording_id: str, token: str, timeout_seconds: i
     raise TimeoutError("GHif did not verify both local media cleanup and VoxPipe local erasure within five minutes")
 
 
+
+def get_provider_session_id(recording_id: str) -> str:
+    recording_uuid = str(uuid.UUID(recording_id))
+    query = (
+        "SELECT provider_session_id::text FROM processing_jobs "
+        f"WHERE recording_id='{recording_uuid}' AND provider='voxpipe' "
+        "AND provider_session_id IS NOT NULL ORDER BY created_at DESC LIMIT 1"
+    )
+    result = product_dev.compose(
+        "exec", "-T", "ghif-postgres", "psql", "-U", "ghif", "-d", "ghif", "-Atc", query,
+        capture_output=True,
+    ).stdout.strip()
+    try:
+        return str(uuid.UUID(result))
+    except ValueError:
+        raise RuntimeError("GHif did not persist the real VoxPipe session identifier") from None
+
+
+def verify_voxpipe_tenant_isolation(
+    recording_id: str,
+    primary_tenant_id: str,
+    primary_token: str,
+    isolation_tenant_id: str,
+    isolation_token: str,
+) -> None:
+    primary_tenant = str(uuid.UUID(primary_tenant_id))
+    isolation_tenant = str(uuid.UUID(isolation_tenant_id))
+    if primary_tenant == isolation_tenant or primary_token == isolation_token:
+        raise RuntimeError("the VoxPipe tenant isolation fixture reused a tenant or credential")
+    session_id = get_provider_session_id(recording_id)
+    own_status, own_result = api_request(
+        "GET", f"/v1/ingestions/{session_id}/result", primary_token,
+        base_url=VOXPIPE_DEBUG_BASE,
+    )
+    if own_status != 200 or not own_result:
+        raise RuntimeError(f"the primary VoxPipe tenant could not read its own session result: HTTP {own_status}")
+    other_status, _ = api_request(
+        "GET", f"/v1/ingestions/{session_id}/result", isolation_token,
+        base_url=VOXPIPE_DEBUG_BASE,
+    )
+    if other_status != 404:
+        raise RuntimeError(
+            "a different VoxPipe tenant could access the primary tenant's ingestion result "
+            f"(HTTP {other_status})"
+        )
+
 def verify_local_provider_erasure(recording_id: str, tenant_id: str) -> None:
     recording_uuid = str(uuid.UUID(recording_id))
     tenant_uuid = str(uuid.UUID(tenant_id))
@@ -359,8 +407,16 @@ def run() -> int:
         recording_status, recording = api_request("GET", f"/v1/recordings/{recording_id}", owner_token)
         if recording_status != 200 or recording.get("sha256") != digest or recording.get("size") != audio_path.stat().st_size:
             raise RuntimeError("GHif recording metadata does not match the original uploaded WAV bytes")
-        tenant_id = product_dev.read_environment_file()["VOXPIPE_TENANT_ID"]
+        environment = product_dev.read_environment_file()
+        tenant_id = environment["VOXPIPE_TENANT_ID"]
         verify_single_durable_workflow(recording_id, tenant_id, digest)
+        verify_voxpipe_tenant_isolation(
+            recording_id,
+            tenant_id,
+            environment["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"],
+            environment["VOXPIPE_ISOLATION_TENANT_ID"],
+            environment["VOXPIPE_ISOLATION_BEARER_TOKEN"],
+        )
 
         _other_owner, _other_device, other_token = product_dev.provision_test_identity(
             phone=ISOLATION_PHONE,
@@ -371,7 +427,7 @@ def run() -> int:
             "GET", f"/v1/recordings/{recording_id}/processing/result", other_token
         )
         if isolation_status != 404:
-            raise RuntimeError("a different GHif owner could read another tenant's transcript")
+            raise RuntimeError("a different GHif owner could read another account's transcript")
 
         other_delete_status, _ = api_request("DELETE", f"/v1/recordings/{recording_id}", other_token)
         if other_delete_status != 404:
@@ -401,8 +457,10 @@ def run() -> int:
         print(f"recording_id={recording_id}")
         print(f"source_sha256={digest}")
         print(f"transcript_characters={len(result['result']['text'])}")
-        print("verified: separate owner/tenant IDs, versioned Ghif upload, byte and part checksums,")
+        print("verified: independent GHif account/VoxPipe tenant IDs, a second VoxPipe tenant denied access,")
+        print("versioned GHif upload, byte and part checksums,")
         print("idempotent session/part/finalize retries, durable dispatch across worker restart,")
+        print("GHif cross-account read/delete denial and VoxPipe cross-tenant result-read denial,")
         print("real local Faster-Whisper transcript, cross-owner read/delete denial, and local VoxPipe erasure.")
         print("verified: GHif remains deletion_pending until local media and VoxPipe erasure complete;")
         print("external-provider and backup-retention states remain separate and are not claimed deleted.")
