@@ -3,6 +3,7 @@ package processing
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
@@ -230,7 +231,7 @@ func TestErasureWorkerKeepsMissingScopePendingAndRecoversAfterOperatorFix(t *tes
 		t.Fatalf("missing operator scope should be durably scheduled for retry: %v", err)
 	}
 	var state, errorCode string
-	if err = pool.QueryRow(ctx, "SELECT state,last_error_code FROM recording_provider_erasure_jobs WHERE id=$1", erasureJobID).
+	if err = pool.QueryRow(ctx, "SELECT state,COALESCE(last_error_code,'') FROM recording_provider_erasure_jobs WHERE id=$1", erasureJobID).
 		Scan(&state, &errorCode); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +247,7 @@ func TestErasureWorkerKeepsMissingScopePendingAndRecoversAfterOperatorFix(t *tes
 	if provider.requestCalls != 2 || provider.requestKeys[0] != provider.requestKeys[1] {
 		t.Fatalf("operator retry did not reuse the original idempotency key: %v", provider.requestKeys)
 	}
-	if err = pool.QueryRow(ctx, "SELECT state,last_error_code FROM recording_provider_erasure_jobs WHERE id=$1", erasureJobID).
+	if err = pool.QueryRow(ctx, "SELECT state,COALESCE(last_error_code,'') FROM recording_provider_erasure_jobs WHERE id=$1", erasureJobID).
 		Scan(&state, &errorCode); err != nil {
 		t.Fatal(err)
 	}
