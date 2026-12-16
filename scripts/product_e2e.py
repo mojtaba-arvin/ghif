@@ -645,9 +645,10 @@ def verify_mobile_telemetry_deployment(access_token: str) -> None:
     ):
         raise RuntimeError("local telemetry duplicate delivery was not idempotently acknowledged")
     operator_token = base64.urlsafe_b64encode(decoded_key).decode("ascii").rstrip("=")
+    report_to = datetime.now(timezone.utc)
     query = urlencode({
-        "from": (now - timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
-        "to": now.isoformat().replace("+00:00", "Z"),
+        "from": (report_to - timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
+        "to": report_to.isoformat().replace("+00:00", "Z"),
     })
     report_status, report = api_request(
         "GET", "/v1/telemetry/kpis?" + query, operator_token
