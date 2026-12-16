@@ -92,6 +92,51 @@ func TestVoxPipeErasureConsumerAPIContract(t *testing.T) {
 	}
 }
 
+func TestVoxPipeErasureAcceptsProviderRetentionLifecycleStates(t *testing.T) {
+	status := ErasureStatus{
+		ErasureID:     "9a7f9d55-7d7a-4c8f-a01b-8c3d0a6d7f44",
+		SessionID:     testSessionID,
+		State:         "accepted",
+		LocalState:    "accepted",
+		EndToEndState: "pending",
+		ProviderState: "pending",
+		ProviderRetention: []ProviderRetentionEvent{{
+			Provider:       "deepgram",
+			DataCategory:   "audio_transcript_content",
+			Status:         "accepted",
+			ReasonCode:     "PROVIDER_REQUEST_ACCEPTED",
+			EvidenceSource: "provider_api",
+		}},
+		BackupRetention: BackupRetentionStatus{
+			State:          "unknown",
+			ReasonCode:     "NO_CONFIGURED_BACKUP_EXPIRY_POLICY",
+			EvidenceSource: "repository_inventory",
+		},
+		LegalHold: LegalHoldStatus{
+			State: "unknown",
+			ReasonCode:             "LEGAL_HOLD_REGISTRY_UNAVAILABLE",
+			EvidenceSource:         "registry_unavailable",
+			ProviderState:          "unknown",
+			ProviderReasonCode:     "PROVIDER_HOLD_REGISTRY_UNAVAILABLE",
+			ProviderEvidenceSource: "registry_unavailable",
+		},
+		Attempts: 0,
+	}
+	if !validErasureStatus(status) {
+		t.Fatal("VoxPipe v1.5 accepted provider-retention response was rejected")
+	}
+	status.ProviderRetention[0].Status = "retryable"
+	status.ProviderState = "retryable"
+	if !validErasureStatus(status) {
+		t.Fatal("VoxPipe v1.5 retryable provider-retention response was rejected")
+	}
+	status.ProviderRetention[0].Status = "verified_deleted"
+	status.ProviderState = "verified_deleted"
+	if !validErasureStatus(status) {
+		t.Fatal("verified provider deletion receipt was rejected")
+	}
+}
+
 func TestVoxPipeErasureRejectsInvalidIdentifiersAndIdempotency(t *testing.T) {
 	client, err := NewVoxPipeClient(VoxPipeConfig{
 		BaseURL: "http://127.0.0.1:8080", BearerToken: "test-token",
