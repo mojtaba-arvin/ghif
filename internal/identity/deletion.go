@@ -402,7 +402,7 @@ func (r *Repository) requestAccountDeletionWithReceipt(ctx context.Context, user
 	providerRefs := make([]providerReference, 0)
 	for providerRows.Next() {
 		var ref providerReference
-		if err = providerRows.Scan(&ref.jobID, &ref.sessionID, &ref.retentionException); err != nil {
+		if err = providerRows.Scan(&ref.jobID, &ref.recordingID, &ref.sessionID, &ref.retentionException); err != nil {
 			providerRows.Close()
 			return err
 		}
