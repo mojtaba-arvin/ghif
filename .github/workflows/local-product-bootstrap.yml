@@ -64,7 +64,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mojtaba-arvin/voxpipe
-          ref: 066fb4c846d8acebd67c3171f86f77b822132ba4
+          ref: 1b5c16fc2e5d12cccbf26ba88b2aa9243b127ec0
           path: voxpipe
           persist-credentials: false
       - name: Set up Python
@@ -73,6 +73,8 @@ jobs:
           python-version: "3.13"
       - name: Start the disposable product stack
         working-directory: ghif
+        env:
+          GHIF_PRODUCT_E2E: "1"
         run: python3 scripts/product_dev.py up
       - name: Exercise real local speech processing through GHif
         working-directory: ghif
