@@ -132,13 +132,9 @@ jobs:
 
           services = json.loads(Path("/tmp/ghif-product-e2e-compose.json").read_text())["services"]
           exposed = {name: service.get("ports", []) for name, service in services.items() if service.get("ports")}
-          assert set(exposed) == {"ghif-api", "voxpipe-api"}, exposed
-          debug_ports = exposed["voxpipe-api"]
-          assert len(debug_ports) == 1, debug_ports
-          assert debug_ports[0].get("host_ip") == "127.0.0.1", debug_ports
-          assert str(debug_ports[0].get("published")) == "18081", debug_ports
-          assert debug_ports[0].get("target") == 8080, debug_ports
-          print("Opt-in VoxPipe debug endpoint is loopback-only.")
+          assert set(exposed) == {"ghif-api"}, exposed
+          assert services["voxpipe-api"].get("ports", []) == [], services["voxpipe-api"].get("ports", [])
+          print("VoxPipe API remains private; only the GHif API is loopback-exposed.")
           PY
       - name: Preserve standalone Compose configurations
         working-directory: ghif
