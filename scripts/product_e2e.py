@@ -570,7 +570,7 @@ def write_sanitized_evidence(transcript_characters: int) -> Path:
     }
     destination = Path(".artifacts") / "local-product-e2e-evidence.json"
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    destination.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    destination.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     destination.chmod(0o600)
     return destination
 
