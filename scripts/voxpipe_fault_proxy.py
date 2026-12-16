@@ -99,9 +99,11 @@ class Handler(BaseHTTPRequestHandler):
             key = self.headers.get("Idempotency-Key", "")
             with state_lock:
                 state["create_requests"] += 1
-                if state["idempotency_key"] is None:
+                if not key:
+                    state["idempotency_key_stable"] = False
+                elif state["idempotency_key"] is None:
                     state["idempotency_key"] = key
-                elif not key or key != state["idempotency_key"]:
+                elif key != state["idempotency_key"]:
                     state["idempotency_key_stable"] = False
 
                 if DROP_FIRST_CREATE_RESPONSE and not state["create_response_dropped"]:
