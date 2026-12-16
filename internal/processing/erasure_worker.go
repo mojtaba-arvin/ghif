@@ -119,6 +119,9 @@ func (w *ErasureWorker) fail(ctx context.Context, job ErasureJob, cause error) e
 	if errors.As(cause, &providerErr) && providerErr.RetryAfter > delay {
 		delay = providerErr.RetryAfter
 	}
+	if delay > w.config.Retry.MaxDelay {
+		delay = w.config.Retry.MaxDelay
+	}
 	return w.repository.RetryErasure(ctx, job.ID, job.LeaseToken, code, delay)
 }
 
