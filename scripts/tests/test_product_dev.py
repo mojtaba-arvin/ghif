@@ -330,17 +330,13 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
 
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class VoxPipeTenantScopedEvidenceTests(unittest.TestCase):
     def test_database_evidence_sets_tenant_context_in_the_same_transaction(self):
         tenant_id = str(uuid.uuid4())
         completed = subprocess.CompletedProcess(
             args=[],
             returncode=0,
-            stdout=f"{tenant_id}\\n1\\n",
+            stdout=f"{tenant_id}\n1\n",
             stderr="",
         )
         with patch.object(product_dev, "compose", return_value=completed) as compose:
@@ -359,3 +355,7 @@ class VoxPipeTenantScopedEvidenceTests(unittest.TestCase):
         self.assertIn("SELECT count(*) FROM ingestion_sessions;", statement)
         self.assertIn("COMMIT;", statement)
         self.assertIn("ON_ERROR_STOP=1", arguments)
+
+
+if __name__ == "__main__":
+    unittest.main()
