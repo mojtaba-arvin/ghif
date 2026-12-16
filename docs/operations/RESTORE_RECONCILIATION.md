@@ -95,6 +95,8 @@ Example snapshot shape (all references are opaque 64-character HMAC values):
 }
 ```
 
+`provider_references` is the aggregate count of unresolved local VoxPipe erasure jobs and external account provider/backup references; it is not proof of external provider deletion.
+
 Capture the live snapshot inside the isolated restore environment. Set GHIF_RESTORE_BACKUP_ID to the exact paired backup ID, mount the independent register read-only, and provide only the verification public key and identifier HMAC key:
 ```sh
 GHIF_RESTORE_BACKUP_ID=backup-2026-12-05T120000Z \
