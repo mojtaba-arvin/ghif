@@ -25,15 +25,14 @@ var (
 	ErrUnregistered     = errors.New("push token registration is unavailable")
 	ErrDuplicateReceipt = errors.New("duplicate push delivery receipt")
 	ErrReceiptConflict  = errors.New("push delivery receipt conflicts with an earlier event")
+	ErrIdempotencyConflict = errors.New("push delivery idempotency key conflicts with an earlier request")
 	ErrInvalidDelivery  = errors.New("invalid push delivery")
 	ErrInvalidReceipt   = errors.New("invalid push delivery receipt")
 )
 
 type Notification struct {
-	Title    string            `json:"title"`
-	Body     string            `json:"body"`
-	Category string            `json:"category"`
-	Data     map[string]string `json:"data,omitempty"`
+	Category   string `json:"category"`
+	ResourceID string `json:"resource_id,omitempty"`
 }
 
 type Delivery struct {
@@ -124,19 +123,20 @@ type RetryPolicy struct {
 }
 
 func validNotification(value Notification) bool {
-	if strings.TrimSpace(value.Title) == "" || len(value.Title) > 128 ||
-		strings.TrimSpace(value.Body) == "" || len(value.Body) > 1024 ||
-		strings.TrimSpace(value.Category) == "" || len(value.Category) > 64 ||
-		len(value.Data) > 16 {
+	if value.Category != "recording_ready" && value.Category != "recording_failed" &&
+		value.Category != "account_security" && value.Category != "generic" {
 		return false
 	}
-	for key, item := range value.Data {
-		if strings.TrimSpace(key) == "" || len(key) > 64 || len(item) > 256 ||
-			strings.ContainsAny(key, "\r\n") || strings.ContainsAny(item, "\r\n") {
+	if len(value.ResourceID) > 128 {
+		return false
+	}
+	for _, r := range value.ResourceID {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '-' || r == '_' || r == ':') {
 			return false
 		}
 	}
-	return true
+	return strings.TrimSpace(value.ResourceID) == value.ResourceID
 }
 
 func CanTransition(from, to State) bool {
