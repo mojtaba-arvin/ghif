@@ -14,16 +14,16 @@ const maxRequestBytes = 16 * 1024
 type registerRequest struct {
 	Provider string `json:"provider"`
 	Platform string `json:"platform"`
-	Token string `json:"token"`
+	Token    string `json:"token"`
 }
 
 type registrationResponse struct {
 	RegistrationID string `json:"registration_id"`
-	Provider string `json:"provider"`
-	Platform string `json:"platform"`
-	State string `json:"state"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	Provider       string `json:"provider"`
+	Platform       string `json:"platform"`
+	State          string `json:"state"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
 }
 
 func NewHTTPHandler(service *Service, requireAuth func(http.Handler) http.Handler) http.Handler {
@@ -133,12 +133,12 @@ func writeServiceError(w http.ResponseWriter, err error) {
 func writeError(w http.ResponseWriter, status int, code string, retryable bool) {
 	writeJSON(w, status, struct {
 		Error struct {
-			Code string `json:"code"`
-			Retryable bool `json:"retryable"`
+			Code      string `json:"code"`
+			Retryable bool   `json:"retryable"`
 		} `json:"error"`
 	}{Error: struct {
-		Code string `json:"code"`
-		Retryable bool `json:"retryable"`
+		Code      string `json:"code"`
+		Retryable bool   `json:"retryable"`
 	}{Code: code, Retryable: retryable}})
 }
 
