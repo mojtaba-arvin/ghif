@@ -3,6 +3,12 @@ services:
     ports:
       - "127.0.0.1:18081:8080"
 
+  # Bound both GHif and VoxPipe leases so restart recovery is observable in E2E.
+  voxpipe-workflow-worker:
+    environment:
+      VOXPIPE_WORKFLOW_LEASE_SECONDS: "60"
+      VOXPIPE_WORKFLOW_POLL_INTERVAL_SECONDS: "1"
+
   voxpipe-fault-proxy:
     image: python:3.13-alpine
     command: ["python3", "-u", "/app/voxpipe_fault_proxy.py"]
