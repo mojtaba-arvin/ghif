@@ -91,16 +91,17 @@ def main() -> None:
     android["README.txt"] = "Ghif Android launcher resources. Adaptive icon and density fallback launcher icons.\n"
 
     ios: dict[str, bytes | str] = {
-        "Assets.xcassets/AppIcon.appiconset/Contents.json": json.dumps({
+        "BrandAssets.xcassets/Contents.json": json.dumps({"info": {"author": "xcode", "version": 1}}, indent=2) + "\n",
+        "BrandAssets.xcassets/GhifAppIcon.appiconset/Contents.json": json.dumps({
             "images": [{
-                "filename": "AppIcon-1024.png",
+                "filename": "GhifAppIcon.png",
                 "idiom": "universal",
                 "platform": "ios",
                 "size": "1024x1024",
             }],
             "info": {"author": "xcode", "version": 1},
         }, indent=2) + "\n",
-        "Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png": png_bytes(render_icon(1024)),
+        "BrandAssets.xcassets/GhifAppIcon.appiconset/GhifAppIcon.png": png_bytes(render_icon(1024)),
         "README.txt": "Ghif iOS AppIcon asset catalog. Universal opaque 1024x1024 PNG.\n",
     }
 
@@ -135,7 +136,7 @@ def main() -> None:
             },
             "ios": {
                 "archivePath": ios_path,
-                "assetCatalogPath": "Assets.xcassets",
+                "assetCatalogPath": "BrandAssets.xcassets",
                 "sha256": hashlib.sha256(ios_archive).hexdigest(),
             },
         },
