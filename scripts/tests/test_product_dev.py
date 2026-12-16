@@ -4,6 +4,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import stat
 import subprocess
 import tempfile
@@ -48,6 +49,8 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             self.assertEqual(set(product_dev.REQUIRED_ENV).difference(values), set())
             tenant = uuid.UUID(values["VOXPIPE_TENANT_ID"])
+            isolation_tenant = uuid.UUID(values["VOXPIPE_ISOLATION_TENANT_ID"])
+            self.assertNotEqual(tenant, isolation_tenant)
             self.assertEqual(str(tenant), values["GHIF_VOXPIPE_LOCAL_TENANT_ID"])
             self.assertEqual(values["POSTGRES_PASSWORD"], values["VOXPIPE_POSTGRES_PASSWORD"])
             self.assertEqual(values["APP_DB_PASSWORD"], values["VOXPIPE_APP_DB_PASSWORD"])
@@ -55,11 +58,16 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             self.assertEqual(values["API_TOKEN_HASHES"], values["VOXPIPE_API_TOKEN_HASHES"])
             service_token = values["GHIF_VOXPIPE_LOCAL_BEARER_TOKEN"]
             digest = hashlib.sha256(service_token.encode("utf-8")).hexdigest()
-            self.assertEqual(
-                values["VOXPIPE_API_TOKEN_HASHES"],
-                f"{digest}:{tenant}:ingestion:read,ingestion:write,transcript:result:read",
+            isolation_token = values["VOXPIPE_ISOLATION_BEARER_TOKEN"]
+            isolation_digest = hashlib.sha256(isolation_token.encode("utf-8")).hexdigest()
+            expected_grants = (
+                f"{digest}:{tenant}:ingestion:read,ingestion:write,ingestion:erase,transcript:result:read;"
+                f"{isolation_digest}:{isolation_tenant}:ingestion:read,transcript:result:read"
             )
+            self.assertEqual(values["VOXPIPE_API_TOKEN_HASHES"], expected_grants)
             self.assertNotIn(service_token, values["VOXPIPE_API_TOKEN_HASHES"])
+            self.assertNotIn(isolation_token, values["VOXPIPE_API_TOKEN_HASHES"])
+            self.assertNotEqual(service_token, isolation_token)
             self.assertEqual(values["GHIF_RUNTIME_MODE"], "local")
             self.assertEqual(values["GHIF_OTP_PROVIDER"], "local")
             self.assertEqual(values["GHIF_AUTH_ENABLED"], "true")
@@ -229,20 +237,48 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             self.assertIn("device-456", output.getvalue())
             self.assertNotIn("sensitive-access-token", output.getvalue())
 
-    def test_e2e_command_delegates_to_real_local_product_e2e_script(self):
+    def test_e2e_command_enables_private_override_then_restores_default_stack(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            env_path = Path(temporary) / ".env.product.local"
+            values = product_dev.generate_environment()
+            env_path.write_text("".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8")
+            os.chmod(env_path, stat.S_IRUSR | stat.S_IWUSR)
+            compose_result = type("ComposeResult", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+            script_result = type("ScriptResult", (), {"returncode": 17})()
+            compose_modes = []
+
+            def compose_call(*_arguments, **_kwargs):
+                compose_modes.append(os.environ.get("GHIF_PRODUCT_E2E"))
+                return compose_result
+
+            with patch.object(product_dev, "ENV_FILE", env_path):
+                with patch.object(product_dev, "compose", side_effect=compose_call) as compose:
+                    with patch.object(product_dev, "wait_for_api"):
+                        with patch.object(product_dev.subprocess, "run", return_value=script_result) as run:
+                            with patch("sys.argv", ["product_dev.py", "e2e"]):
+                                self.assertEqual(product_dev.main(), 17)
+            self.assertEqual(compose.call_count, 4)
+            self.assertEqual(compose_modes, ["1", "1", "1", None])
+            self.assertEqual(compose.call_args_list[0].args, ("rm", "-sf", "voxpipe-fault-proxy"))
+            self.assertEqual(compose.call_args_list[2].args, ("rm", "-sf", "voxpipe-fault-proxy"))
+            self.assertEqual(run.call_args.args[0][-1], str(product_dev.ROOT / "scripts" / "product_e2e.py"))
+            self.assertEqual(run.call_args.kwargs["env"]["GHIF_PRODUCT_E2E"], "1")
+            self.assertNotIn("GHIF_PRODUCT_E2E", os.environ)
+
+    def test_compose_e2e_override_is_opt_in(self):
         with tempfile.TemporaryDirectory() as temporary:
             env_path = Path(temporary) / ".env.product.local"
             env_path.write_text("LOCAL=1\n", encoding="utf-8")
-            result = type("Result", (), {"returncode": 17})()
-            with patch.object(product_dev, "ENV_FILE", env_path):
-                with patch.object(product_dev.subprocess, "run", return_value=result) as run:
-                    with patch("sys.argv", ["product_dev.py", "e2e"]):
-                        self.assertEqual(product_dev.main(), 17)
-            run.assert_called_once_with(
-                [product_dev.sys.executable, str(product_dev.ROOT / "scripts" / "product_e2e.py")],
-                cwd=product_dev.ROOT,
-                check=False,
-            )
+            with patch.dict(os.environ, {}, clear=True):
+                with patch.object(product_dev.subprocess, "run") as run:
+                    product_dev.compose("config", env_file=env_path)
+                    default_command = run.call_args.args[0]
+                    self.assertNotIn(str(product_dev.ROOT / "compose.product.e2e.yaml"), default_command)
+            with patch.dict(os.environ, {"GHIF_PRODUCT_E2E": "1"}, clear=True):
+                with patch.object(product_dev.subprocess, "run") as run:
+                    product_dev.compose("config", env_file=env_path)
+                    e2e_command = run.call_args.args[0]
+                    self.assertIn(str(product_dev.ROOT / "compose.product.e2e.yaml"), e2e_command)
 
     def test_mobile_command_documents_emulator_and_simulator_host_routes(self):
         output = io.StringIO()

@@ -1,0 +1,39 @@
+services:
+  voxpipe-api:
+    ports:
+      - "127.0.0.1:18081:8080"
+
+  voxpipe-fault-proxy:
+    image: python:3.13-alpine
+    command: ["python3", "-u", "/app/voxpipe_fault_proxy.py"]
+    environment:
+      VOXPIPE_UPSTREAM_HOST: voxpipe-api
+      VOXPIPE_UPSTREAM_PORT: "8080"
+      VOXPIPE_DROP_FIRST_CREATE_RESPONSE: "1"
+    volumes:
+      - ./scripts/voxpipe_fault_proxy.py:/app/voxpipe_fault_proxy.py:ro
+    depends_on:
+      voxpipe-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/__test__/status', timeout=2).read()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    networks: [ghif-voxpipe]
+
+  ghif-worker:
+    environment:
+      GHIF_VOXPIPE_BASE_URL: http://voxpipe-fault-proxy:8080
+    depends_on:
+      ghif-postgres:
+        condition: service_healthy
+      ghif-minio-ready:
+        condition: service_completed_successfully
+      voxpipe-api:
+        condition: service_healthy
+      voxpipe-workflow-worker:
+        condition: service_healthy
+      voxpipe-fault-proxy:
+        condition: service_healthy

@@ -919,6 +919,18 @@ func (s *Service) DeleteRecording(ctx context.Context, userID, deviceID, recordi
 			return fmt.Errorf("append external recording deletion tombstone: %w", err)
 		}
 	}
+	// Capture every provider job before fencing it. If create was in flight and
+	// its response was lost, the erasure worker replays the original key.
+	if _, err = tx.Exec(ctx, `INSERT INTO recording_provider_erasure_jobs(
+		id,recording_id,processing_job_id,provider_session_id,erasure_idempotency_key
+	)
+	SELECT gen_random_uuid(),j.recording_id,j.id,j.provider_session_id,'ghif-erasure:' || j.id::text
+	FROM processing_jobs j
+	WHERE j.recording_id=$1 AND j.provider='voxpipe'
+		AND (j.provider_session_id IS NOT NULL OR j.attempts>0)
+	ON CONFLICT(processing_job_id) DO NOTHING`, recordingID); err != nil {
+		return fmt.Errorf("enqueue provider erasure: %w", err)
+	}
 	if _, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL,
 		completed_at=COALESCE(completed_at,now()),updated_at=now()
 		WHERE recording_id=$1 AND state IN ('queued','dispatching','processing','retryable_failure')`, recordingID); err != nil {
@@ -1014,7 +1026,7 @@ func (s *Service) FinalizeDeletionWithoutObject(ctx context.Context, userID, dev
 	if pendingJobs > 0 || pendingParts > 0 {
 		return ErrCleanupPending
 	}
-	var activeHold, hasAccountDeletion, providerPending bool
+	var activeHold, providerPending bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM recording_retention_exceptions
 		WHERE recording_id=$1 AND released_at IS NULL AND (expires_at IS NULL OR expires_at>now()))`,
 		recordingID).Scan(&activeHold); err != nil {
@@ -1028,14 +1040,19 @@ func (s *Service) FinalizeDeletionWithoutObject(ctx context.Context, userID, dev
 		WHERE p.processing_job_id=j.id AND j.recording_id=$1 AND p.state='retention_exception'`, recordingID); err != nil {
 		return err
 	}
-	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM account_deletion_requests WHERE user_id=$1)", userID).Scan(&hasAccountDeletion); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM recording_provider_erasure_jobs e
+		WHERE e.recording_id=$1 AND e.state<>'completed'
+			) OR EXISTS (
+		SELECT 1 FROM processing_jobs j
+		WHERE j.recording_id=$1 AND j.provider='voxpipe' AND (j.provider_session_id IS NOT NULL OR j.attempts>0)
+			AND NOT EXISTS (
+				SELECT 1 FROM recording_provider_erasure_jobs e WHERE e.processing_job_id=j.id
+			)
+			)`, recordingID).Scan(&providerPending); err != nil {
 		return err
 	}
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM processing_jobs
-		WHERE recording_id=$1 AND (provider_session_id IS NOT NULL OR attempts>0))`, recordingID).Scan(&providerPending); err != nil {
-		return err
-	}
-	if providerPending && !hasAccountDeletion {
+	if providerPending {
 		return ErrCleanupPending
 	}
 	if objectKey != "" {
@@ -1117,6 +1134,16 @@ func (s *Service) ScheduleRetention(ctx context.Context) error {
 			if err = s.tombstoneWriter.AppendRecordingDeleted(item.userID, item.id, "retention_expired"); err != nil {
 				return fmt.Errorf("append external retention tombstone: %w", err)
 			}
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO recording_provider_erasure_jobs(
+			id,recording_id,processing_job_id,provider_session_id,erasure_idempotency_key
+		)
+		SELECT gen_random_uuid(),j.recording_id,j.id,j.provider_session_id,'ghif-erasure:' || j.id::text
+		FROM processing_jobs j
+		WHERE j.recording_id=$1 AND j.provider='voxpipe'
+			AND (j.provider_session_id IS NOT NULL OR j.attempts>0)
+		ON CONFLICT(processing_job_id) DO NOTHING`, item.id); err != nil {
+			return fmt.Errorf("enqueue retention provider erasure: %w", err)
 		}
 		if _, err = tx.Exec(ctx, `UPDATE processing_jobs SET state='cancelled',lease_token=NULL,lease_until=NULL,
 			completed_at=COALESCE(completed_at,now()),updated_at=now()
@@ -1286,21 +1313,23 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 					)`, recordingID); err != nil {
 				return err
 			}
-			var hasAccountDeletion, providerErasurePending bool
-			if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM account_deletion_requests WHERE user_id=$1)", userID).Scan(&hasAccountDeletion); err != nil {
-				return err
-			}
-			if err = tx.QueryRow(ctx, `SELECT EXISTS(
-				SELECT 1 FROM processing_jobs WHERE recording_id=$1
-					AND (provider_session_id IS NOT NULL OR attempts>0)
+			var providerErasurePending bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS (
+				SELECT 1 FROM recording_provider_erasure_jobs e
+				WHERE e.recording_id=$1 AND e.state<>'completed'
+			) OR EXISTS (
+				SELECT 1 FROM processing_jobs j
+				WHERE j.recording_id=$1 AND j.provider='voxpipe' AND (j.provider_session_id IS NOT NULL OR j.attempts>0)
+					AND NOT EXISTS (
+						SELECT 1 FROM recording_provider_erasure_jobs e WHERE e.processing_job_id=j.id
+					)
 			)`, recordingID).Scan(&providerErasurePending); err != nil {
 				return err
 			}
 			// Account deletion has its own provider-reference aggregate. For an
-			// individual recording deletion, retain deletion_pending until a
-			// provider erasure receipt exists; no such receipt is currently
-			// available, so an attempted/accepted provider job remains pending.
-			if hasAccountDeletion || !providerErasurePending {
+			// individual recording deletion, retain deletion_pending until the
+			// durable local VoxPipe erasure ledger reaches verified completion.
+			if !providerErasurePending {
 				tag, updateErr := tx.Exec(ctx, "UPDATE recordings SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1 AND status='deletion_pending'", recordingID)
 				if updateErr != nil {
 					return updateErr
@@ -1327,6 +1356,10 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 			) THEN 'retention_exception'
 			WHEN EXISTS (
 				SELECT 1 FROM account_deletion_provider_refs p
+				WHERE p.request_id=d.id AND p.state='retention_exception'
+			) THEN 'retention_exception'
+			WHEN EXISTS (
+				SELECT 1 FROM account_deletion_provider_refs p
 				WHERE p.request_id=d.id AND p.state='pending'
 			) THEN 'provider_pending'
 			ELSE 'completed' END,
@@ -1337,7 +1370,7 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 				AND (e.expires_at IS NULL OR e.expires_at>now())
 		) OR EXISTS (
 			SELECT 1 FROM account_deletion_provider_refs p
-			WHERE p.request_id=d.id AND p.state='pending'
+			WHERE p.request_id=d.id AND p.state IN ('pending','retention_exception')
 		) THEN NULL ELSE COALESCE(completed_at,now()) END
 		WHERE d.state IN ('local_cleanup_pending','retention_exception')
 			AND NOT EXISTS (

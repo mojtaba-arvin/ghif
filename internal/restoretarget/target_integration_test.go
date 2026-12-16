@@ -308,3 +308,59 @@ func TestTargetFinalizesAccountDeletionForRecordingWithoutLocalObject(t *testing
 		t.Fatalf("empty account deletion did not finalize: recording=%q account=%q", recordingStatus, deletionState)
 	}
 }
+
+func TestTargetKeepsRecordingPendingUntilLocalVoxPipeErasure(t *testing.T) {
+	ctx, pool, store := newRestoreIntegration(t)
+	userID, _, recordingID, objectKey := seedRestoreRecording(t, ctx, pool, store)
+	jobID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO processing_jobs(
+		id,recording_id,workflow_version,provider,state,attempts,max_attempts,idempotency_key
+	) VALUES($1,$2,'speech-v1','voxpipe','dispatching',1,5,$3)`,
+		jobID, recordingID, "restore-ingestion-"+jobID); err != nil {
+		t.Fatal(err)
+	}
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identifierKey := bytes.Repeat([]byte{0x74}, 32)
+	registerPath := filepath.Join(t.TempDir(), "register.jsonl")
+	writer, err := tombstones.NewWriter(registerPath, privateKey, identifierKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.AppendRecordingDeleted(userID, recordingID, "user_requested"); err != nil {
+		t.Fatal(err)
+	}
+	events, err := tombstones.Verify(registerPath, publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evaluatedAt := time.Now().UTC().Add(time.Second)
+	target, snapshot, checkpoint, plan := newRestorePlan(t, ctx, pool, store, identifierKey, events, publicKey, "restore-local-erasure-test", evaluatedAt)
+	receiptPath := filepath.Join(t.TempDir(), "receipts.jsonl")
+	receipt, err := tombstones.ApplyReadOnlyPlan(ctx, plan, events, publicKey, checkpoint, snapshot,
+		target, receiptPath, identifierKey, plan.PlanHash, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt.Summary.Applied != 1 || receipt.Summary.ProviderReferencesPending != 1 {
+		t.Fatalf("restore receipt did not retain the local erasure dependency: %+v", receipt.Summary)
+	}
+	var status, erasureState string
+	if err = pool.QueryRow(ctx, "SELECT status FROM recordings WHERE id=$1", recordingID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, "SELECT state FROM recording_provider_erasure_jobs WHERE processing_job_id=$1", jobID).Scan(&erasureState); err != nil {
+		t.Fatal(err)
+	}
+	if status != "deletion_pending" || erasureState != "pending" {
+		t.Fatalf("restore replay claimed local deletion too early: recording=%s erasure=%s", status, erasureState)
+	}
+	if _, err = store.Head(ctx, objectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
+		t.Fatalf("GHif original media remains after local cleanup: %v", err)
+	}
+}
