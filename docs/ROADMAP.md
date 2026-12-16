@@ -18,16 +18,12 @@ Protected `main` at this documentation branch's base: `0c0bb73a5a9c0ca115871156c
 - iOS profile parsing, archive integrity/safe extraction and Info.plist mapping are merged in [iOS PR #273](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/273).
 - No additional backend/schema work is justified. Ghif #208 remains open only for approved production Android application ID, iOS bundle/App Group/Keychain/background-session identifiers, final display name/palette, real launcher/app-icon/logo assets and immutable Android/iOS archives with their SHA-256 digests. Keep standalone defaults and branded release gates closed until those values/assets are approved; do not promote test fixtures or invented placeholders.
 
-### Cross-service local erasure (#346) — exact-head acceptance still in progress
+### Cross-service local erasure (#346) — exact-head acceptance in progress
 
-- Ghif PR #359 contains the durable local-erasure worker and the disposable real-service acceptance path. The exact-head run completed the telemetry qualification, then failed while decoding VoxPipe erasure timestamps; the recording correctly remained `deletion_pending`.
-- Root cause was confirmed on the exact VoxPipe commit checked out by that run: PostgreSQL `timestamptz::text` values were emitted instead of RFC3339 `date-time` values. [VoxPipe PR #495](https://github.com/mojtaba-arvin/voxpipe/pull/495) fixes timestamp serialization and adds regression coverage. After it merges, pin the immutable VoxPipe commit in Ghif's workflow, rerun the real local E2E, and merge Ghif PR #359 only after both local media cleanup and VoxPipe local erasure are verified.
-- Local completion is not provider-side deletion or backup expiry. Keep those states separate; account/provider/backup retention acceptance remains governed by Ghif #68.
-
-### Push boundary
-
-Ghif PRs #356/#357 implement and test the optional APNs/FCM token registration lifecycle. Notification submission, provider delivery and authoritative delivery receipts remain separate optional work in #358 and are not claimed by Android token registration.
-
+- Ghif PR #359 contains the durable local-erasure worker and disposable real-service acceptance path. Gateway GH-020 updated its branch to the current Ghif base: head `20ae7ff497337d3ed4b8146d4fe5e0b4d70bc88c`, base `0c0bb73a5a9c0ca115871156c7eb5b45d1d27ff4`, `behind_by=0`.
+- VoxPipe's PostgreSQL timestamp wire-format defect is fixed and merged by [VoxPipe PR #498](https://github.com/mojtaba-arvin/voxpipe/pull/498), merge commit `1b5c16fc2e5d12cccbf26ba88b2aa9243b127ec0`. It scans `timestamptz` and emits UTC RFC3339Nano while preserving nullable `completed_at`. PR #495 was superseded and closed unmerged.
+- On the current Ghif head, local product bootstrap passed (#49730580998); receipt/cursor, Product Compose, identity and Remote Vault live conformance passed (#49730581106, #49730580974, #49730580973 and #49730581031). The real local VoxPipe E2E is still running in #49730580998. It started before VoxPipe #498 merged, so if it fails against the old VoxPipe checkout, rerun it against the merged `1b5c16f` source before deciding the gate.
+- Keep #346 and PR #359 open until the exact local POST/GET erasure flow, restart/retry behavior, tenant isolation and recording cleanup all pass against the merged VoxPipe source. Local completion is not provider-side deletion or backup expiry; those remain governed by Ghif #68.
 ---
 
 
