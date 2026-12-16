@@ -52,7 +52,7 @@ func (w *Worker) RunOnce(ctx context.Context) error {
 	token, err := w.tokens.Resolve(ctx, delivery.UserID, delivery.DeviceID, delivery.Provider)
 	if err != nil {
 		if errors.Is(err, ErrUnregistered) {
-			return w.markUnregistered(ctx, delivery, leaseToken, "TOKEN_UNREGISTERED")
+			return w.markUnregistered(ctx, delivery, leaseToken, "TOKEN_UNREGISTERED", "")
 		}
 		return w.markRetryable(ctx, delivery, leaseToken, "TOKEN_RESOLUTION_FAILED")
 	}
@@ -76,7 +76,7 @@ func (w *Worker) RunOnce(ctx context.Context) error {
 			code := sanitizeCode(providerErr.Code)
 			switch {
 			case providerErr.Unregistered:
-				return w.markUnregistered(ctx, delivery, leaseToken, code)
+				return w.markUnregistered(ctx, delivery, leaseToken, code, token)
 			case providerErr.Retryable:
 				return w.markRetryable(ctx, delivery, leaseToken, code)
 			default:
@@ -118,13 +118,15 @@ func (w *Worker) ApplyReceipt(ctx context.Context, receipt Receipt) error {
 	return err
 }
 
-func (w *Worker) markUnregistered(ctx context.Context, delivery Delivery, leaseToken, code string) error {
-	if err := w.tokens.Revoke(ctx, delivery.UserID, delivery.DeviceID, delivery.Provider); err != nil {
-		markErr := w.markRetryable(ctx, delivery, leaseToken, "TOKEN_REVOCATION_FAILED")
-		if markErr != nil {
-			return markErr
+func (w *Worker) markUnregistered(ctx context.Context, delivery Delivery, leaseToken, code, token string) error {
+	if token != "" {
+		if err := w.tokens.RevokeIfMatches(ctx, delivery.UserID, delivery.DeviceID, delivery.Provider, token); err != nil {
+			markErr := w.markRetryable(ctx, delivery, leaseToken, "TOKEN_REVOCATION_FAILED")
+			if markErr != nil {
+				return markErr
+			}
+			return err
 		}
-		return err
 	}
 	return w.store.MarkUnregistered(ctx, delivery.ID, leaseToken, code)
 }
