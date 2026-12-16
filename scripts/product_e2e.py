@@ -198,11 +198,15 @@ def wait_for_transcript(recording_id: str, token: str) -> dict:
     deadline = time.monotonic() + 900
     result_path = f"/v1/recordings/{recording_id}/processing/result"
     status_path = f"/v1/recordings/{recording_id}/processing"
+    last_status: dict = {}
+    last_result: dict = {}
     while time.monotonic() < deadline:
         status_code, status = api_request("GET", status_path, token)
+        last_status = status
         if status_code != 200:
             raise RuntimeError(f"Ghif processing status returned HTTP {status_code}")
         result_code, result = api_request("GET", result_path, token)
+        last_result = result
         if result_code not in (200, 202):
             raise RuntimeError(f"Ghif processing result returned HTTP {result_code}")
         state = result.get("state")
@@ -232,6 +236,15 @@ def wait_for_transcript(recording_id: str, token: str) -> dict:
             print("GHIF_PROCESSING_FAILURE_DIAGNOSTICS=" + json.dumps({"status": status, "result": result}, sort_keys=True, default=str))
             raise RuntimeError(f"local VoxPipe processing ended in state {state}")
         time.sleep(2)
+    diagnostics = {
+        "recording_id": recording_id,
+        "status": last_status,
+        "result": last_result,
+    }
+    print(
+        "GHIF_PROCESSING_TIMEOUT_STATE="
+        + product_dev.redact_sensitive(json.dumps(diagnostics, sort_keys=True, default=str))
+    )
     raise TimeoutError("the real local VoxPipe transcript did not complete within 15 minutes")
 
 

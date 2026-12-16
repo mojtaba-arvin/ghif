@@ -435,6 +435,25 @@ def identity() -> int:
     return 0
 
 
+def capture_product_e2e_diagnostics() -> None:
+    ps = compose("ps", "-a", check=False, capture_output=True)
+    output = redact_sensitive((ps.stdout or "") + (ps.stderr or ""))
+    print("LOCAL_PRODUCT_COMPOSE_PS=" + output[-12000:])
+    for service in (
+        "ghif-worker",
+        "voxpipe-api",
+        "voxpipe-worker",
+        "voxpipe-workflow-worker",
+        "voxpipe-fault-proxy",
+    ):
+        result = compose(
+            "logs", "--no-color", "--tail=160", service,
+            check=False, capture_output=True,
+        )
+        output = redact_sensitive((result.stdout or "") + (result.stderr or ""))
+        print(f"LOCAL_PRODUCT_SERVICE_LOGS[{service}]=" + output[-16000:])
+
+
 def e2e() -> int:
     if not ENV_FILE.is_file():
         raise RuntimeError("local product environment is missing; run product_dev.py up first")
@@ -453,6 +472,8 @@ def e2e() -> int:
         )
         result_code = result.returncode
     finally:
+        if result_code != 0:
+            capture_product_e2e_diagnostics()
         proxy_removed = compose("rm", "-sf", "voxpipe-fault-proxy", check=False, capture_output=True)
         os.environ.pop("GHIF_PRODUCT_E2E", None)
         restored = compose("up", "--detach", check=False, capture_output=True)
