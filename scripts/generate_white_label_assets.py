@@ -9,7 +9,7 @@ import json
 import zipfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageResampling
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION = "2026.12.1"
