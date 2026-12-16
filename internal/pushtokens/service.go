@@ -1,6 +1,7 @@
 package pushtokens
 
 import (
+    "context"
     "crypto/aes"
     "crypto/cipher"
     "crypto/hmac"
@@ -30,9 +31,9 @@ type Registration struct {
 }
 
 type Store interface {
-    Upsert(userID, deviceID, provider, platform string, ciphertext, tokenHash []byte) (Registration, error)
-    List(userID, deviceID string) ([]Registration, error)
-    Revoke(userID, deviceID, provider string) error
+    Upsert(ctx context.Context, userID, deviceID, provider, platform string, ciphertext, tokenHash []byte) (Registration, error)
+    List(ctx context.Context, userID, deviceID string) ([]Registration, error)
+    Revoke(ctx context.Context, userID, deviceID, provider string) error
 }
 
 type Service struct {
@@ -54,7 +55,7 @@ func NewService(store Store, encryptionKey []byte) (*Service, error) {
     }, nil
 }
 
-func (s *Service) Register(userID, deviceID, provider, platform, rawToken string) (Registration, error) {
+func (s *Service) Register(ctx context.Context, userID, deviceID, provider, platform, rawToken string) (Registration, error) {
     if strings.TrimSpace(userID) == "" || strings.TrimSpace(deviceID) == "" ||
         !validProviderPlatform(provider, platform) || !validToken(rawToken) {
         return Registration{}, ErrInvalidInput
@@ -65,22 +66,22 @@ func (s *Service) Register(userID, deviceID, provider, platform, rawToken string
     }
     digest := hmac.New(sha256.New, s.hashKey)
     _, _ = digest.Write([]byte(rawToken))
-    return s.store.Upsert(userID, deviceID, provider, platform, ciphertext, digest.Sum(nil))
+    return s.store.Upsert(ctx, userID, deviceID, provider, platform, ciphertext, digest.Sum(nil))
 }
 
-func (s *Service) List(userID, deviceID string) ([]Registration, error) {
+func (s *Service) List(ctx context.Context, userID, deviceID string) ([]Registration, error) {
     if strings.TrimSpace(userID) == "" || strings.TrimSpace(deviceID) == "" {
         return nil, ErrInvalidInput
     }
-    return s.store.List(userID, deviceID)
+    return s.store.List(ctx, userID, deviceID)
 }
 
-func (s *Service) Revoke(userID, deviceID, provider string) error {
+func (s *Service) Revoke(ctx context.Context, userID, deviceID, provider string) error {
     if strings.TrimSpace(userID) == "" || strings.TrimSpace(deviceID) == "" ||
         (provider != "apns" && provider != "fcm") {
         return ErrInvalidInput
     }
-    return s.store.Revoke(userID, deviceID, provider)
+    return s.store.Revoke(ctx, userID, deviceID, provider)
 }
 
 func validProviderPlatform(provider, platform string) bool {
