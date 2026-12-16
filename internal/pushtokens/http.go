@@ -37,7 +37,12 @@ func NewHTTPHandler(service *Service, requireAuth func(http.Handler) http.Handle
 func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var request registerRequest
 	if err := decodeRequest(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", false)
+		} else {
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", false)
+		}
 		return
 	}
 	principal, ok := identity.PrincipalFromContext(r.Context())
