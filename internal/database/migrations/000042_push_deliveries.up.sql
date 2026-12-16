@@ -31,7 +31,8 @@ CREATE TABLE push_deliveries (
         (lease_owner IS NULL AND lease_token IS NULL AND lease_until IS NULL)
         OR (lease_owner IS NOT NULL AND lease_token IS NOT NULL AND lease_until IS NOT NULL)
     ),
-    CHECK ((state = 'submitted') = (lease_token IS NOT NULL))
+    CHECK ((state = 'submitted') = (lease_token IS NOT NULL)),
+    CHECK (state NOT IN ('provider_accepted', 'delivered') OR provider_message_id IS NOT NULL)
 );
 
 CREATE INDEX push_deliveries_claim_idx
