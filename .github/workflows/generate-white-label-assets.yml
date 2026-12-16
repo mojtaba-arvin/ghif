@@ -1,0 +1,46 @@
+name: Generate Ghif production brand assets
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "assets/brand/ghif-mark.svg"
+      - "scripts/generate_white_label_assets.py"
+      - "docs/white-label/BRAND_DECISION.md"
+      - ".github/workflows/generate-white-label-assets.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ghif-brand-assets
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out protected main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned validators and image generator
+        run: python -m pip install --disable-pip-version-check --no-input -r requirements-white-label.txt Pillow==12.3.0
+      - name: Create generated-assets branch
+        run: git switch --create "automation/ghif-production-brand-assets-${GITHUB_RUN_ID}"
+      - name: Generate deterministic archives and canonical profile
+        run: python scripts/generate_white_label_assets.py
+      - name: Validate generated profile and archives
+        run: python scripts/check_white_label_contract.py --require-profile
+      - name: Publish generated files to a review branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/white-label/brand-profile.json docs/white-label/assets
+          git commit -m "build(brand): generate Ghif production profile and assets"
+          git push origin "HEAD:automation/ghif-production-brand-assets-${GITHUB_RUN_ID}"

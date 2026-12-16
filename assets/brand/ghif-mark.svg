@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">Ghif mark</title>
+  <desc id="desc">A geometric letter G with a three-bar audio waveform.</desc>
+  <rect width="1024" height="1024" fill="#142B3A"/>
+  <rect x="56" y="56" width="912" height="912" rx="210" fill="none" stroke="#2D4D5B" stroke-width="8"/>
+  <path d="M784 512a272 272 0 1 1-25-116" fill="none" stroke="#27C7A5" stroke-width="78" stroke-linecap="round"/>
+  <path d="M549 511h236" fill="none" stroke="#27C7A5" stroke-width="78" stroke-linecap="round"/>
+  <g fill="#FFFFFF">
+    <rect x="410" y="430" width="56" height="160" rx="28"/>
+    <rect x="490" y="382" width="56" height="256" rx="28"/>
+    <rect x="570" y="445" width="56" height="130" rx="28"/>
+  </g>
+</svg>
