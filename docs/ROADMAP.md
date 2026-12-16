@@ -20,10 +20,10 @@ Protected `main` at this documentation branch's base: `0c0bb73a5a9c0ca115871156c
 
 ### Cross-service local erasure (#346) — exact-head acceptance in progress
 
-- Ghif PR #359 is at head `b435417c557bf956141211d77351da1c182cfa9b`, based on protected main `0c0bb73a5a9c0ca115871156c7eb5b45d1d27ff4` (`behind_by=0`). Gateway GH-020 completed the branch update.
+- Ghif PR #359 is at head `327d8efe69bcac4c020e8ced86806f2445d8e168`, originally based on protected main `0c0bb73a5a9c0ca115871156c7eb5b45d1d27ff4`. Main advanced to `d3001abb4b982ca97751a84e76442f130a6f0d63` when PR #363 merged, so #359 is now one commit behind and must be updated through GH-020 before merge.
 - VoxPipe's PostgreSQL timestamp wire-format defect is fixed and merged by [VoxPipe PR #498](https://github.com/mojtaba-arvin/voxpipe/pull/498), merge commit `1b5c16fc2e5d12cccbf26ba88b2aa9243b127ec0`. It scans `timestamptz` and emits UTC RFC3339Nano while preserving nullable `completed_at`. PR #495 was superseded and closed unmerged.
-- The previous exact-head local E2E (#49730580998) failed because the loopback VoxPipe debug endpoint was not published by the initial Compose start; it was not a timestamp-decoding failure. PR #359 now enables the opt-in E2E Compose override for stack startup, force-recreates `voxpipe-api` with the loopback-only debug mapping, and pins the merged VoxPipe commit.
-- Fresh run #49731968261 is executing on the corrected head. Product Compose Contract passed (#49731968279); Local product bootstrap, Identity, Receipt/cursor and Remote Vault live conformance are still running (#49731968261, #49731968512, #49731968265 and #49731968485). Keep #346 and PR #359 open until local POST/GET erasure, restart/retry, cross-tenant denial and recording cleanup pass on this exact head.
+- The previous exact-head E2E runs exposed two harness issues, not product regressions: the loopback VoxPipe debug endpoint was not published, and the fault proxy had been removed before `ghif-worker` restarted. PR #359 now enables the opt-in E2E Compose override during stack startup, pins merged VoxPipe, and waits for both `voxpipe-api` and `voxpipe-fault-proxy` to be healthy before restarting the worker.
+- Fresh run #49732607188 is executing on the corrected head; local product bootstrap passed and the real local VoxPipe E2E is running. Keep #346 and PR #359 open until local POST/GET erasure, ambiguous-create replay, restart/retry, cross-tenant denial and recording cleanup pass on this exact head, then update the branch to current main and rerun required checks.
 - Local completion is not provider-side deletion or backup expiry; those remain governed by Ghif #68.
 
 ### Push delivery (#358) — merged
