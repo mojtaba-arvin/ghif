@@ -1,0 +1,72 @@
+name: Local product E2E
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main, "build/issue-307-product-stack-v2"]
+    paths:
+      - ".github/workflows/local-product-e2e.yml"
+      - "compose.product.yaml"
+      - "compose.product.e2e.yaml"
+      - "scripts/product_dev.py"
+      - "scripts/product_e2e.py"
+      - "scripts/voxpipe_fault_proxy.py"
+      - "scripts/tests/test_product_dev.py"
+  workflow_dispatch:
+
+concurrency:
+  group: ghif-local-product-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  local-product-e2e:
+    name: real-local-voxpipe-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out GHif
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ghif
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out VoxPipe
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mojtaba-arvin/voxpipe
+          ref: 1b5c16fc2e5d12cccbf26ba88b2aa9243b127ec0
+          path: voxpipe
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+      - name: Start the disposable product stack
+        working-directory: ghif
+        env:
+          GHIF_PRODUCT_E2E: "1"
+        run: python3 scripts/product_dev.py up
+      - name: Exercise real local speech processing through GHif
+        working-directory: ghif
+        run: python3 scripts/product_dev.py e2e
+      - name: Upload sanitized real-service acceptance evidence
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ghif-local-voxpipe-acceptance
+          path: ghif/.artifacts/local-product-e2e-evidence.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Capture local worker diagnostics on failure
+        if: failure()
+        working-directory: ghif
+        run: |
+          docker compose --env-file .env.product.local -f compose.product.yaml ps -a
+          docker compose --env-file .env.product.local -f compose.product.yaml logs --no-color --tail=120 ghif-worker voxpipe-api voxpipe-worker voxpipe-workflow-worker || true
+      - name: Remove disposable containers, databases, model cache and local secrets
+        if: always()
+        working-directory: ghif
+        run: python3 scripts/product_dev.py reset
