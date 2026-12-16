@@ -11,6 +11,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/mojtaba-arvin/ghif/internal/pushdelivery"
 	"unicode"
 	"unicode/utf8"
 )
@@ -76,6 +78,38 @@ func (s *Service) List(ctx context.Context, userID, deviceID string) ([]Registra
 	return s.store.List(ctx, userID, deviceID)
 }
 
+type activeTokenStore interface {
+	ResolveActive(context.Context, string, string, string) ([]byte, error)
+}
+
+// Resolve decrypts an active token only for the owning device's internal
+// delivery worker. It is never exposed by the HTTP registration API.
+func (s *Service) Resolve(ctx context.Context, userID, deviceID, provider string) (string, error) {
+	if strings.TrimSpace(userID) == "" || strings.TrimSpace(deviceID) == "" ||
+		(provider != "apns" && provider != "fcm") {
+		return "", ErrInvalidInput
+	}
+	store, ok := s.store.(activeTokenStore)
+	if !ok {
+		return "", pushdelivery.ErrUnregistered
+	}
+	ciphertext, err := store.ResolveActive(ctx, userID, deviceID, provider)
+	if errors.Is(err, ErrNotFound) {
+		return "", pushdelivery.ErrUnregistered
+	}
+	if err != nil {
+		return "", err
+	}
+	token, err := decryptToken(s.encryptionKey, ciphertext)
+	if err != nil {
+		return "", err
+	}
+	if !validToken(token) {
+		return "", ErrInvalidInput
+	}
+	return token, nil
+}
+
 func (s *Service) Revoke(ctx context.Context, userID, deviceID, provider string) error {
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(deviceID) == "" ||
 		(provider != "apns" && provider != "fcm") {
@@ -123,6 +157,8 @@ func (s *Service) encrypt(value string) ([]byte, error) {
 	}
 	return append(nonce, aead.Seal(nil, nonce, []byte(value), []byte("ghif-push-token-v1"))...), nil
 }
+
+var _ pushdelivery.TokenSource = (*Service)(nil)
 
 func decryptToken(key, ciphertext []byte) (string, error) {
 	block, err := aes.NewCipher(key)
