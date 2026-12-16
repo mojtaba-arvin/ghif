@@ -30,6 +30,8 @@ type Config struct {
 	AuthEnabled                   bool
 	RemoteVaultAPIEnabled         bool
 	MobileTelemetryEnabled        bool
+	PushTokenAPIEnabled            bool
+	PushTokenEncryptionKey         []byte
 	TelemetryOperatorKey          []byte
 	RemoteVaultCursorActiveKeyID  string
 	RemoteVaultCursorKeys         map[string][]byte
@@ -320,6 +322,23 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.MobileTelemetryEnabled = mobileTelemetryEnabled
 	if cfg.MobileTelemetryEnabled && !cfg.AuthEnabled {
 		return Config{}, fmt.Errorf("GHIF_MOBILE_TELEMETRY_ENABLED requires GHIF_AUTH_ENABLED=true")
+	}
+	pushTokenEnabled, err := parseBool(getenv("GHIF_PUSH_TOKEN_API_ENABLED"), false)
+	if err != nil {
+		return Config{}, fmt.Errorf("GHIF_PUSH_TOKEN_API_ENABLED: %w", err)
+	}
+	cfg.PushTokenAPIEnabled = pushTokenEnabled
+	if raw := strings.TrimSpace(getenv("GHIF_PUSH_TOKEN_ENCRYPTION_KEY")); raw != "" {
+		cfg.PushTokenEncryptionKey, err = decodeBase64URLSecret(raw, 32)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_PUSH_TOKEN_ENCRYPTION_KEY: %w", err)
+		}
+	}
+	if cfg.PushTokenAPIEnabled && !cfg.AuthEnabled {
+		return Config{}, fmt.Errorf("GHIF_PUSH_TOKEN_API_ENABLED requires GHIF_AUTH_ENABLED=true")
+	}
+	if cfg.PushTokenAPIEnabled && len(cfg.PushTokenEncryptionKey) != 32 {
+		return Config{}, fmt.Errorf("GHIF_PUSH_TOKEN_API_ENABLED requires a 32-byte GHIF_PUSH_TOKEN_ENCRYPTION_KEY")
 	}
 	if raw := strings.TrimSpace(getenv("GHIF_TELEMETRY_OPERATOR_KEY")); raw != "" {
 		cfg.TelemetryOperatorKey, err = decodeBase64URLSecret(raw, 32)
