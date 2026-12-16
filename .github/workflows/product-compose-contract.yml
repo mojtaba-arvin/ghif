@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - "compose.product.yaml"
+      - "compose.product.e2e.yaml"
       - ".github/workflows/product-compose-contract.yml"
 
 permissions:
