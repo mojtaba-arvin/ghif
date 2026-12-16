@@ -31,9 +31,9 @@ A successful APNs/FCM HTTP response is only `provider_accepted`. The service mus
 - Notification payloads contain only an allowlisted category and an opaque resource reference. They do not contain user-generated text, phone numbers, contacts, recording content, media bytes or provider credentials.
 - Raw APNs/FCM tokens and provider credentials are never logged or returned by delivery APIs.
 - Provider-accepted message identifiers are opaque metadata; raw provider payloads are not stored in receipt records.
-- Invalid/unregistered feedback revokes only the matching provider registration for the owning device.
+- A synchronous provider invalid-token response revokes only the registration whose keyed token hash matches the exact token sent. A delayed receipt may update the delivery state, but it never revokes a possibly rotated registration.
 - Push delivery remains optional. Failures cannot block authentication, recording, upload, processing, deletion, or offline operation.
 
 ## Implementation boundary
 
-The provider-neutral worker and adapter ports in `internal/pushdelivery` are the deterministic execution contract. Production credential custody and provider-specific network clients remain operator-managed. A provider adapter may emit `delivered` only through a receipt verifier that authenticates the provider event; absent that capability, it must not claim delivery.
+The provider-neutral worker, PostgreSQL outbox/receipt repository and APNs/FCM adapter ports in `internal/pushdelivery` are the deterministic execution contract. `internal/pushtokens` exposes an internal token source that decrypts only an active registration and compares the keyed token hash before revocation. Production credential custody and provider-specific network clients remain operator-managed. A provider adapter may emit `delivered` only through a receipt verifier that authenticates the provider event; absent that capability, it must not claim delivery.
