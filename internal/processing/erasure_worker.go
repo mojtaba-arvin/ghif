@@ -95,6 +95,11 @@ func (w *ErasureWorker) fail(ctx context.Context, job ErasureJob, cause error) e
 		if providerErr.Code != "" {
 			code = sanitizeCode(providerErr.Code)
 		}
+		// Missing or stale operator-managed credentials/scopes must fail closed
+		// but remain recoverable after configuration is corrected.
+		if providerErr.StatusCode == 401 || providerErr.StatusCode == 403 {
+			retryable = true
+		}
 	} else if errors.Is(cause, ErrInvalidProviderResponse) ||
 		errors.Is(cause, ErrProviderResponseTooLarge) {
 		retryable = false
@@ -104,6 +109,9 @@ func (w *ErasureWorker) fail(ctx context.Context, job ErasureJob, cause error) e
 		return w.repository.FailErasure(ctx, job.ID, job.LeaseToken, code)
 	}
 	delay := w.retryDelay(job.Attempts, 0)
+	if errors.As(cause, &providerErr) && (providerErr.StatusCode == 401 || providerErr.StatusCode == 403) {
+		delay = 5 * time.Minute
+	}
 	if errors.As(cause, &providerErr) && providerErr.RetryAfter > delay {
 		delay = providerErr.RetryAfter
 	}
