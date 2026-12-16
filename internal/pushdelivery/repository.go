@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,24 +236,28 @@ func (r *Repository) finish(ctx context.Context, deliveryID, leaseToken string, 
 	if deliveryID == "" || leaseToken == "" || !validErrorCode(code) {
 		return ErrInvalidDelivery
 	}
-	var tag pgx.CommandTag
+	var rowsAffected int64
 	var err error
 	if state == StateRetryableFailure {
-		tag, err = r.pool.Exec(ctx, `UPDATE push_deliveries
+		tag, execErr := r.pool.Exec(ctx, `UPDATE push_deliveries
 			SET state=CASE WHEN attempts>=max_attempts THEN 'permanent_failure' ELSE 'retryable_failure' END,
 				last_error_code=CASE WHEN attempts>=max_attempts THEN 'retry_exhausted' ELSE $3 END,
 				next_attempt_at=CASE WHEN attempts>=max_attempts THEN next_attempt_at ELSE $4 END,
 				lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=now()
 			WHERE id=$1 AND lease_token=$2 AND state='submitted'`, deliveryID, leaseToken, code, next.UTC())
+		rowsAffected = tag.RowsAffected()
+		err = execErr
 	} else {
-		tag, err = r.pool.Exec(ctx, `UPDATE push_deliveries
+		tag, execErr := r.pool.Exec(ctx, `UPDATE push_deliveries
 			SET state=$3,last_error_code=$4,lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=now()
 			WHERE id=$1 AND lease_token=$2 AND state='submitted'`, deliveryID, leaseToken, string(state), code)
+		rowsAffected = tag.RowsAffected()
+		err = execErr
 	}
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 1 {
+	if rowsAffected == 1 {
 		return nil
 	}
 	var current string
@@ -290,11 +293,15 @@ func (r *Repository) ApplyReceipt(ctx context.Context, receipt VerifiedReceipt) 
 		return ErrInvalidReceipt
 	}
 
+	receiptID, err := newDeliveryUUID()
+	if err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `INSERT INTO push_delivery_receipts(
 			id,provider,event_id,delivery_id,provider_message_id,state,occurred_at,payload_hash
 		) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
 		ON CONFLICT(provider,event_id) DO NOTHING`,
-		mustDeliveryUUID(), receipt.Provider, receipt.EventID, receipt.DeliveryID,
+		receiptID, receipt.Provider, receipt.EventID, receipt.DeliveryID,
 		receipt.ProviderMessageID, string(receipt.State), receipt.OccurredAt.UTC(), receipt.PayloadHash)
 	if err != nil {
 		return err
@@ -407,13 +414,6 @@ func newDeliveryUUID() (string, error) {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", value[0:4], value[4:6], value[6:8], value[8:10], value[10:16]), nil
 }
 
-func mustDeliveryUUID() string {
-	value, err := newDeliveryUUID()
-	if err != nil {
-		panic(err)
-	}
-	return value
-}
 
 func equalBytes(left, right []byte) bool {
 	if len(left) != len(right) {
@@ -439,7 +439,3 @@ func validErrorCode(value string) bool {
 	return true
 }
 
-func deliveryDigest(value []byte) string {
-	sum := sha256.Sum256(value)
-	return hex.EncodeToString(sum[:])
-}
