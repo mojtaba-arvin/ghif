@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/local-product-bootstrap.yml"
       - "compose.product.yaml"
+      - "compose.product.e2e.yaml"
       - "scripts/product_dev.py"
       - "scripts/product_e2e.py"
       - "scripts/tests/test_product_dev.py"
@@ -17,6 +18,7 @@ on:
     branches: [main]
     paths:
       - "compose.product.yaml"
+      - "compose.product.e2e.yaml"
       - "scripts/product_dev.py"
       - "scripts/product_e2e.py"
       - "scripts/tests/test_product_dev.py"
