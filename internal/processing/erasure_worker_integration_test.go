@@ -13,8 +13,9 @@ const testErasureID = "9a7f9d55-7d7a-4c8f-a01b-8c3d0a6d7f44"
 
 type fakeErasureProvider struct {
 	fakeProvider
-	requestFailures int
-	requestKeys     []string
+	requestFailures  int
+	requestForbidden int
+	requestKeys      []string
 	requestCalls    int
 	getCalls        int
 }
@@ -22,6 +23,10 @@ type fakeErasureProvider struct {
 func (p *fakeErasureProvider) RequestErasure(_ context.Context, sessionID, idempotencyKey string) (ErasureStatus, error) {
 	p.requestCalls++
 	p.requestKeys = append(p.requestKeys, idempotencyKey)
+	if p.requestForbidden > 0 {
+		p.requestForbidden--
+		return ErasureStatus{}, &ProviderError{StatusCode: http.StatusForbidden, Retryable: false, Code: "insufficient_scope"}
+	}
 	if p.requestFailures > 0 {
 		p.requestFailures--
 		return ErasureStatus{}, &ProviderError{Retryable: true, Code: "temporary_erasure"}
@@ -192,5 +197,60 @@ func TestErasureLeaseRecoveryFencesPreviousWorker(t *testing.T) {
 	}
 	if err = repository.SaveErasureSession(ctx, erasureJobID, second.LeaseToken, testSessionID); err != nil {
 		t.Fatalf("current lease update failed: %v", err)
+	}
+}
+
+func TestErasureWorkerKeepsMissingScopePendingAndRecoversAfterOperatorFix(t *testing.T) {
+	ctx, pool := processingTestDB(t)
+	recording := insertProcessingRecording(t, ctx, pool, "accepted")
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := repository.Enqueue(ctx, recording.ID, recording.UserID, recording.DeviceID, DefaultWorkflowVersion, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE processing_jobs SET state='cancelled',attempts=1 WHERE id=$1", job.ID); err != nil {
+		t.Fatal(err)
+	}
+	erasureJobID := insertProviderErasureJob(t, ctx, pool, recording.ID, job.ID)
+	if _, err = pool.Exec(ctx, "UPDATE recording_provider_erasure_jobs SET provider_session_id=$2 WHERE id=$1", erasureJobID, testSessionID); err != nil {
+		t.Fatal(err)
+	}
+	provider := &fakeErasureProvider{requestForbidden: 1}
+	worker, err := NewErasureWorker(repository, provider, ErasureWorkerConfig{
+		LeaseDuration: time.Minute, PollInterval: time.Millisecond,
+		Retry: RetryPolicy{BaseDelay: time.Millisecond, MaxDelay: time.Second},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = worker.RunOnce(ctx); err != nil {
+		t.Fatalf("missing operator scope should be durably scheduled for retry: %v", err)
+	}
+	var state, errorCode string
+	if err = pool.QueryRow(ctx, "SELECT state,last_error_code FROM recording_provider_erasure_jobs WHERE id=$1", erasureJobID).
+		Scan(&state, &errorCode); err != nil {
+		t.Fatal(err)
+	}
+	if state != "pending" || errorCode == "" {
+		t.Fatalf("missing scope was not retained as a pending deletion: state=%s error=%q", state, errorCode)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE recording_provider_erasure_jobs SET next_attempt_at=now()-interval '1 second' WHERE id=$1", erasureJobID); err != nil {
+		t.Fatal(err)
+	}
+	if err = worker.RunOnce(ctx); err != nil {
+		t.Fatalf("erasure did not recover after the operator scope was corrected: %v", err)
+	}
+	if provider.requestCalls != 2 || provider.requestKeys[0] != provider.requestKeys[1] {
+		t.Fatalf("operator retry did not reuse the original idempotency key: %v", provider.requestKeys)
+	}
+	if err = pool.QueryRow(ctx, "SELECT state,last_error_code FROM recording_provider_erasure_jobs WHERE id=$1", erasureJobID).
+		Scan(&state, &errorCode); err != nil {
+		t.Fatal(err)
+	}
+	if state != "pending" || errorCode != "" {
+		t.Fatalf("successful provider acceptance did not clear the scope failure: state=%s error=%q", state, errorCode)
 	}
 }
