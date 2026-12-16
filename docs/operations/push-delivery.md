@@ -20,7 +20,8 @@ A successful APNs/FCM HTTP response is only `provider_accepted`. The service mus
 ## Idempotency and retry
 
 - Each delivery has a stable delivery ID and idempotency key.
-- A timeout after provider acceptance is ambiguous. Retry with the same idempotency key; never create a new logical delivery to hide an unknown outcome.
+- A timeout after provider acceptance is ambiguous. Retry with the same logical delivery idempotency key; never create a new logical delivery to hide an unknown outcome.
+- The key is an internal deduplication/correlation boundary. APNs/FCM do not provide a universal exactly-once send guarantee; adapters must not claim one, and duplicate device notifications remain possible after an ambiguous timeout unless the specific provider path offers verified deduplication.
 - Receipt event IDs are unique per provider. Replaying the same event and payload digest is a no-op; reusing an event ID with different content is a conflict.
 - Retryable failures use bounded exponential backoff. Permanent failures are terminal.
 
