@@ -1045,7 +1045,7 @@ func (s *Service) FinalizeDeletionWithoutObject(ctx context.Context, userID, dev
 		WHERE e.recording_id=$1 AND e.state<>'completed'
 			) OR EXISTS (
 		SELECT 1 FROM processing_jobs j
-		WHERE j.recording_id=$1 AND (j.provider_session_id IS NOT NULL OR j.attempts>0)
+		WHERE j.recording_id=$1 AND j.provider='voxpipe' AND (j.provider_session_id IS NOT NULL OR j.attempts>0)
 			AND NOT EXISTS (
 				SELECT 1 FROM recording_provider_erasure_jobs e WHERE e.processing_job_id=j.id
 			)
@@ -1319,7 +1319,7 @@ func (s *Service) CompleteCleanup(ctx context.Context, jobID, objectKey, recordi
 				WHERE e.recording_id=$1 AND e.state<>'completed'
 			) OR EXISTS (
 				SELECT 1 FROM processing_jobs j
-				WHERE j.recording_id=$1 AND (j.provider_session_id IS NOT NULL OR j.attempts>0)
+				WHERE j.recording_id=$1 AND j.provider='voxpipe' AND (j.provider_session_id IS NOT NULL OR j.attempts>0)
 					AND NOT EXISTS (
 						SELECT 1 FROM recording_provider_erasure_jobs e WHERE e.processing_job_id=j.id
 					)
