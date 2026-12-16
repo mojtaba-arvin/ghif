@@ -131,6 +131,13 @@ func TestPushDeliveryOutboxIdempotencyAndVerifiedReceipt(t *testing.T) {
 	if state != string(StateDelivered) || messageID != "fcm-message-1" {
 		t.Fatalf("persisted delivery state/message = %q/%q", state, messageID)
 	}
+	if _, err = pool.Exec(ctx, "UPDATE push_token_registrations SET revoked_at=now() WHERE user_id=$1 AND device_id=$2", userID, deviceID); err != nil {
+		t.Fatal(err)
+	}
+	replayAfterRevocation, err := repository.Enqueue(ctx, userID, deviceID, "fcm", "delivery-idempotency-0001", notification)
+	if err != nil || replayAfterRevocation.ID != first.ID {
+		t.Fatalf("idempotent replay after token revocation = %+v, err=%v", replayAfterRevocation, err)
+	}
 }
 
 func TestPushDeliveryReceiptCanRaceProviderAcceptancePersistence(t *testing.T) {
