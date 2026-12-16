@@ -1,0 +1,59 @@
+name: Generate Ghif production brand assets
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "assets/brand/ghif-mark.svg"
+      - "scripts/generate_white_label_assets.py"
+      - "docs/white-label/BRAND_DECISION.md"
+      - ".github/workflows/generate-white-label-assets.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ghif-brand-assets
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out protected main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned image generator
+        run: python -m pip install --disable-pip-version-check --no-input Pillow==12.3.0
+      - name: Generate deterministic archives and canonical profile
+        run: python scripts/generate_white_label_assets.py
+      - name: Validate generated profile and archives
+        run: python scripts/check_white_label_contract.py --require-profile
+      - name: Propose generated production assets through a pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          base: main
+          branch: automation/ghif-production-brand-assets
+          delete-branch: true
+          commit-message: "build(brand): publish deterministic Ghif platform assets"
+          title: "build(brand): publish Ghif production profile and platform assets"
+          body: |
+            ## Summary
+            - Generate the Android adaptive/density launcher resources and iOS universal 1024px app icon from the reviewed Ghif mark.
+            - Publish reproducible ZIP archives and the canonical profile with SHA-256 over exact archive bytes.
+            - Keep all optional remote capabilities disabled by default.
+
+            ## Validation
+            - Run the repository white-label profile/archive validator with `--require-profile`.
+            - The profile and both archives are created in the same commit.
+            
+            This PR is generated from the identity decision in the product roadmap. Store identifier registration and signing remain separate release-owner checks.
