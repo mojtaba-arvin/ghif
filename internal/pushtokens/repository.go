@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -46,7 +47,7 @@ func (r *Repository) Upsert(ctx context.Context, userID, deviceID, provider, pla
 }
 
 func (r *Repository) List(ctx context.Context, userID, deviceID string) ([]Registration, error) {
-	rows, err := r.pool.Query(context.Background(), `
+	rows, err := r.pool.Query(ctx, `
 		SELECT id::text, provider, platform, created_at, updated_at, revoked_at
 		FROM push_token_registrations
 		WHERE user_id = $1 AND device_id = $2
@@ -67,8 +68,35 @@ func (r *Repository) List(ctx context.Context, userID, deviceID string) ([]Regis
 	return items, rows.Err()
 }
 
+func (r *Repository) ResolveActive(ctx context.Context, userID, deviceID, provider string) ([]byte, error) {
+	var ciphertext []byte
+	err := r.pool.QueryRow(ctx, `
+		SELECT p.token_ciphertext
+		FROM push_token_registrations p
+		JOIN devices d ON d.id=p.device_id AND d.user_id=p.user_id
+		WHERE p.user_id=$1 AND p.device_id=$2 AND p.provider=$3
+			AND p.revoked_at IS NULL AND d.revoked_at IS NULL
+	`, userID, deviceID, provider).Scan(&ciphertext)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ciphertext, nil
+}
+
+func (r *Repository) RevokeIfHashMatches(ctx context.Context, userID, deviceID, provider string, tokenHash []byte) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE push_token_registrations
+		SET revoked_at=COALESCE(revoked_at,now()),updated_at=now()
+		WHERE user_id=$1 AND device_id=$2 AND provider=$3 AND token_hash=$4 AND revoked_at IS NULL
+	`, userID, deviceID, provider, tokenHash)
+	return err
+}
+
 func (r *Repository) Revoke(ctx context.Context, userID, deviceID, provider string) error {
-	tag, err := r.pool.Exec(context.Background(), `
+	tag, err := r.pool.Exec(ctx, `
 		UPDATE push_token_registrations
 		SET revoked_at = COALESCE(revoked_at, now()), updated_at = now()
 		WHERE user_id = $1 AND device_id = $2 AND provider = $3
@@ -83,3 +111,5 @@ func (r *Repository) Revoke(ctx context.Context, userID, deviceID, provider stri
 }
 
 var _ Store = (*Repository)(nil)
+var _ activeTokenStore = (*Repository)(nil)
+var _ tokenHashRevoker = (*Repository)(nil)

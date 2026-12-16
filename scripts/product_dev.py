@@ -24,6 +24,7 @@ ENV_FILE = ROOT / ".env.product.local"
 COMPOSE_FILE = ROOT / "compose.product.yaml"
 API_BASE = "http://127.0.0.1:8080"
 MINIO_IMAGE = "ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9"
+MINIO_PULL_TIMEOUT_SECONDS = 120
 LOCAL_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 TEST_PHONE = "+12025550123"
 CLIENT_DEVICE_ID = "ghif-local-development-device-v1"
@@ -230,24 +231,37 @@ def ensure_minio_image(attempts: int = 3) -> None:
         "tls handshake timeout",
         "temporary failure",
         "request canceled",
+        "timed out",
     )
     last_output = ""
     for attempt in range(1, attempts + 1):
-        result = subprocess.run(
-            ["docker", "pull", MINIO_IMAGE],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode == 0:
-            return
-        last_output = redact_sensitive((result.stdout or "") + (result.stderr or ""))
+        try:
+            result = subprocess.run(
+                ["docker", "pull", MINIO_IMAGE],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=MINIO_PULL_TIMEOUT_SECONDS,
+            )
+            if result.returncode == 0:
+                return
+            last_output = redact_sensitive((result.stdout or "") + (result.stderr or ""))
+        except subprocess.TimeoutExpired as error:
+            stdout = error.stdout or ""
+            stderr = error.stderr or ""
+            if isinstance(stdout, bytes):
+                stdout = stdout.decode("utf-8", errors="replace")
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode("utf-8", errors="replace")
+            last_output = redact_sensitive(
+                (stdout + stderr + f"\\ndocker pull timed out after {MINIO_PULL_TIMEOUT_SECONDS} seconds")
+            )
         if not any(marker in last_output.lower() for marker in transient_markers):
             raise RuntimeError("unable to pull the pinned local MinIO image: " + last_output[-2000:])
         if attempt < attempts:
             time.sleep(5 * attempt)
     raise RuntimeError(
-        f"unable to pull the pinned local MinIO image after {attempts} transient retries: "
+        f"unable to pull the pinned local MinIO image after {attempts} bounded transient attempts: "
         + last_output[-2000:]
     )
 
