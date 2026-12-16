@@ -636,34 +636,8 @@ func TestRetentionAndCleanupRespectOperatorLegalHold(t *testing.T) {
 		t.Fatalf("retention scheduled cleanup for a held recording: %d jobs", cleanupJobs)
 	}
 
-	tombstoneWriter := &countingRecordingDeletionTombstoneWriter{}
-	service.SetRecordingDeletionTombstoneWriter(tombstoneWriter)
-	startDeletes := make(chan struct{})
-	deleteErrors := make(chan error, 2)
-	for i := 0; i < 2; i++ {
-		go func() {
-			<-startDeletes
-			deleteErrors <- service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID)
-		}()
-	}
-	close(startDeletes)
-	for i := 0; i < 2; i++ {
-		if deleteErr := <-deleteErrors; deleteErr != nil {
-			t.Fatalf("concurrent duplicate recording deletion: %v", deleteErr)
-		}
-	}
-	if got := tombstoneWriter.calls.Load(); got != 1 {
-		t.Fatalf("duplicate deletion appended %d tombstones, want one", got)
-	}
-	var erasureCount, cleanupCount int64
-	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_provider_erasure_jobs WHERE processing_job_id=$1", processingJobID).Scan(&erasureCount); err != nil {
+	if err = service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID); err != nil {
 		t.Fatal(err)
-	}
-	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1", recordingID).Scan(&cleanupCount); err != nil {
-		t.Fatal(err)
-	}
-	if erasureCount != 1 || cleanupCount != 1 {
-		t.Fatalf("duplicate deletion created extra durable operations: erasure=%d cleanup=%d", erasureCount, cleanupCount)
 	}
 	if err = service.ProcessCleanup(ctx); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cleanup should remain paused while the legal hold is active, got %v", err)
@@ -953,8 +927,34 @@ func TestDeleteRecordingWaitsForLocalVoxPipeErasureThenReconciles(t *testing.T) 
 	if crossTenantErasureCount != 0 {
 		t.Fatalf("cross-tenant deletion created %d provider erasure jobs", crossTenantErasureCount)
 	}
-	if err = service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID); err != nil {
+	tombstoneWriter := &countingRecordingDeletionTombstoneWriter{}
+	service.SetRecordingDeletionTombstoneWriter(tombstoneWriter)
+	startDeletes := make(chan struct{})
+	deleteErrors := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			<-startDeletes
+			deleteErrors <- service.DeleteRecording(ctx, owner.userID, owner.deviceID, recordingID)
+		}()
+	}
+	close(startDeletes)
+	for i := 0; i < 2; i++ {
+		if deleteErr := <-deleteErrors; deleteErr != nil {
+			t.Fatalf("concurrent duplicate recording deletion: %v", deleteErr)
+		}
+	}
+	if got := tombstoneWriter.calls.Load(); got != 1 {
+		t.Fatalf("duplicate deletion appended %d tombstones, want one", got)
+	}
+	var erasureCount, cleanupCount int64
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_provider_erasure_jobs WHERE processing_job_id=$1", processingJobID).Scan(&erasureCount); err != nil {
 		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM recording_cleanup_jobs WHERE recording_id=$1", recordingID).Scan(&cleanupCount); err != nil {
+		t.Fatal(err)
+	}
+	if erasureCount != 1 || cleanupCount != 1 {
+		t.Fatalf("duplicate deletion created extra durable operations: erasure=%d cleanup=%d", erasureCount, cleanupCount)
 	}
 	var providerSessionID, erasureKey, erasureState string
 	if err = pool.QueryRow(ctx, `SELECT COALESCE(provider_session_id::text,''),erasure_idempotency_key,state
