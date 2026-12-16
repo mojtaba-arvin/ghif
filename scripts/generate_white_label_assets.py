@@ -88,7 +88,7 @@ def main() -> None:
     android["res/values/colors.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <resources><color name="ghif_launcher_background">#142B3A</color></resources>
 """
-    android["README.txt"] = "Ghif Android launcher resources. Adaptive icon and density fallback launcher icons.\\n"
+    android["README.txt"] = "Ghif Android launcher resources. Adaptive icon and density fallback launcher icons.\n"
 
     ios: dict[str, bytes | str] = {
         "Assets.xcassets/AppIcon.appiconset/Contents.json": json.dumps({
@@ -99,9 +99,9 @@ def main() -> None:
                 "size": "1024x1024",
             }],
             "info": {"author": "xcode", "version": 1},
-        }, indent=2) + "\\n",
+        }, indent=2) + "\n",
         "Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png": png_bytes(render_icon(1024)),
-        "README.txt": "Ghif iOS AppIcon asset catalog. Universal opaque 1024x1024 PNG.\\n",
+        "README.txt": "Ghif iOS AppIcon asset catalog. Universal opaque 1024x1024 PNG.\n",
     }
 
     android_archive = deterministic_zip(android)
@@ -147,7 +147,7 @@ def main() -> None:
         },
     }
     profile_path = ROOT / "docs/white-label/brand-profile.json"
-    profile_path.write_text(json.dumps(profile, indent=2) + "\\n", encoding="utf-8")
+    profile_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
         "profile": str(profile_path.relative_to(ROOT)),
         "android_sha256": profile["assets"]["android"]["sha256"],
