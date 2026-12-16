@@ -113,7 +113,7 @@ func TestVoxPipeErasureAcceptsProviderRetentionLifecycleStates(t *testing.T) {
 			EvidenceSource: "repository_inventory",
 		},
 		LegalHold: LegalHoldStatus{
-			State: "unknown",
+			State:                  "unknown",
 			ReasonCode:             "LEGAL_HOLD_REGISTRY_UNAVAILABLE",
 			EvidenceSource:         "registry_unavailable",
 			ProviderState:          "unknown",
