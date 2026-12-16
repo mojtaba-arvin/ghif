@@ -336,7 +336,7 @@ class VoxPipeTenantScopedEvidenceTests(unittest.TestCase):
         completed = subprocess.CompletedProcess(
             args=[],
             returncode=0,
-            stdout=f"BEGIN\n{tenant_id}\n1\nCOMMIT\n",
+            stdout="\n".join(("BEGIN", tenant_id, "1", "COMMIT", "")),
             stderr="",
         )
         with patch.object(product_dev, "compose", return_value=completed) as compose:
