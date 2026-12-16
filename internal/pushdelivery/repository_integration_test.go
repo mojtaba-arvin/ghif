@@ -169,7 +169,7 @@ func TestPushDeliveryReceiptCanRaceProviderAcceptancePersistence(t *testing.T) {
 	}
 }
 
-func TestPushDeliveryLeaseFencesStaleWorkerAndUnregisteredReceiptRevokesOneDevice(t *testing.T) {
+func TestPushDeliveryLeaseFencesAndUnregisteredReceiptDoesNotRevokeCurrentToken(t *testing.T) {
 	ctx, pool := pushDeliveryTestDB(t)
 	userID, deviceID := insertPushDeliverySubject(t, ctx, pool, true)
 	otherUserID, otherDeviceID := insertPushDeliverySubject(t, ctx, pool, true)
@@ -207,8 +207,8 @@ func TestPushDeliveryLeaseFencesStaleWorkerAndUnregisteredReceiptRevokesOneDevic
 	if err = pool.QueryRow(ctx, "SELECT count(*) FROM push_token_registrations WHERE user_id=$1 AND device_id=$2 AND revoked_at IS NOT NULL", otherUserID, otherDeviceID).Scan(&otherRevoked); err != nil {
 		t.Fatal(err)
 	}
-	if ownerRevoked != 1 || otherRevoked != 0 {
-		t.Fatalf("owner/other revoked registrations = %d/%d", ownerRevoked, otherRevoked)
+	if ownerRevoked != 0 || otherRevoked != 0 {
+		t.Fatalf("a delayed unregistered receipt must not revoke a possibly rotated token; owner/other revoked = %d/%d", ownerRevoked, otherRevoked)
 	}
 }
 
