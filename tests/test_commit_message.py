@@ -42,6 +42,13 @@ class CommitMessageTests(unittest.TestCase):
             )
         )
 
+    def test_allows_canonical_ghif_brand_casing(self) -> None:
+        self.assertIsNone(
+            validate_commit_message(
+                "test(ci): validate GHif image Compose model"
+            )
+        )
+
     def test_allows_standard_http_acronym_in_summary(self) -> None:
         self.assertIsNone(
             validate_commit_message(
