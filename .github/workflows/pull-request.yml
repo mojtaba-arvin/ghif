@@ -205,6 +205,13 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Validate optional immutable GHif image Compose override
+        run: |
+          if [ -f scripts/check_product_compose_images.py ]; then
+            python3 scripts/check_product_compose_images.py
+          else
+            echo "No published GHif image override in this change set; skipping."
+          fi
       - name: Pull and verify pinned PostgreSQL image
         env:
           POSTGRES_IMAGE: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3
