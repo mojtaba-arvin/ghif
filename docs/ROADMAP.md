@@ -1,5 +1,27 @@
 # Ghif roadmap (2026-12)
 
+## Live audit correction — 2026-12-17 (post-PR #377)
+
+Protected `main` is now `4b4b9b13d1a4ace97550189857f0197619bf17de`. This correction supersedes the earlier 2026-12-17 snapshot immediately below.
+
+### Completed
+- **Issue #376 / PR #377 merged:** GHif now accepts both immutable API and worker image digests for the local product stack while retaining the default source-build path. The pinned-image path explicitly builds all six VoxPipe services from the sibling checkout before starting the complete stack with `--no-build`.
+- PR #377 merged at `f49d0ba51bc22bce063d8a4540486f4c14ad1d77`; its exact head `499a1ca3e91976f8cdd9fba183deb94734cdd0ef` passed the policy, local-product E2E, local-product bootstrap, Product Compose Contract, and closed-PR cancellation workflows. The aggregate `Pull request policy gate` status is successful.
+- The follow-up protected-main commit `4b4b9b13d1a4ace97550189857f0197619bf17de` also has successful container-image publication and pending-work-index refresh runs.
+
+### Branch lifecycle
+- Complete branch inventory pagination: **2 refs** — protected `main` and `fix/ci-duplicate-validation-runs`; no open PRs.
+- The non-default branch head is `f9ef838b4066981af9214cd5800c46731ffa7e55`. Its PR #371 was closed without merge and explicitly superseded by PR #373. Its useful changes are integrated by PR #373 at `966d61853aa6d08c02ec803f9fb04b12614e0fef`; no unique work remains.
+- Gateway request #7721 was rejected during request validation because it omitted the required GH-005 batch-authorization reference and its digest. No branch deletion occurred. A replacement authorization must bind the current default SHA and acknowledge GitHub's non-atomic compare-and-delete limitation; do not use direct ref deletion.
+
+### Remaining work
+- **#376 / #310:** the GHif-side immutable-image support is merged. The remaining acceptance is cross-repository: the iOS simulator workflow must publish/consume API and worker digests built from its exact pinned GHif source SHA, complete native simulator assertions, and upload sanitized evidence. Keep both issues open until that exact end-to-end evidence exists.
+- **#306:** retain open until the integrated local product composition and operational documentation are fully verified across the remaining native acceptance path.
+- External/provider and Remote Vault gates (#68, #91, #99/#109, #192/#193/#194) remain independently scoped; do not claim production/provider acceptance from local CI.
+
+**Evidence boundary:** image publication and successful GHif workflows do not establish native iOS simulator acceptance, production deployment, provider-side erasure, off-host backup expiry, or production RPO/RTO.
+
+
 ## Live audit correction — 2026-12-17
 
 This section supersedes earlier live-state snapshots below. Protected `main` at this audit is `966d61853aa6d08c02ec803f9fb04b12614e0fef`.
