@@ -320,7 +320,6 @@ jobs:
     name: Pull request policy gate
     permissions:
       contents: read
-      pull-requests: read
       statuses: write
       checks: write
     if: always() && !cancelled()
@@ -363,8 +362,14 @@ jobs:
               core.setFailed("Pull request head or merge-candidate SHA is unavailable; refusing to publish a status.");
               return;
             }
+            const mergeRef = await github.rest.git.getRef({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: `pull/${context.payload.pull_request.number}/merge`,
+            });
+            const mergeSha = mergeRef.data.object.sha;
             const state = process.env.GATE_RESULT === "success" ? "success" : "failure";
-            const shas = [...new Set([headSha, context.sha])];
+            const shas = [...new Set([headSha, mergeSha])];
             for (const sha of shas) {
               await github.rest.repos.createCommitStatus({
                 owner: context.repo.owner,
@@ -379,13 +384,7 @@ jobs:
               });
               core.info(`Published ${state} policy status for PR revision ${sha}.`);
             }
-            const pullRequest = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.payload.pull_request.number,
-            });
-            const mergeSha = pullRequest.data.merge_commit_sha;
-            const checkShas = [...new Set([headSha, mergeSha].filter(Boolean))];
+            const checkShas = [...new Set([headSha, mergeSha])];
             for (const sha of checkShas) {
               const checkRun = await github.rest.checks.create({
                 owner: context.repo.owner,
