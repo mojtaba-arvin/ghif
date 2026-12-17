@@ -19,6 +19,18 @@ jobs:
         with:
           script: |
             const pullNumber = context.issue.number;
+            const closedAt = context.payload.pull_request.closed_at;
+            const current = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pullNumber,
+            });
+            if (current.data.state !== "closed" || !closedAt) {
+              core.notice(`PR #${pullNumber} is no longer closed or has no close timestamp; skipping cancellation.`);
+              return;
+            }
+
+            const closedAtMs = Date.parse(closedAt);
             const active = new Set(["queued", "in_progress", "waiting", "pending"]);
             const runs = await github.paginate(
               github.rest.actions.listWorkflowRunsForRepo,
@@ -31,10 +43,20 @@ jobs:
             );
             const obsolete = runs.filter((run) =>
               run.id !== context.runId &&
+              Date.parse(run.created_at) <= closedAtMs &&
               active.has(run.status) &&
               (run.pull_requests || []).some((pull) => pull.number === pullNumber)
             );
             for (const run of obsolete) {
+              const latestPull = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: pullNumber,
+              });
+              if (latestPull.data.state !== "closed") {
+                core.notice(`PR #${pullNumber} was reopened; stopping cancellation.`);
+                break;
+              }
               await github.rest.actions.cancelWorkflowRun({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -42,4 +64,4 @@ jobs:
               });
               core.info(`Cancelled run ${run.id} (${run.name}) for closed PR #${pullNumber}`);
             }
-            core.notice(`Cancelled ${obsolete.length} active validation run(s) for closed PR #${pullNumber}`);
+            core.notice(`Cancelled ${obsolete.length} active validation run(s) eligible at close time for PR #${pullNumber}`);
