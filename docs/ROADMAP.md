@@ -1,5 +1,17 @@
 # Ghif roadmap (2026-12)
 
+## Live execution update — 2026-12-17 (post-GH-005 and iOS consumer refresh)
+
+Protected `main` is `7bbf65a0b274ca8801d8508e71b9e750238a53a2`. The current branch inventory contains only protected `main`; the former `fix/ci-duplicate-validation-runs` ref was deleted through Gateway GH-005 request [#7829](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7829), Apply run [#50008974354](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50008974354). Gateway verified exact branch/default SHAs, complete branch/Issue/workflow inventories, and bounded tree preservation; all three changed paths were preserved on the default branch and no unique content was discarded.
+
+### Mobile API and local product acceptance
+- **#174 is complete and closed.** Stable Mobile Client API v1.0.0, backend route/OpenAPI/fixture validation, Android stable pin #294, and iOS stable pin #286 have passed their owning-repository acceptance. Production SMS/provider credentials and activation remain separate operator decisions.
+- **#376 implementation is merged** by PR #377. The GHif product bootstrap accepts immutable API/worker OCI digests, preserves source-build defaults, fails closed for partial/invalid configuration, and uses the pinned-image path without rebuilding the two GHif images. PR #377 merged at `f49d0ba51bc22bce063d8a4540486f4c14ad1d77`; its exact-head required workflows passed.
+- The active cross-repository iOS consumer is [ios-sim-call-recorder PR #293](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/293), currently at exact head `d89189da0f43be306f96ce8b59248966c9911e38`. It pins GHif code source `4b4b9b13d1a4ace97550189857f0197619bf17de`, whose tree is the code source for the current documentation-only main update, with API digest `sha256:e69e1b0f4514cf95038fa116fc9ad702df879fca79dcf512b30a3b6b2626f9a0` and worker digest `sha256:dd6a8bdece2eac4966d61aa2ec53fd62571757f34feb86acbde73e121d24dbdf` from exact-source publish run [#50003164085](https://github.com/mojtaba-arvin/ghif/actions/runs/50003164085). It verifies source labels and RepoDigests and builds the pinned VoxPipe services from source at `ff485988955025011ca3d72c9efca37fdc195af0`.
+- Fresh iOS Release Preflight [#50008845518](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50008845518) and live Intel macOS E2E [#50008664712](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50008664712) are running on the same exact PR head. The E2E must reach native Simulator build, OTP, WAV upload, real transcript projection, app-restart restoration, sanitized artifact upload, and teardown. Earlier runs with stale pins or cancelled Compose startup are superseded and are not acceptance evidence.
+- Keep #310 and #306 open until the exact-head iOS native E2E succeeds and the sanitized artifact is verified. Keep #376 open until its cross-repository iOS acceptance criteria are satisfied; its GHif-side implementation alone is not the whole acceptance.
+- Do not claim production deployment, external provider credentials, provider-side erasure, off-host backup expiry, App Store publication, or production RPO/RTO from this local CI.
+
 ## Live audit correction — 2026-12-17 (post-PR #377)
 
 Protected `main` is now `4b4b9b13d1a4ace97550189857f0197619bf17de`. This correction supersedes the earlier 2026-12-17 snapshot immediately below.
