@@ -294,7 +294,7 @@ def ensure_minio_image(attempts: int = 3) -> None:
             if isinstance(stderr, bytes):
                 stderr = stderr.decode("utf-8", errors="replace")
             last_output = redact_sensitive(
-                (stdout + stderr + f"\\ndocker pull timed out after {MINIO_PULL_TIMEOUT_SECONDS} seconds")
+                (stdout + stderr + f"\ndocker pull timed out after {MINIO_PULL_TIMEOUT_SECONDS} seconds")
             )
         if not any(marker in last_output.lower() for marker in transient_markers):
             raise RuntimeError("unable to pull the pinned local MinIO image: " + last_output[-2000:])
@@ -366,18 +366,35 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
                 return
         time.sleep(2)
 
-    logs = compose(
-        "logs", "--no-color", "--tail", "80",
-        "ghif-api", "ghif-postgres", "ghif-minio", "ghif-minio-ready",
+    services = (
+        "ghif-api",
+        "ghif-worker",
+        "ghif-postgres",
+        "ghif-minio",
+        "ghif-minio-ready",
+        "voxpipe-postgres",
+        "voxpipe-bootstrap",
+        "voxpipe-api",
+        "voxpipe-worker",
+        "voxpipe-workflow-worker",
+    )
+    log_result = compose(
+        "logs", "--no-color", "--timestamps", "--tail", "120",
+        *services,
         check=False, capture_output=True,
-    ).stdout
+    )
+    state_result = compose(
+        "ps", "--all", "--format", "json",
+        check=False, capture_output=True,
+    )
     ports = compose("port", "ghif-api", "8080", check=False, capture_output=True).stdout.strip()
-    api_state = compose("ps", "--all", "--format", "json", "ghif-api", check=False, capture_output=True).stdout.strip()
-    minio_state = compose("ps", "--all", "--format", "json", "ghif-minio", check=False, capture_output=True).stdout.strip()
-    logs = redact_sensitive(logs)
+    states = redact_sensitive((state_result.stdout or "") + (state_result.stderr or ""))
+    logs = redact_sensitive((log_result.stdout or "") + (log_result.stderr or ""))
     raise TimeoutError(
         f"GHif API readiness timed out; liveness={last_liveness!r}, "
-        f"readiness={last_readiness!r}. Published API port={ports or '<none>'}; API container={api_state or '<missing>'}; MinIO container={minio_state or '<missing>'}. Sanitized service logs:\n{logs[-6000:]}"
+        f"readiness={last_readiness!r}. Published API port={ports or '<none>'}; "
+        f"Compose service states={states[-6000:] or '<unavailable>'}. "
+        f"Sanitized GHif/VoxPipe service logs:\n{logs[-12000:]}"
     )
 
 
