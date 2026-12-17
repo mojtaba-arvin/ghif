@@ -28,6 +28,20 @@ docker compose --profile processing up -d --build worker
 
 Only enable it after configuring the operator-owned VoxPipe HTTPS endpoint, OIDC issuer/audience, tenant mapping and least-privilege client credentials in an external secret store or untracked `.env`. No provider credential belongs in the repository. The worker refuses incomplete configuration and never forwards end-user JWTs.
 
+## Local product stack with published GHif images
+
+The disposable GHif + VoxPipe stack can use already-published GHif API and worker images while continuing to build VoxPipe from its sibling source checkout. This is useful on hosts where the local Docker build environment cannot reliably compile the GHif Go toolchain.
+
+Supply both immutable image digests when starting the stack:
+
+```sh
+GHIF_API_IMAGE='ghcr.io/mojtaba-arvin/ghif-api@sha256:<api-digest>' \
+GHIF_WORKER_IMAGE='ghcr.io/mojtaba-arvin/ghif-worker@sha256:<worker-digest>' \
+python3 scripts/product_dev.py up
+```
+
+The two references must be supplied together and must end in a 64-character SHA-256 digest; moving tags are rejected. The product bootstrap applies a dedicated Compose overlay that removes only the GHif API/worker build definitions. Other services, including VoxPipe, retain their normal source-build behavior. With neither variable set, the default local GHif source-build path is unchanged. Use digests produced by the publish workflow for the exact GHif source SHA checked out by the consumer, and retain the workflow run and provenance evidence with the test result.
+
 ## Deploying a published digest
 
 After the publish workflow completes, take the exact API and worker digest from its run summary. Set the image variables consumed by `compose.production.yaml`, pull both images, then start with builds disabled:
