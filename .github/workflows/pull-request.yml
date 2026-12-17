@@ -321,7 +321,7 @@ jobs:
     permissions:
       contents: read
       statuses: write
-    if: always()
+    if: always() && !cancelled()
     needs: [changes, branch-name, commit-message, docs-validation, go-test, compose-e2e, container-images]
     runs-on: ubuntu-latest
     steps:
