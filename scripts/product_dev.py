@@ -437,10 +437,10 @@ def provision_test_identity(
 
 
 def up() -> int:
-    pinned_ghif_images_enabled()
+    use_published_images = pinned_ghif_images_enabled()
     values = write_environment_file()
     ensure_minio_image()
-    compose("up", "--build", "--detach")
+    compose("up", "--no-build" if use_published_images else "--build", "--detach")
     wait_for_api()
     account_id, device_id, _access_token = provision_test_identity()
     if account_id == values["VOXPIPE_TENANT_ID"]:
