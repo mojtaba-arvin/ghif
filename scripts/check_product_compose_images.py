@@ -7,7 +7,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from scripts import product_dev
+import product_dev
 
 
 API_IMAGE = (
