@@ -1,5 +1,37 @@
 # Ghif roadmap (2026-12)
 
+## Live audit correction — 2026-12-17
+
+This section supersedes earlier live-state snapshots below. Protected `main` at this audit is `966d61853aa6d08c02ec803f9fb04b12614e0fef`.
+
+### Completed
+
+- **Issue #372 / PR #373 merged:** the pull-request workflow now separates fast bootstrap validation from the real local VoxPipe E2E, scopes expensive jobs to relevant changes, safely cancels superseded/closed-PR runs, and publishes the required policy check. The PR branch was synchronized with protected `main` before merge.
+- The superseded `fix/ci-duplicate-validation-runs` branch has no remaining unique work. Its changes are included in merged PR #373; a guarded Gateway deletion request is open as Gateway request #7721. Gateway request processing is tracked by Gateway issue #7673, so the branch is not deleted directly.
+
+### In progress
+
+- **Issue #376 / PR #377:** GHif-side support for immutable API and worker image digests. The default local source-build path remains unchanged; the pinned-image path requires both immutable digests and uses `--no-build`. Unit/Compose contract checks and container documentation are included.
+- **Issue #306:** complete the locally runnable GHif + VoxPipe product composition.
+- **Issue #310:** prove the full GHif-to-VoxPipe workflow and recovery, including native iOS simulator assertions and sanitized evidence.
+
+### Remaining roadmap gates
+
+| Issue | Remaining outcome |
+|---|---|
+| #376 | Merge the GHif-side image override, publish API/worker images from the exact GHif source SHA used by the iOS workflow, update the iOS workflow to consume those digests, and pass native simulator/evidence checks. Keep open until the cross-repository run succeeds. |
+| #306 | Complete and verify the self-contained local product stack and its operational documentation. |
+| #310 | Pass the complete product E2E and recovery path; do not infer completion from successful image publication or Compose configuration alone. |
+| #68 | Establish provider-side retention and deletion guarantees for audio and transcript data. |
+| #91 | Verify credentialed VoxPipe dispatch in an operator-controlled deployment. |
+| #99 / #109 | Complete the opt-in public v1 contract API adapter and its deletion-status, pagination, and error projections. |
+| #192 / #193 / #194 | Complete Remote Vault identity alignment, keyed deletion-receipt digests, and durable upload recovery across process restarts. |
+| #287 | Finish the pending-work bootstrap state. |
+
+**Release/evidence rule:** successful GHCR publication proves only that the exact source revision produced the referenced images. It does not prove the iOS simulator workflow passed. Do not close #376 or #310 until the updated iOS workflow consumes the matching digests, completes the native simulator assertions, and uploads sanitized evidence.
+
+
+
 ## Live audit correction — 2026-12-16 (local product, erasure and native acceptance)
 
 Protected `main` is `69040337932ed03c3c9a0d14cb58d002dbd10b60`, merged from exact tested PR #359 head `3a0a8c8478726f98bb1e63716ec5ad0183f0da21`.

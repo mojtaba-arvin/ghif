@@ -22,6 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / ".env.product.local"
 COMPOSE_FILE = ROOT / "compose.product.yaml"
+PUBLISHED_GHIF_IMAGES_COMPOSE_FILE = ROOT / "compose.product.published-ghif-images.yaml"
 API_BASE = "http://127.0.0.1:8080"
 MINIO_IMAGE = "ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9"
 MINIO_PULL_TIMEOUT_SECONDS = 120
@@ -195,6 +196,10 @@ def compose(
         if not e2e_compose_file.is_file():
             raise RuntimeError("local E2E Compose override is missing")
         compose_files.append(e2e_compose_file)
+    if pinned_ghif_images_enabled():
+        if not PUBLISHED_GHIF_IMAGES_COMPOSE_FILE.is_file():
+            raise RuntimeError("pinned GHif image Compose override is missing")
+        compose_files.append(PUBLISHED_GHIF_IMAGES_COMPOSE_FILE)
     command = ["docker", "compose", "--env-file", str(env_file)]
     for compose_file in compose_files:
         command.extend(["-f", str(compose_file)])
@@ -202,6 +207,33 @@ def compose(
     return subprocess.run(
         command, cwd=ROOT, check=check, capture_output=capture_output, text=capture_output,
     )
+
+
+
+def pinned_ghif_images_enabled(environ: dict[str, str] | None = None) -> bool:
+    """Return whether both GHif services use caller-supplied immutable OCI digests."""
+    values = os.environ if environ is None else environ
+    api_image = values.get("GHIF_API_IMAGE", "").strip()
+    worker_image = values.get("GHIF_WORKER_IMAGE", "").strip()
+    if not api_image and not worker_image:
+        return False
+    if not api_image or not worker_image:
+        raise RuntimeError("GHIF_API_IMAGE and GHIF_WORKER_IMAGE must be supplied together")
+
+    for key, image in (
+        ("GHIF_API_IMAGE", api_image),
+        ("GHIF_WORKER_IMAGE", worker_image),
+    ):
+        if any(character.isspace() for character in image) or "@sha256:" not in image:
+            raise RuntimeError(f"{key} must be an immutable OCI sha256 digest reference")
+        name, digest = image.rsplit("@sha256:", 1)
+        if (
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", name)
+            or not re.fullmatch(r"[a-f0-9]{64}", digest)
+            or ":" in name.rsplit("/", 1)[-1]
+        ):
+            raise RuntimeError(f"{key} must be an immutable OCI sha256 digest reference")
+    return True
 
 
 def redact_sensitive(value: str) -> str:
@@ -405,9 +437,10 @@ def provision_test_identity(
 
 
 def up() -> int:
+    use_published_images = pinned_ghif_images_enabled()
     values = write_environment_file()
     ensure_minio_image()
-    compose("up", "--build", "--detach")
+    compose("up", "--no-build" if use_published_images else "--build", "--detach")
     wait_for_api()
     account_id, device_id, _access_token = provision_test_identity()
     if account_id == values["VOXPIPE_TENANT_ID"]:

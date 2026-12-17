@@ -7,11 +7,15 @@ on:
     paths:
       - ".github/workflows/local-product-bootstrap.yml"
       - "compose.product.yaml"
+      - "compose.product.published-ghif-images.yaml"
       - "compose.product.e2e.yaml"
       - "scripts/product_dev.py"
+      - "scripts/check_product_compose_images.py"
       - "scripts/product_e2e.py"
       - "scripts/voxpipe_fault_proxy.py"
       - "scripts/tests/test_product_dev.py"
+      - "tests/test_product_dev_images.py"
+      - "docs/CONTAINERS.md"
       - "docs/LOCAL_DEVELOPMENT.md"
       - "docs/operations/local-product-quickstart.md"
       - "README.md"
@@ -39,6 +43,8 @@ jobs:
         with:
           python-version: "3.13"
       - name: Compile local bootstrap and E2E runner
-        run: python -m py_compile scripts/product_dev.py scripts/product_e2e.py scripts/voxpipe_fault_proxy.py
+        run: python -m py_compile scripts/product_dev.py scripts/product_e2e.py scripts/voxpipe_fault_proxy.py scripts/check_product_compose_images.py
       - name: Test disposable secrets, OTP handling and tenant mapping
         run: python -m unittest scripts.tests.test_product_dev -v
+      - name: Test immutable GHif image overrides
+        run: python -m unittest discover -s tests -p "test_product_dev_images.py" -v

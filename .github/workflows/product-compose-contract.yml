@@ -5,11 +5,13 @@ on:
     paths:
       - "compose.product.yaml"
       - "compose.product.e2e.yaml"
+      - "compose.product.published-ghif-images.yaml"
   push:
     branches: [main]
     paths:
       - "compose.product.yaml"
       - "compose.product.e2e.yaml"
+      - "compose.product.published-ghif-images.yaml"
       - ".github/workflows/product-compose-contract.yml"
 
 permissions:
@@ -102,6 +104,22 @@ jobs:
           assert networks["voxpipe-private"].get("internal") is True
           assert networks["ghif-voxpipe"].get("internal") is True
           print("Product Compose topology contract passed.")
+          PY
+          export GHIF_API_IMAGE="ghcr.io/mojtaba-arvin/ghif-api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          export GHIF_WORKER_IMAGE="ghcr.io/mojtaba-arvin/ghif-worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          docker compose -f compose.product.yaml -f compose.product.published-ghif-images.yaml config --format json > /tmp/ghif-product-published-images.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          services = json.loads(Path("/tmp/ghif-product-published-images.json").read_text())["services"]
+          assert services["ghif-api"]["image"] == "ghcr.io/mojtaba-arvin/ghif-api@sha256:" + "a" * 64
+          assert services["ghif-worker"]["image"] == "ghcr.io/mojtaba-arvin/ghif-worker@sha256:" + "b" * 64
+          assert not services["ghif-api"].get("build"), services["ghif-api"]
+          assert not services["ghif-worker"].get("build"), services["ghif-worker"]
+          assert "build" in services["voxpipe-api"], services["voxpipe-api"]
+          assert "build" in services["voxpipe-workflow-worker"], services["voxpipe-workflow-worker"]
+          print("Published GHif images are pinned; VoxPipe source builds remain enabled.")
           PY
       - name: Validate opt-in VoxPipe debug exposure
         working-directory: ghif

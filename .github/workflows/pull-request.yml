@@ -205,6 +205,18 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Check out the pinned VoxPipe Compose source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: mojtaba-arvin/voxpipe
+          ref: 644d3b4e735f0fc76cc3ec160d298f861147321f
+          path: voxpipe
+          persist-credentials: false
+      - name: Expose VoxPipe as the product stack sibling checkout
+        run: |
+          set -euo pipefail
+          test ! -e "$GITHUB_WORKSPACE/../voxpipe"
+          ln -s "$GITHUB_WORKSPACE/voxpipe" "$GITHUB_WORKSPACE/../voxpipe"
       - name: Validate optional immutable GHif image Compose override
         run: |
           if [ -f scripts/check_product_compose_images.py ]; then

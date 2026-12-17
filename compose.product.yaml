@@ -46,6 +46,7 @@ services:
     extends:
       file: ./compose.yaml
       service: api
+    image: ${GHIF_API_IMAGE:-ghif-api:local}
     environment:
       GHIF_HTTP_ADDR: "0.0.0.0:8080"
       GHIF_DATABASE_URL: postgres://ghif:${GHIF_POSTGRES_PASSWORD:?run the local product bootstrap}@ghif-postgres:5432/ghif?sslmode=disable
@@ -81,6 +82,7 @@ services:
     extends:
       file: ./compose.yaml
       service: worker
+    image: ${GHIF_WORKER_IMAGE:-ghif-worker:local}
     profiles: !reset []
     ports: !reset []
     environment:

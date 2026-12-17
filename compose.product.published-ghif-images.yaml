@@ -1,0 +1,11 @@
+# Optional overlay used only when both GHIF_API_IMAGE and GHIF_WORKER_IMAGE
+# are supplied as immutable sha256 digest references. It disables only the
+# GHif source builds; VoxPipe continues to build from its pinned source checkout.
+services:
+  ghif-api:
+    image: ${GHIF_API_IMAGE:?set GHIF_API_IMAGE to an immutable sha256 digest}
+    build: !reset null
+
+  ghif-worker:
+    image: ${GHIF_WORKER_IMAGE:?set GHIF_WORKER_IMAGE to an immutable sha256 digest}
+    build: !reset null
