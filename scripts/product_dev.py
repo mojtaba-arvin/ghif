@@ -23,6 +23,14 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / ".env.product.local"
 COMPOSE_FILE = ROOT / "compose.product.yaml"
 PUBLISHED_GHIF_IMAGES_COMPOSE_FILE = ROOT / "compose.product.published-ghif-images.yaml"
+VOXPIPE_BUILD_SERVICES = (
+    "voxpipe-postgres",
+    "voxpipe-bootstrap",
+    "voxpipe-api",
+    "voxpipe-worker",
+    "voxpipe-model-init",
+    "voxpipe-workflow-worker",
+)
 API_BASE = "http://127.0.0.1:8080"
 MINIO_IMAGE = "ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9"
 MINIO_PULL_TIMEOUT_SECONDS = 120
@@ -440,7 +448,12 @@ def up() -> int:
     use_published_images = pinned_ghif_images_enabled()
     values = write_environment_file()
     ensure_minio_image()
-    compose("up", "--no-build" if use_published_images else "--build", "--detach")
+    if use_published_images:
+        # Keep VoxPipe on its pinned sibling source while GHif API/worker use published digests.
+        compose("build", *VOXPIPE_BUILD_SERVICES)
+        compose("up", "--no-build", "--detach")
+    else:
+        compose("up", "--build", "--detach")
     wait_for_api()
     account_id, device_id, _access_token = provision_test_identity()
     if account_id == values["VOXPIPE_TENANT_ID"]:
