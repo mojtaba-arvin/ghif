@@ -47,16 +47,16 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             return type("Result", (), {"stdout": stdout, "stderr": stderr})()
 
         logs = (
-            "ghif-postgres | FATAL: the database system is in recovery mode\\n"
-            "voxpipe-postgres | FATAL: the database system is in recovery mode\\n"
-            "voxpipe-api | database connection unavailable\\n"
-            "Authorization: Bearer sensitive-service-token\\n"
+            "ghif-postgres | FATAL: the database system is in recovery mode\n"
+            "voxpipe-postgres | FATAL: the database system is in recovery mode\n"
+            "voxpipe-api | database connection unavailable\n"
+            "Authorization: Bearer sensitive-service-token\n"
         )
         states = '[{"Service":"ghif-postgres","State":"running","Health":"healthy"},{"Service":"voxpipe-postgres","State":"restarting","Health":"unhealthy"}]'
         with patch.object(
             product_dev,
             "compose",
-            side_effect=[result(logs), result(states), result("127.0.0.1:8080\\n")],
+            side_effect=[result(logs), result(states), result("127.0.0.1:8080\n")],
         ) as compose:
             with self.assertRaises(TimeoutError) as raised:
                 product_dev.wait_for_api(timeout_seconds=0)
@@ -163,7 +163,7 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
                         product_dev.read_local_otp()
 
     def test_reset_removes_missing_or_incomplete_environment_after_successful_teardown(self):
-        for initial_content in (None, "BROKEN=1\\n"):
+        for initial_content in (None, "BROKEN=1\n"):
             with self.subTest(initial_content=initial_content), tempfile.TemporaryDirectory() as temporary:
                 env_path = Path(temporary) / ".env.product.local"
                 if initial_content is not None:
@@ -185,7 +185,7 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
     def test_reset_preserves_existing_environment_if_compose_teardown_fails(self):
         with tempfile.TemporaryDirectory() as temporary:
             env_path = Path(temporary) / ".env.product.local"
-            env_path.write_text("BROKEN=1\\n", encoding="utf-8")
+            env_path.write_text("BROKEN=1\n", encoding="utf-8")
             env_path.chmod(0o600)
             with patch.object(product_dev, "ENV_FILE", env_path):
                 with patch.object(product_dev, "compose", side_effect=RuntimeError("docker unavailable")):
