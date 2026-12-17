@@ -356,21 +356,24 @@ jobs:
           GATE_RESULT: ${{ steps.gate.outcome }}
         with:
           script: |
-            const sha = context.payload.pull_request?.head?.sha;
-            if (!sha) {
-              core.setFailed("Pull request head SHA is unavailable; refusing to publish a status.");
+            const headSha = context.payload.pull_request?.head?.sha;
+            if (!headSha || !context.sha) {
+              core.setFailed("Pull request head or merge-candidate SHA is unavailable; refusing to publish a status.");
               return;
             }
             const state = process.env.GATE_RESULT === "success" ? "success" : "failure";
-            await github.rest.repos.createCommitStatus({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              sha,
-              state,
-              context: "Pull request policy gate",
-              description: state === "success"
-                ? "All applicable pull request validations passed."
-                : "One or more applicable pull request validations failed.",
-              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
-            });
-            core.info(`Published ${state} policy status for exact PR head ${sha}.`);
+            const shas = [...new Set([headSha, context.sha])];
+            for (const sha of shas) {
+              await github.rest.repos.createCommitStatus({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                sha,
+                state,
+                context: "Pull request policy gate",
+                description: state === "success"
+                  ? "All applicable pull request validations passed."
+                  : "One or more applicable pull request validations failed.",
+                target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              });
+              core.info(`Published ${state} policy status for PR revision ${sha}.`);
+            }
