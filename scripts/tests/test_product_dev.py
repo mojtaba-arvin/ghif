@@ -42,6 +42,40 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
                 product_dev.wait_for_api(timeout_seconds=5)
         self.assertEqual(opener.call_count, 3)
 
+    def test_wait_for_api_timeout_includes_sanitized_ghif_and_voxpipe_database_diagnostics(self):
+        def result(stdout="", stderr=""):
+            return type("Result", (), {"stdout": stdout, "stderr": stderr})()
+
+        logs = (
+            "ghif-postgres | FATAL: the database system is in recovery mode\\n"
+            "voxpipe-postgres | FATAL: the database system is in recovery mode\\n"
+            "voxpipe-api | database connection unavailable\\n"
+            "Authorization: Bearer sensitive-service-token\\n"
+        )
+        states = '[{"Service":"ghif-postgres","State":"running","Health":"healthy"},{"Service":"voxpipe-postgres","State":"restarting","Health":"unhealthy"}]'
+        with patch.object(
+            product_dev,
+            "compose",
+            side_effect=[result(logs), result(states), result("127.0.0.1:8080\\n")],
+        ) as compose:
+            with self.assertRaises(TimeoutError) as raised:
+                product_dev.wait_for_api(timeout_seconds=0)
+
+        message = str(raised.exception)
+        self.assertIn("ghif-postgres", message)
+        self.assertIn("voxpipe-postgres", message)
+        self.assertIn("recovery mode", message)
+        self.assertIn("restarting", message)
+        self.assertNotIn("sensitive-service-token", message)
+        compose.assert_any_call(
+            "logs", "--no-color", "--timestamps", "--tail", "120",
+            "ghif-api", "ghif-worker", "ghif-postgres", "ghif-minio",
+            "ghif-minio-ready", "voxpipe-postgres", "voxpipe-bootstrap",
+            "voxpipe-api", "voxpipe-worker", "voxpipe-workflow-worker",
+            check=False, capture_output=True,
+        )
+        compose.assert_any_call("ps", "--all", "--format", "json", check=False, capture_output=True)
+
     def test_environment_is_ephemeral_private_and_maps_a_distinct_voxpipe_tenant(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / ".env.product.local"
