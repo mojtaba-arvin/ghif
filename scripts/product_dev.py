@@ -294,7 +294,7 @@ def ensure_minio_image(attempts: int = 3) -> None:
             if isinstance(stderr, bytes):
                 stderr = stderr.decode("utf-8", errors="replace")
             last_output = redact_sensitive(
-                (stdout + stderr + f"\\ndocker pull timed out after {MINIO_PULL_TIMEOUT_SECONDS} seconds")
+                (stdout + stderr + f"\ndocker pull timed out after {MINIO_PULL_TIMEOUT_SECONDS} seconds")
             )
         if not any(marker in last_output.lower() for marker in transient_markers):
             raise RuntimeError("unable to pull the pinned local MinIO image: " + last_output[-2000:])
@@ -394,7 +394,7 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
         f"GHif API readiness timed out; liveness={last_liveness!r}, "
         f"readiness={last_readiness!r}. Published API port={ports or '<none>'}; "
         f"Compose service states={states[-6000:] or '<unavailable>'}. "
-        f"Sanitized GHif/VoxPipe service logs:\\n{logs[-12000:]}"
+        f"Sanitized GHif/VoxPipe service logs:\n{logs[-12000:]}"
     )
 
 
