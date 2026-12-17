@@ -321,6 +321,7 @@ jobs:
     permissions:
       contents: read
       statuses: write
+      checks: write
     if: always() && !cancelled()
     needs: [changes, branch-name, commit-message, docs-validation, go-test, compose-e2e, container-images]
     runs-on: ubuntu-latest
@@ -377,3 +378,21 @@ jobs:
               });
               core.info(`Published ${state} policy status for PR revision ${sha}.`);
             }
+            const checkRun = await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: "Pull request policy gate",
+              head_sha: headSha,
+              status: "completed",
+              conclusion: state,
+              completed_at: new Date().toISOString(),
+              details_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              external_id: String(context.runId),
+              output: {
+                title: state === "success" ? "All validations passed" : "Validation failed",
+                summary: state === "success"
+                  ? "The policy gate verified all applicable validation jobs for this exact pull request head."
+                  : "One or more applicable validation jobs failed for this exact pull request head.",
+              },
+            });
+            core.info(`Published required check run ${checkRun.data.id} for PR head ${headSha}.`);
