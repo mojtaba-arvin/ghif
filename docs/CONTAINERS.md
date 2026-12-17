@@ -40,7 +40,7 @@ GHIF_WORKER_IMAGE='ghcr.io/mojtaba-arvin/ghif-worker@sha256:<worker-digest>' \
 python3 scripts/product_dev.py up
 ```
 
-The two references must be supplied together and must end in a 64-character SHA-256 digest; moving tags are rejected. The product bootstrap applies a dedicated Compose overlay that removes only the GHif API/worker build definitions. Other services, including VoxPipe, retain their normal source-build behavior. With neither variable set, the default local GHif source-build path is unchanged. Use digests produced by the publish workflow for the exact GHif source SHA checked out by the consumer, and retain the workflow run and provenance evidence with the test result.
+The two references must be supplied together and must end in a 64-character SHA-256 digest; moving tags are rejected. The product bootstrap applies a dedicated Compose overlay that removes only the GHif API/worker build definitions. It first builds the six VoxPipe services from the sibling checkout (`voxpipe-postgres`, `voxpipe-bootstrap`, `voxpipe-api`, `voxpipe-worker`, `voxpipe-model-init`, and `voxpipe-workflow-worker`), then starts the complete stack with builds disabled so Docker does not rebuild the pinned GHif images. With neither variable set, the default local GHif source-build path is unchanged. Use digests produced by the publish workflow for the exact GHif source SHA checked out by the consumer, and retain the workflow run and provenance evidence with the test result.
 
 ## Deploying a published digest
 
