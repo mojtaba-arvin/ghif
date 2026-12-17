@@ -55,8 +55,10 @@ def main() -> int:
             assert pinned_services["ghif-worker"]["image"] == WORKER_IMAGE
             assert not pinned_services["ghif-api"].get("build")
             assert not pinned_services["ghif-worker"].get("build")
-            assert pinned_services["voxpipe-api"].get("build")
-            assert pinned_services["voxpipe-workflow-worker"].get("build")
+            for service in product_dev.VOXPIPE_BUILD_SERVICES:
+                assert pinned_services[service].get("build"), (
+                    f"{service} must retain its VoxPipe source build"
+                )
 
         print("Default GHif source builds and immutable GHif image override both validated.")
         print("VoxPipe source builds remain enabled when GHif images are pinned.")
