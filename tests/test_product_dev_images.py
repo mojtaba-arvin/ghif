@@ -48,6 +48,31 @@ class PinnedGhifImageTests(unittest.TestCase):
                 }
             )
 
+    def test_pinned_images_select_no_build(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"GHIF_API_IMAGE": API_IMAGE, "GHIF_WORKER_IMAGE": WORKER_IMAGE},
+        ), patch.object(
+            product_dev, "write_environment_file", return_value={"VOXPIPE_TENANT_ID": "tenant"}
+        ), patch.object(product_dev, "ensure_minio_image"), patch.object(
+            product_dev, "compose"
+        ) as compose, patch.object(product_dev, "wait_for_api"), patch.object(
+            product_dev, "provision_test_identity", return_value=("account", "device", "token")
+        ):
+            product_dev.up()
+        self.assertEqual(compose.call_args.args, ("up", "--no-build", "--detach"))
+
+    def test_default_source_build_selects_build(self) -> None:
+        with patch.dict(os.environ, {"GHIF_API_IMAGE": "", "GHIF_WORKER_IMAGE": ""}), patch.object(
+            product_dev, "write_environment_file", return_value={"VOXPIPE_TENANT_ID": "tenant"}
+        ), patch.object(product_dev, "ensure_minio_image"), patch.object(
+            product_dev, "compose"
+        ) as compose, patch.object(product_dev, "wait_for_api"), patch.object(
+            product_dev, "provision_test_identity", return_value=("account", "device", "token")
+        ):
+            product_dev.up()
+        self.assertEqual(compose.call_args.args, ("up", "--build", "--detach"))
+
     def test_partial_configuration_fails_before_environment_file_creation(self) -> None:
         with patch.dict(os.environ, {"GHIF_API_IMAGE": API_IMAGE, "GHIF_WORKER_IMAGE": ""}):
             with patch.object(product_dev, "write_environment_file") as write_environment:
