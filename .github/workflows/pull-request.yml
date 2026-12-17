@@ -13,6 +13,7 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
+  statuses: write
 
 jobs:
   changes:
@@ -321,6 +322,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Require every applicable policy validation
+        id: gate
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           BRANCH_RESULT: ${{ needs.branch-name.result }}
@@ -338,3 +340,28 @@ jobs:
             "$CHANGES_RESULT" "$BRANCH_RESULT" "$COMMIT_RESULT" \
             "$DOCS_RESULT" "$GO_RESULT" "$COMPOSE_RESULT" "$CONTAINER_RESULT" \
             "$DOCS_REQUIRED" "$GO_REQUIRED" "$COMPOSE_REQUIRED" "$CONTAINER_REQUIRED"
+      - name: Publish required status on the exact PR head
+        if: always()
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
+        env:
+          GATE_RESULT: ${{ steps.gate.outcome }}
+        with:
+          script: |
+            const sha = context.payload.pull_request?.head?.sha;
+            if (!sha) {
+              core.setFailed("Pull request head SHA is unavailable; refusing to publish a status.");
+              return;
+            }
+            const state = process.env.GATE_RESULT === "success" ? "success" : "failure";
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha,
+              state,
+              context: "Pull request policy gate",
+              description: state === "success"
+                ? "All applicable pull request validations passed."
+                : "One or more applicable pull request validations failed.",
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            });
+            core.info(`Published ${state} policy status for exact PR head ${sha}.`);
