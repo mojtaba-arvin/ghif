@@ -112,5 +112,24 @@ class PinnedGhifImageTests(unittest.TestCase):
             self.assertNotIn(str(product_dev.PUBLISHED_GHIF_IMAGES_COMPOSE_FILE), command)
 
 
+    def test_publish_workflow_exposes_gateway_correlation_for_main_dispatch(self) -> None:
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "publish-containers.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "run-name: Publish container images / ${{ github.event.inputs.gateway_request_id || github.sha }}",
+            workflow,
+        )
+        self.assertIn("gateway_request_id:", workflow)
+        self.assertIn("type: string", workflow)
+        self.assertIn(
+            "if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'",
+            workflow,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

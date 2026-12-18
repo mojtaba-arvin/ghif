@@ -22,6 +22,12 @@ For the current unreleased `main` delivery channel, the authoritative identity i
 | Binary/package registry/mobile store | None | Not applicable to this self-hosted Go service today |
 | Hosted deployment | Operator's own environment | Deployment promotion is separate from image publication |
 
+## Gateway-correlated manual publication
+
+The existing `workflow_dispatch` path is restricted to protected `main`. It accepts an optional `gateway_request_id` string and echoes that value in the workflow run name so the central Gateway GH-001 dispatcher can correlate the exact run and terminal result. The request ID is correlation metadata only; it is not a release version, image tag, deployment approval, or secret.
+
+A manual dispatch publishes the same multi-architecture API/worker snapshot as the normal main push path. It does not create a SemVer tag or GitHub Release. Always read back the exact source SHA, immutable OCI digests, SBOM/provenance, and attestations before consuming the images.
+
 ## Existing publication workflow
 
 `/.github/workflows/publish-containers.yml` runs on non-documentation pushes to `main`, on `v*` tags, and on explicit `workflow_dispatch`. Documentation-only pushes (Markdown/README, `docs/**`, license and issue/PR templates) are ignored so a docs-only roadmap/evidence update does not republish unchanged runtime images. Any push that includes a non-ignored path still publishes multi-architecture (`linux/amd64`, `linux/arm64`) API and worker images with:
