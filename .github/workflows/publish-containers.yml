@@ -1,5 +1,7 @@
 name: Publish container images
 
+run-name: Publish container images / ${{ github.event.inputs.gateway_request_id || github.sha }}
+
 on:
   push:
     branches: [main]
@@ -12,6 +14,11 @@ on:
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/PULL_REQUEST_TEMPLATE.md"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Optional Gateway request ID for exact run correlation.
+        required: false
+        type: string
 
 permissions:
   contents: read
