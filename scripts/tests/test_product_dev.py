@@ -43,8 +43,10 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
         self.assertEqual(opener.call_count, 3)
 
     def test_wait_for_api_timeout_includes_sanitized_ghif_and_voxpipe_database_diagnostics(self):
-        def result(stdout="", stderr=""):
-            return type("Result", (), {"stdout": stdout, "stderr": stderr})()
+        def result(stdout="", stderr="", returncode=0):
+            return type("Result", (), {
+                "stdout": stdout, "stderr": stderr, "returncode": returncode,
+            })()
 
         logs = (
             "ghif-postgres | FATAL: the database system is in recovery mode\n"
