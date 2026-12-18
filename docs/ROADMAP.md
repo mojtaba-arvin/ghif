@@ -2,7 +2,7 @@
 
 ## Live execution update — 2026-12-18 (bounded readiness diagnostics)
 
-Protected `main` is now `970583c6be5f84d753f51a37824ed26646acad02`. The complete live branch inventory contains only protected `main`; the implementation branch for PR #395 was deleted after merge. No obsolete or unique non-default branch remains.
+The protected `main` baseline immediately before this roadmap-only refresh was `970583c6be5f84d753f51a37824ed26646acad02`. After PR #395 merged, its implementation branch was deleted and the only remaining work branch is this temporary documentation-refresh branch; no obsolete or unique product-work branch remains.
 
 ### GHif #383 — bounded readiness diagnostics
 - [PR #395](https://github.com/mojtaba-arvin/ghif/pull/395) merged to protected `main` as `970583c6be5f84d753f51a37824ed26646acad02`. The GHif product readiness failure collector now bounds each Docker Compose log/state/port command to 15 seconds, preserves partial timeout output, continues collecting subsequent diagnostics, and redacts credential-like values.
