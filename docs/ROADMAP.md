@@ -1,5 +1,13 @@
 # Ghif roadmap (2026-12)
 
+## Live execution update — 2026-12-18 (consumer build-cache timeout and image publication correlation)
+
+- The active cross-repository consumer is iOS PR [#292](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/292), exact head `7007eeb670688aaa8186c371e871c67df51a48cd`. GHif product E2E run [#50270700525](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50270700525) built the GHif API and worker images, then reached the 1,680-second backend-prepare deadline while exporting the GHif API BuildKit cache. The process exited 124 before backend startup.
+- The sanitized artifact [#17217350843](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50270700525/artifacts/17217350843) shows bounded Docker/storage diagnostics completed and about 100 GiB free on the runner. No Compose service started, so this run did not exercise OTP, native Simulator, upload, transcript, or restart assertions. This is not a GHif compiler failure, disk-exhaustion finding, or PostgreSQL root-cause diagnosis.
+- GHif's immutable API/worker digest override is already merged. To make the exact-source publication route usable through Gateway GH-001, the container publication workflow now exposes an optional `gateway_request_id` input in its run name; manual dispatch remains restricted to protected `main`. The normal push publication path and existing no-SemVer/no-GitHub-Release policy remain unchanged.
+- The workflow-file change triggers the normal main image publication. Record and consume the resulting API/worker digests only after the exact run reaches success and both digests, SBOM/provenance, and attestations are read back.
+- Keep GHif #376, #310, and #383 open for the cross-repository native acceptance and separate unresolved OTP failure. The new cache-export timeout occurred before startup and does not resolve or reproduce the prior OTP/PostgreSQL failure.
+
 ## Live execution update — 2026-12-18 (bounded readiness diagnostics)
 
 PR #395 (diagnostics), PR #396 (initial roadmap refresh), and PR #397 (final local-E2E evidence correction) are merged. Their implementation/documentation branches were removed after merge. A complete live branch inventory after cleanup contains only protected `main`.
