@@ -43,8 +43,10 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
         self.assertEqual(opener.call_count, 3)
 
     def test_wait_for_api_timeout_includes_sanitized_ghif_and_voxpipe_database_diagnostics(self):
-        def result(stdout="", stderr=""):
-            return type("Result", (), {"stdout": stdout, "stderr": stderr})()
+        def result(stdout="", stderr="", returncode=0):
+            return type("Result", (), {
+                "stdout": stdout, "stderr": stderr, "returncode": returncode,
+            })()
 
         logs = (
             "ghif-postgres | FATAL: the database system is in recovery mode\n"
@@ -72,9 +74,38 @@ class ProductDevelopmentBootstrapTests(unittest.TestCase):
             "ghif-api", "ghif-worker", "ghif-postgres", "ghif-minio",
             "ghif-minio-ready", "voxpipe-postgres", "voxpipe-bootstrap",
             "voxpipe-api", "voxpipe-worker", "voxpipe-workflow-worker",
-            check=False, capture_output=True,
+            check=False, capture_output=True, timeout_seconds=15,
         )
-        compose.assert_any_call("ps", "--all", "--format", "json", check=False, capture_output=True)
+        compose.assert_any_call(
+            "ps", "--all", "--format", "json",
+            check=False, capture_output=True, timeout_seconds=15,
+        )
+
+    def test_wait_for_api_keeps_collecting_diagnostics_when_docker_commands_time_out(self):
+        def result(stdout="", stderr="", returncode=0):
+            return type("Result", (), {
+                "stdout": stdout, "stderr": stderr, "returncode": returncode,
+            })()
+
+        timeout = subprocess.TimeoutExpired(
+            ["docker", "compose", "logs"], 15,
+            output=b"Authorization: Bearer sensitive-service-token",
+        )
+        with patch.object(
+            product_dev, "compose",
+            side_effect=[timeout, result("service state unavailable"), result("port unavailable")],
+        ) as compose:
+            with self.assertRaises(TimeoutError) as raised:
+                product_dev.wait_for_api(timeout_seconds=0)
+
+        message = str(raised.exception)
+        self.assertIn("command timed out after 15s", message)
+        self.assertIn("service state unavailable", message)
+        self.assertIn("port unavailable", message)
+        self.assertNotIn("sensitive-service-token", message)
+        self.assertEqual(compose.call_count, 3)
+        for call in compose.call_args_list:
+            self.assertEqual(call.kwargs["timeout_seconds"], 15)
 
     def test_environment_is_ephemeral_private_and_maps_a_distinct_voxpipe_tenant(self):
         with tempfile.TemporaryDirectory() as temporary:
