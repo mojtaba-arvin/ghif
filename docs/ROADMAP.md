@@ -2,7 +2,7 @@
 
 ## Live execution update — 2026-12-18 (bounded readiness diagnostics)
 
-PR #395 (diagnostics), PR #396 (initial roadmap refresh), and PR #397 (final local-E2E evidence correction) are merged. Their implementation/documentation branches were removed after merge. The live branch inventory contains only protected `main`.
+PR #395 (diagnostics), PR #396 (initial roadmap refresh), and PR #397 (final local-E2E evidence correction) are merged. Their implementation/documentation branches were removed after merge. A complete live branch inventory after cleanup contains only protected `main`.
 
 ### GHif #383 — bounded readiness diagnostics and local product acceptance
 - [PR #395](https://github.com/mojtaba-arvin/ghif/pull/395) merged to protected `main` as `970583c6be5f84d753f51a37824ed26646acad02`. The GHif product readiness failure collector bounds each Docker Compose log/state/port command to 15 seconds, preserves partial timeout output, continues collecting subsequent diagnostics, and redacts credential-like values.
