@@ -195,6 +195,7 @@ def compose(
     check: bool = True,
     capture_output: bool = False,
     env_file: Path = ENV_FILE,
+    timeout_seconds: int | None = None,
 ):
     if not env_file.is_file():
         raise RuntimeError("local product environment is missing; run product_dev.py up first")
@@ -213,7 +214,8 @@ def compose(
         command.extend(["-f", str(compose_file)])
     command.extend(arguments)
     return subprocess.run(
-        command, cwd=ROOT, check=check, capture_output=capture_output, text=capture_output,
+        command, cwd=ROOT, check=check, capture_output=capture_output,
+        text=capture_output, timeout=timeout_seconds,
     )
 
 
@@ -378,18 +380,32 @@ def wait_for_api(timeout_seconds: int = 180) -> None:
         "voxpipe-worker",
         "voxpipe-workflow-worker",
     )
-    log_result = compose(
-        "logs", "--no-color", "--timestamps", "--tail", "120",
-        *services,
-        check=False, capture_output=True,
+    def diagnostic_output(*arguments: str) -> str:
+        timeout = 15
+        try:
+            result = compose(
+                *arguments, check=False, capture_output=True,
+                timeout_seconds=timeout,
+            )
+        except subprocess.TimeoutExpired as error:
+            partial = error.output or error.stderr or ""
+            if isinstance(partial, bytes):
+                partial = partial.decode("utf-8", errors="replace")
+            return redact_sensitive(
+                f"command timed out after {timeout}s; partial output: {partial}"
+            )
+        except OSError as error:
+            return f"command could not run ({type(error).__name__})"
+        output = redact_sensitive((result.stdout or "") + (result.stderr or ""))
+        if result.returncode:
+            return f"exit_code={result.returncode}; {output}"
+        return output or "<no output>"
+
+    logs = diagnostic_output(
+        "logs", "--no-color", "--timestamps", "--tail", "120", *services,
     )
-    state_result = compose(
-        "ps", "--all", "--format", "json",
-        check=False, capture_output=True,
-    )
-    ports = compose("port", "ghif-api", "8080", check=False, capture_output=True).stdout.strip()
-    states = redact_sensitive((state_result.stdout or "") + (state_result.stderr or ""))
-    logs = redact_sensitive((log_result.stdout or "") + (log_result.stderr or ""))
+    states = diagnostic_output("ps", "--all", "--format", "json")
+    ports = diagnostic_output("port", "ghif-api", "8080").strip()
     raise TimeoutError(
         f"GHif API readiness timed out; liveness={last_liveness!r}, "
         f"readiness={last_readiness!r}. Published API port={ports or '<none>'}; "
