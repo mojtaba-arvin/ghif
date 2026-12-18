@@ -1,5 +1,37 @@
 # Ghif roadmap (2026-12)
 
+## Current live snapshot — 2026-12-18 (verified against GitHub)
+
+This section is the current execution authority and supersedes older status snapshots and historical checkpoints below. Historical sections are retained as audit history, not as current task state.
+
+- Protected default branch: `main`, exact head `f61c82bc4af9c639dbc5a2a834e150a84a8f3e52`.
+- Branch lifecycle: the complete remote branch inventory contains only protected `main`; there are no open pull requests. No implementation branch needs merging or deletion.
+- Current-main image publication: [workflow run #50293293163](https://github.com/mojtaba-arvin/ghif/actions/runs/50293293163) completed successfully for the exact current-main SHA. This is GHCR image publication evidence, not a SemVer release, GitHub Release, production deployment, or mobile acceptance.
+- Mobile identity/device API #174 is **closed and complete**. Stable API v1.0.0 and Android/iOS consumer pins are merged; production SMS credentials and activation remain deployment-owner decisions.
+- Mobile telemetry #175 is **closed and complete**. Stable telemetry v1.0.0 and Android/iOS exact-version consumers are merged; production activation remains opt-in.
+- Brand profile #208 is **closed for its software contract and consumer implementation**. Production branding still requires owner-approved platform identifiers, display name/palette, real logo/icon assets, and immutable platform archives; none may be invented.
+- Product composition #306 and cross-service E2E #310 remain open for the final native iOS acceptance path. The GHif + local VoxPipe backend E2E passed in [run #50239571681](https://github.com/mojtaba-arvin/ghif/actions/runs/50239571681), producing a real 84-character Faster-Whisper transcript and verifying cross-owner denial, duplicate deletion reuse, and local VoxPipe erasure. Sanitized evidence: [artifact #17201092675](https://github.com/mojtaba-arvin/ghif/actions/runs/50239571681/artifacts/17201092675). This is backend acceptance, not native iOS acceptance.
+- Immutable GHif API/worker digest support for the native consumer (#376) is implemented and merged in [PR #377](https://github.com/mojtaba-arvin/ghif/pull/377). Keep #376 open until the exact-source iOS consumer run completes OTP, upload, transcript, restart, and sanitized-evidence assertions.
+- GHif-side bounded diagnostics (#383) are implemented and merged in [PR #395](https://github.com/mojtaba-arvin/ghif/pull/395). The cross-runner failure is not yet root-caused. The iOS run [#50270700525](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50270700525) timed out during BuildKit cache export before Compose startup; it does not exercise OTP or prove a PostgreSQL failure. Earlier OTP timeouts remain separate evidence and must not be conflated with this cache-export failure.
+- Remote Vault #99/#109 remains optional. Cursor AEAD and key lifecycle implementation are merged; remaining work is exact shared live-vector coverage, deletion/restart reconciliation, and independent contract acceptance. Do not block the self-hosted core or claim stable-v1 conformance.
+- Security/durability #192/#193/#194 retain implementation evidence but still require independent trust-profile, complete CRY vectors/operational key and edge-proxy evidence, and independent durability/production RPO-RTO acceptance. Provider erasure and off-host backup expiry remain unproven under #68.
+- Real credentialed VoxPipe dispatch #91 requires an operator-controlled deployment, owner-managed credentials, and a dedicated test tenant. Do not fabricate these inputs or treat local CI as provider acceptance.
+
+### Remaining work and execution priority
+
+| Priority | Issue(s) | Next verifiable outcome | Ownership / boundary |
+|---|---|---|---|
+| P0 | #306, #310, #376, #383 | Complete exact-source native iOS Simulator flow: healthy pinned GHif/VoxPipe stack, OTP, upload, transcript, app restart, and sanitized artifact. Diagnose the first failing service/runner event before changing timeouts. | GHif owns backend/product diagnostics; iOS owns native workflow and UI assertions. |
+| P1 | #208 | Obtain owner-approved production identifiers, palette/display name, logo/icon assets, and immutable Android/iOS archives before branded release packaging. | Requires owner-provided identity/content; no placeholder values. |
+| P1 | #91, #68 | Run real credentialed dispatch in an operator-controlled tenant; obtain authoritative provider-erasure and backup-expiry evidence. | External/operator/provider evidence; no code-only substitute. |
+| P2 | #99, #109, #192, #193, #194 | Execute the pinned Remote Vault contract vectors against the actual adapter, close deletion/cursor edge cases, and obtain independent security/durability acceptance. | Optional integration; must not gate local self-hosted recording. |
+| P2 | #1 | Keep this umbrella reconciled with exact PR heads, workflow runs, external evidence, and branch inventory. | Documentation/evidence coordination. |
+
+### Branch lifecycle decision
+
+Only protected `main` exists remotely at this audit. No branch is to be created merely to preserve a report, and no branch deletion is pending. For future work, use an issue-linked branch and normal PR path; merge unique useful changes only after exact-head required checks pass, then allow post-merge deletion. Delete a non-mergeable or superseded branch only after confirming that no unique useful change remains and recording the evidence.
+
+
 ## Live execution update — 2026-12-18 (consumer build-cache timeout and image publication correlation)
 
 - The active cross-repository consumer is iOS PR [#292](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/292), exact head `7007eeb670688aaa8186c371e871c67df51a48cd`. GHif product E2E run [#50270700525](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50270700525) built the GHif API and worker images, then reached the 1,680-second backend-prepare deadline while exporting the GHif API BuildKit cache. The process exited 124 before backend startup.
