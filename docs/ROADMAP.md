@@ -1,5 +1,18 @@
 # Ghif roadmap (2026-12)
 
+## Live execution update — 2026-12-18 (bounded readiness diagnostics)
+
+Protected `main` is now `970583c6be5f84d753f51a37824ed26646acad02`. The complete live branch inventory contains only protected `main`; the implementation branch for PR #395 was deleted after merge. No obsolete or unique non-default branch remains.
+
+### GHif #383 — bounded readiness diagnostics
+- [PR #395](https://github.com/mojtaba-arvin/ghif/pull/395) merged to protected `main` as `970583c6be5f84d753f51a37824ed26646acad02`. The GHif product readiness failure collector now bounds each Docker Compose log/state/port command to 15 seconds, preserves partial timeout output, continues collecting subsequent diagnostics, and redacts credential-like values.
+- Exact-head Local product bootstrap run [#50239571665](https://github.com/mojtaba-arvin/ghif/actions/runs/50239571665) passed, including all 24 `scripts.tests.test_product_dev` tests and all 9 immutable-image tests. Exact-head Pull request policy gate [#50239571608](https://github.com/mojtaba-arvin/ghif/actions/runs/50239571608) passed.
+- Exact-head Local product E2E [#50239571681](https://github.com/mojtaba-arvin/ghif/actions/runs/50239571681) was still in progress at merge, during disposable product-stack startup. Do not claim that E2E passed; its post-merge terminal state must be read back separately.
+- iOS consumer run [#50075466063](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50075466063), artifact [#17132542959](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50075466063/artifacts/17132542959), reached the integrated stack, verified pinned GHif images/source, generated a real VoxPipe WAV and built the Simulator app/UI-test bundle, then timed out at the local GHif OTP challenge. Docker diagnostic commands also timed out; the artifact did not contain PostgreSQL log lines or establish a database root cause.
+- GHif #383 and #310 remain open until the failure is correlated with the first unhealthy database/container event and a fresh exact-head native iOS run passes OTP, upload, transcript, restart and sanitized-evidence assertions. PR #395 improves GHif-side diagnostics; it is not represented as the root-cause fix.
+
+
+
 ## Live execution update — 2026-12-17 (post-GH-005 and mobile consumer refresh)
 
 Protected `main` is now `13594d611c6f436929e2d8b3dfab7c660580f3c9`. The current complete branch inventory contains only protected `main`; the diagnostics implementation branch was merged and auto-deleted.
