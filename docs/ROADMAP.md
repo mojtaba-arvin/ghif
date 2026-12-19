@@ -1,14 +1,15 @@
 # Ghif roadmap (2026-12)
 
-## Current live snapshot — 2026-12-19 (verified against GitHub)
+## Current live snapshot — 2026-12-19 (post-cleanup, verified against GitHub)
 
-This section supersedes the older 2026-12-18 branch inventory below. Historical snapshots remain audit history.
+This section supersedes the earlier 2026-12-19 pre-cleanup inventory and the 2026-12-18 snapshot below. Historical sections remain audit history.
 
-- Protected default branch: `main`, exact head `7d90f5ad0f723ee7764676e9ef0beb6a0531fa82`.
-- The current live branch inventory contains protected `main` plus three unprotected, superseded branches: `feat/ghif-profile-selects-optional-integration` (`a17dca9af8d477bd3c5c7b2ef0e2faec8abd8ad7`), `feat/ghif-profile-selects-shizuku` (`0765dda80f93d901ea313fd3271d87917e3444e9`), and `feat/issue-384-android-capability-profile` (`1ec56dbe17930f1aaeba5c2ce58a893bc5d6a28e`). There are no open pull requests.
-- None of these branches should be merged. The first two only carry an obsolete `packaged=false` selection, contrary to current main's canonical `packaged=true` product selection. The third's schema and initial implementation are already on main; its older profile also selects `packaged=false`, and its tests are superseded by the canonical-selection assertions.
-- The current selection is intentionally `packaged=true` with `runtimeOptInRequired=true`; the schema default remains `false`. Merged PR #414 verifies this distinction and the pinned brand-profile revision. The exact PR-head policy check passed: [run #50430602210](https://github.com/mojtaba-arvin/ghif/actions/runs/50430602210).
-- Branch retirement has been submitted to the Gateway Inbox as three exact-SHA `rest.refs.delete` requests: [#9342](https://github.com/mojtaba-arvin/github-agent-gateway/issues/9342), [#9343](https://github.com/mojtaba-arvin/github-agent-gateway/issues/9343), and [#9344](https://github.com/mojtaba-arvin/github-agent-gateway/issues/9344). These are requests, not confirmation that the refs have already been deleted. Re-read the refs and verify absence after Gateway reports terminal success.
+- The documentation reconciliation PR [#415](https://github.com/mojtaba-arvin/ghif/pull/415) is merged at `ae18ed366439c3329ff5b20b131a1e8c6b2a160c`.
+- Post-cleanup live branch inventory is complete: protected `main` is the only remaining branch. No non-default branches remain.
+- Gateway GH-005 confirmed deletion of `feat/ghif-profile-selects-optional-integration` at its pinned SHA through [request #9342](https://github.com/mojtaba-arvin/github-agent-gateway/issues/9342). The obsolete `packaged=false` snapshot was not merged.
+- Gateway GH-005 confirmed deletion of `feat/ghif-profile-selects-shizuku` at its pinned SHA through [request #9343](https://github.com/mojtaba-arvin/github-agent-gateway/issues/9343). Its content was superseded by the canonical host profile and tests.
+- Gateway GH-005 confirmed deletion of `feat/issue-384-android-capability-profile` through [request #9344](https://github.com/mojtaba-arvin/github-agent-gateway/issues/9344), with explicit `DISCARD` confirmation after inspection showed its four differing paths were obsolete or superseded: `docs/white-label/README.md`, `docs/white-label/android-capability-profile.json`, `scripts/generate_white_label_assets.py`, and `tests/test_white_label_contract.py`. The capability schema and validator were already on main; main's canonical-profile assertions are stronger. No useful unique work was lost.
+- Current Android selection remains `packaged=true` with `runtimeOptInRequired=true`; the schema default remains `false`. Merged PR #414 verifies this distinction and the pinned brand-profile revision.
 - Remaining product priorities are unchanged: exact-source native iOS acceptance (#306/#310/#376/#383), owner-approved brand production inputs (#208), provider-side erasure and backup-expiry evidence (#68), operator-controlled credentialed provider acceptance (#91), and optional independent Remote Vault/security/durability acceptance (#99/#109/#192/#193/#194). Do not misrepresent local CI as external or production acceptance.
 
 ## Current live snapshot — 2026-12-18 (verified against GitHub)
