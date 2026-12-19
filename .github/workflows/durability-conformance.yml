@@ -100,6 +100,7 @@ jobs:
             ./internal/recordings > "$RUNNER_TEMP/durability-vectors.jsonl"
           test_status=$?
           set -e
+          set +e
           python3 - "$RUNNER_TEMP/durability-vectors.jsonl" <<'PY'
           import json, sys
           events = {}
@@ -140,6 +141,7 @@ jobs:
               sys.exit(1)
           PY
           summary_status=$?
+          set -e
           {
             echo "### DUR-001..015 disposable integration results"
             echo "- Ghif source SHA: $(git rev-parse HEAD)"
