@@ -140,7 +140,7 @@ class WhiteLabelContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError, "SHA-256 mismatch"):
             validate_contract(self.root)
 
-    def test_shizuku_packaging_is_disabled_by_default(self) -> None:
+    def test_synthetic_profile_keeps_shizuku_disabled_by_default(self) -> None:
         self._publish_profile(*self._archives())
         capability = json.loads(
             (self.root / "docs/white-label/android-capability-profile.json").read_text(encoding="utf-8")
@@ -148,6 +148,27 @@ class WhiteLabelContractTests(unittest.TestCase):
         self.assertFalse(capability["capabilities"]["shizuku"]["packaged"])
         self.assertTrue(capability["capabilities"]["shizuku"]["runtimeOptInRequired"])
         self.assertIn("Android capability schemas", validate_contract(self.root))
+
+    def test_android_capability_schema_default_remains_disabled(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        schema = json.loads(
+            (root / "docs/white-label/android-capability-profile.schema.json").read_text(encoding="utf-8")
+        )
+        default = schema["properties"]["capabilities"]["properties"]["shizuku"]["properties"]["packaged"]["default"]
+        self.assertIs(default, False)
+
+    def test_canonical_android_capability_profile_explicitly_selects_shizuku(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        brand = json.loads(
+            (root / "docs/white-label/brand-profile.json").read_text(encoding="utf-8")
+        )
+        capability = json.loads(
+            (root / "docs/white-label/android-capability-profile.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(capability["brandProfileRevision"], brand["profileRevision"])
+        self.assertTrue(capability["capabilities"]["shizuku"]["packaged"])
+        self.assertTrue(capability["capabilities"]["shizuku"]["runtimeOptInRequired"])
+        self.assertIn("Android capability schemas", validate_contract(root))
 
     def test_android_capability_revision_must_match_brand_profile(self) -> None:
         self._publish_profile(*self._archives())
