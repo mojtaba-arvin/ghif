@@ -23,7 +23,9 @@ A white-label build is a packaging capability, not proof of backend conformance,
 
 ## Profile shape
 
-The normative JSON Schema is [brand-profile.schema.json](./brand-profile.schema.json). A production profile must provide:
+The cross-platform identity contract is defined by [brand-profile.schema.json](./brand-profile.schema.json). Android build-time optional packaging is defined separately by [android-capability-profile.schema.json](./android-capability-profile.schema.json) and the generated [android-capability-profile.json](./android-capability-profile.json), pinned to the same immutable Ghif commit. Keeping this platform-specific companion separate preserves the existing `ghif.brand-profile/v1` contract for iOS and other consumers.
+
+A production brand profile must provide:
 
 - Stable profile revision and brand ID.
 - A display name no longer than 30 printable characters (shared Android/iOS limit).
@@ -54,6 +56,8 @@ The Android Gradle flavor currently accepts these properties:
 | `runtime.ghifClientId` | `ghifClientId` |
 
 The standalone flavor must remain buildable without this profile. A Ghif flavor must fail closed if its identity, palette or launcher resources are absent or invalid.
+
+The Android capability companion currently exposes only the optional Shizuku packaging switch. `capabilities.shizuku.packaged` defaults to `false`; setting it to `true` includes the optional Shizuku artifact in the Ghif variant. `runtimeOptInRequired` is fixed to `true`: packaging never grants Shizuku authorization or starts capture. Consumers must read both profile files from the same pinned Ghif commit and reject a mismatched `brandProfileRevision`.
 
 ### iOS
 

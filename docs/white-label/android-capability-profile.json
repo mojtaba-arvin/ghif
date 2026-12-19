@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "ghif.android-capabilities/v1",
+  "capabilityRevision": "2026.12.1",
+  "brandProfileRevision": "2026.12.1",
+  "brandId": "ghif",
+  "capabilities": {
+    "shizuku": {
+      "packaged": false,
+      "runtimeOptInRequired": true
+    }
+  }
+}

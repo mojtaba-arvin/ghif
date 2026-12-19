@@ -179,16 +179,22 @@ def _validate_ios_assets(archive_path: Path, names: set[str], asset_catalog_path
 def validate_contract(root: Path, require_profile: bool = False) -> str:
     schema_path = root / "docs/white-label/brand-profile.schema.json"
     profile_path = root / "docs/white-label/brand-profile.json"
+    capability_schema_path = root / "docs/white-label/android-capability-profile.schema.json"
+    capability_profile_path = root / "docs/white-label/android-capability-profile.json"
     try:
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        capability_schema = json.loads(capability_schema_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise ContractError(f"cannot load canonical JSON Schema: {exc}") from exc
+        raise ContractError(f"cannot load canonical profile schema: {exc}") from exc
     Draft202012Validator.check_schema(schema)
+    Draft202012Validator.check_schema(capability_schema)
 
     if not profile_path.exists():
         if require_profile:
             raise ContractError("production profile is required but docs/white-label/brand-profile.json is not published")
-        return "schema-valid; production profile and brand archives are not yet published"
+        if capability_profile_path.exists():
+            raise ContractError("Android capability profile cannot be published without its canonical brand profile")
+        return "brand and Android capability schemas valid; production profiles and brand archives are not yet published"
 
     try:
         profile = json.loads(profile_path.read_text(encoding="utf-8"))
@@ -201,6 +207,23 @@ def validate_contract(root: Path, require_profile: bool = False) -> str:
             for error in errors
         )
         raise ContractError("production profile does not satisfy the canonical schema: " + details)
+
+    try:
+        capability_profile = json.loads(capability_profile_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ContractError(f"Android capability profile is missing or invalid JSON: {exc}") from exc
+    capability_errors = sorted(
+        Draft202012Validator(capability_schema).iter_errors(capability_profile),
+        key=lambda error: list(map(str, error.path)),
+    )
+    if capability_errors:
+        details = "; ".join(
+            f"{'/'.join(map(str, error.absolute_path)) or '<root>'}: {error.message}"
+            for error in capability_errors
+        )
+        raise ContractError("Android capability profile does not satisfy its canonical schema: " + details)
+    if capability_profile["brandProfileRevision"] != profile["profileRevision"]:
+        raise ContractError("Android capability profile revision does not match the canonical brand profile revision")
 
     for platform, path_field, resource_field in (
         ("android", "archivePath", "resourceDirectory"),
@@ -220,7 +243,7 @@ def validate_contract(root: Path, require_profile: bool = False) -> str:
         else:
             _validate_ios_assets(archive_path, names, asset[resource_field])
 
-    return "production profile schema, immutable archive digests, safe ZIP contents and platform icon requirements validated"
+    return "brand profile and Android capability schemas, matching revisions, immutable archive digests, safe ZIP contents and platform icon requirements validated"
 
 
 def main() -> int:
