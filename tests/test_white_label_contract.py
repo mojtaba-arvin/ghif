@@ -132,7 +132,7 @@ class WhiteLabelContractTests(unittest.TestCase):
 
     def test_valid_synthetic_profile_and_archives(self) -> None:
         self._publish_profile(*self._archives())
-        self.assertIn("production profile schema", validate_contract(self.root))
+        self.assertIn("Android capability schemas", validate_contract(self.root))
 
     def test_archive_digest_mismatch_fails_closed(self) -> None:
         android_digest, ios_digest = self._archives()
