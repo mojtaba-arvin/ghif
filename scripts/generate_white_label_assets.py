@@ -168,7 +168,7 @@ def main() -> None:
         "brandId": BRAND,
         "capabilities": {
             "shizuku": {
-                "packaged": False,
+                "packaged": True,
                 "runtimeOptInRequired": True,
             },
         },

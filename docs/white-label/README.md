@@ -57,7 +57,7 @@ The Android Gradle flavor currently accepts these properties:
 
 The standalone flavor must remain buildable without this profile. A Ghif flavor must fail closed if its identity, palette or launcher resources are absent or invalid.
 
-The Android capability companion currently exposes only the optional Shizuku packaging switch. `capabilities.shizuku.packaged` defaults to `false`; setting it to `true` includes the optional Shizuku artifact in the Ghif variant. `runtimeOptInRequired` is fixed to `true`: packaging never grants Shizuku authorization or starts capture. Consumers must read both profile files from the same pinned Ghif commit and reject a mismatched `brandProfileRevision`.
+The Android capability companion currently exposes only the optional Shizuku packaging switch. The schema default is `false`; the current canonical Ghif host profile explicitly sets `capabilities.shizuku.packaged` to `true` to preserve the existing Shizuku-enabled host experience. Setting it to `false` is a valid future profile selection, but the current Android host implementation must reject it until its Shizuku UI and dependency are fully optional. `runtimeOptInRequired` is fixed to `true`: packaging never grants Shizuku authorization or starts capture. Consumers must read both profile files from the same pinned Ghif commit and reject a mismatched `brandProfileRevision`.
 
 ### iOS
 
