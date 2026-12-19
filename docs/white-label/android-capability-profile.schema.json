@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mojtaba-arvin/ghif/blob/main/docs/white-label/android-capability-profile.schema.json",
+  "title": "Ghif Android Capability Profile",
+  "description": "Android-only, build-time packaging choices bound to the same immutable Ghif commit as the canonical brand profile. Runtime authorization remains a separate user-controlled gate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "capabilityRevision", "brandProfileRevision", "brandId", "capabilities"],
+  "properties": {
+    "schemaVersion": { "const": "ghif.android-capabilities/v1" },
+    "capabilityRevision": { "type": "string", "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]+$" },
+    "brandProfileRevision": { "type": "string", "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]+$" },
+    "brandId": { "const": "ghif" },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shizuku"],
+      "properties": {
+        "shizuku": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["packaged", "runtimeOptInRequired"],
+          "properties": {
+            "packaged": { "type": "boolean", "default": false },
+            "runtimeOptInRequired": { "const": true }
+          }
+        }
+      }
+    }
+  }
+}

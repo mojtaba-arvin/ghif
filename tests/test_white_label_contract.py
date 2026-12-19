@@ -32,8 +32,13 @@ class WhiteLabelContractTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         (self.root / "docs/white-label").mkdir(parents=True)
-        schema = Path(__file__).resolve().parents[1] / "docs/white-label/brand-profile.schema.json"
-        (self.root / "docs/white-label/brand-profile.schema.json").write_bytes(schema.read_bytes())
+        schema_root = Path(__file__).resolve().parents[1] / "docs/white-label"
+        (self.root / "docs/white-label/brand-profile.schema.json").write_bytes(
+            (schema_root / "brand-profile.schema.json").read_bytes()
+        )
+        (self.root / "docs/white-label/android-capability-profile.schema.json").write_bytes(
+            (schema_root / "android-capability-profile.schema.json").read_bytes()
+        )
 
     def tearDown(self) -> None:
         self.temp.cleanup()
@@ -88,6 +93,18 @@ class WhiteLabelContractTests(unittest.TestCase):
         (self.root / "docs/white-label/brand-profile.json").write_text(
             json.dumps(profile), encoding="utf-8"
         )
+        capability_profile = {
+            "schemaVersion": "ghif.android-capabilities/v1",
+            "capabilityRevision": "2026.12.1",
+            "brandProfileRevision": "2026.12.1",
+            "brandId": "ghif",
+            "capabilities": {
+                "shizuku": {"packaged": False, "runtimeOptInRequired": True}
+            },
+        }
+        (self.root / "docs/white-label/android-capability-profile.json").write_text(
+            json.dumps(capability_profile), encoding="utf-8"
+        )
 
     def _archives(self) -> tuple[str, str]:
         android = {
@@ -115,12 +132,39 @@ class WhiteLabelContractTests(unittest.TestCase):
 
     def test_valid_synthetic_profile_and_archives(self) -> None:
         self._publish_profile(*self._archives())
-        self.assertIn("production profile schema", validate_contract(self.root))
+        self.assertIn("Android capability schemas", validate_contract(self.root))
 
     def test_archive_digest_mismatch_fails_closed(self) -> None:
         android_digest, ios_digest = self._archives()
         self._publish_profile("0" * 64, ios_digest)
         with self.assertRaisesRegex(ContractError, "SHA-256 mismatch"):
+            validate_contract(self.root)
+
+    def test_shizuku_packaging_is_disabled_by_default(self) -> None:
+        self._publish_profile(*self._archives())
+        capability = json.loads(
+            (self.root / "docs/white-label/android-capability-profile.json").read_text(encoding="utf-8")
+        )
+        self.assertFalse(capability["capabilities"]["shizuku"]["packaged"])
+        self.assertTrue(capability["capabilities"]["shizuku"]["runtimeOptInRequired"])
+        self.assertIn("Android capability schemas", validate_contract(self.root))
+
+    def test_android_capability_revision_must_match_brand_profile(self) -> None:
+        self._publish_profile(*self._archives())
+        path = self.root / "docs/white-label/android-capability-profile.json"
+        capability = json.loads(path.read_text(encoding="utf-8"))
+        capability["brandProfileRevision"] = "2026.12.2"
+        path.write_text(json.dumps(capability), encoding="utf-8")
+        with self.assertRaisesRegex(ContractError, "revision does not match"):
+            validate_contract(self.root)
+
+    def test_unknown_android_capability_fields_are_rejected(self) -> None:
+        self._publish_profile(*self._archives())
+        path = self.root / "docs/white-label/android-capability-profile.json"
+        capability = json.loads(path.read_text(encoding="utf-8"))
+        capability["capabilities"]["shizuku"]["unreviewed"] = True
+        path.write_text(json.dumps(capability), encoding="utf-8")
+        with self.assertRaisesRegex(ContractError, "Android capability profile does not satisfy"):
             validate_contract(self.root)
 
     def test_unknown_profile_fields_are_rejected(self) -> None:

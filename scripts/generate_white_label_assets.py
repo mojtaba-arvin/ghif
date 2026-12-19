@@ -160,8 +160,25 @@ def main() -> None:
     }
     profile_path = ROOT / "docs/white-label/brand-profile.json"
     profile_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
+
+    android_capabilities = {
+        "schemaVersion": "ghif.android-capabilities/v1",
+        "capabilityRevision": REVISION,
+        "brandProfileRevision": REVISION,
+        "brandId": BRAND,
+        "capabilities": {
+            "shizuku": {
+                "packaged": False,
+                "runtimeOptInRequired": True,
+            },
+        },
+    }
+    capability_path = ROOT / "docs/white-label/android-capability-profile.json"
+    capability_path.write_text(json.dumps(android_capabilities, indent=2) + "\n", encoding="utf-8")
+
     print(json.dumps({
         "profile": str(profile_path.relative_to(ROOT)),
+        "android_capability_profile": str(capability_path.relative_to(ROOT)),
         "android_sha256": profile["assets"]["android"]["sha256"],
         "ios_sha256": profile["assets"]["ios"]["sha256"],
     }, indent=2))
