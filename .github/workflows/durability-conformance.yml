@@ -55,7 +55,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: mojtaba-arvin/remote-vault-contract
-          ref: 50d1631c1ba7b5206ca6cb171bbf12508eef1383
+          ref: 16349836ffecf0a3c4af962d319d527879f52821
           path: remote-vault-contract
           persist-credentials: false
 
