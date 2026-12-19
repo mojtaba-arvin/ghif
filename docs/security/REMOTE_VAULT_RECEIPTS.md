@@ -78,6 +78,10 @@ The keyring is bounded to four entries (one active plus up to three verify-only 
   ORDER BY updated_at DESC;
   ```
 
+## Operator runbook
+
+See [Remote Vault receipt-key operations](REMOTE_VAULT_RECEIPT_KEY_OPERATIONS.md) for the planned-rotation, emergency-compromise, recovery, verification and incident-triage procedures. The runbook is a procedural control; it does not claim that production key custody, external alert delivery or an incident drill has occurred.
+
 ## Current implementation and remaining acceptance
 
 Ghif PR #252 merged at `0b16ca9ab95cae493e644a3453fd299fccb9787b` from exact
