@@ -163,6 +163,9 @@ func (s *Service) RequestOTP(ctx context.Context, phone, region, remoteIP string
 	}
 	stageStarted = time.Now()
 	err = s.delivery.Send(ctx, normalized, code)
+	if err == nil {
+		err = ctx.Err()
+	}
 	s.logOTPStage("deliver_challenge", stageStarted, err)
 	if err != nil {
 		markCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
