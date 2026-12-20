@@ -167,7 +167,12 @@ func (s *Service) RequestOTP(ctx context.Context, phone, region, remoteIP string
 	if err != nil {
 		markCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_ = s.repository.MarkDeliveryFailed(markCtx, challengeID)
+		markStarted := time.Now()
+		markErr := s.repository.MarkDeliveryFailed(markCtx, challengeID)
+		s.logOTPStage("mark_delivery_failed", markStarted, markErr)
+		if ctx.Err() != nil {
+			return "", time.Time{}, ctx.Err()
+		}
 		return "", time.Time{}, ErrDeliveryUnavailable
 	}
 	return challengeID, expiresAt, nil
