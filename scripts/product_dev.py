@@ -493,7 +493,7 @@ def up() -> int:
         raise RuntimeError("GHif account and VoxPipe tenant identifiers must remain independent")
     print("Local GHif + VoxPipe product stack is ready.")
     print(f"GHif API: {API_BASE}")
-    print(f"Test phone: {TEST_PHONE} (reserved fictitious US test number)")
+    print("Test phone: reserved fictitious US fixture (value withheld)")
     print(f"GHif test account: {account_id}")
     print(f"GHif test device: {device_id}")
     print(f"VoxPipe tenant: {values['VOXPIPE_TENANT_ID']} (independent of the GHif account ID)")
