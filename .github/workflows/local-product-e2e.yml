@@ -111,12 +111,14 @@ jobs:
           path: ghif/.artifacts/local-product-e2e-evidence.json
           if-no-files-found: error
           retention-days: 30
-      - name: Capture local worker diagnostics on failure
+      - name: Capture bounded, sanitized Compose and Docker diagnostics on failure
         if: failure()
         working-directory: ghif
         run: |
-          timeout 20s docker compose --env-file .env.product.local -f compose.product.yaml ps -a || true
-          timeout 20s docker compose --env-file .env.product.local -f compose.product.yaml logs --no-color --tail=120 ghif-api ghif-worker ghif-postgres voxpipe-api voxpipe-worker voxpipe-workflow-worker || true
+          timeout 20s docker info --format 'server_version={{.ServerVersion}} storage_driver={{.Driver}}' || true
+          timeout 20s docker system df || true
+          timeout 20s docker compose --env-file .env.product.local -f compose.product.yaml ps --all || true
+          timeout 20s python3 scripts/product_dev.py logs || true
       - name: Remove disposable containers, databases, model cache and local secrets
         if: always()
         working-directory: ghif
