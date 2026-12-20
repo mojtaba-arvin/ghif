@@ -99,6 +99,9 @@ func (s *Service) handleRequestOTP(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	stageStarted := time.Now()
 	id, expires, err := s.RequestOTP(ctx, request.Phone, request.Region, remoteIP(r.RemoteAddr))
+	if err == nil {
+		err = ctx.Err()
+	}
 	s.logOTPStage("http_request", stageStarted, err)
 	responseStarted := time.Now()
 	if err != nil {
