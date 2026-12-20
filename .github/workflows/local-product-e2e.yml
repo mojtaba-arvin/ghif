@@ -102,6 +102,8 @@ jobs:
           done
       - name: Exercise real local speech processing through GHif
         working-directory: ghif
+        env:
+          GHIF_PRODUCT_E2E: "1"
         run: python3 scripts/product_dev.py e2e
       - name: Upload sanitized real-service acceptance evidence
         if: success()
@@ -114,13 +116,17 @@ jobs:
       - name: Capture bounded, sanitized Compose and Docker diagnostics on failure
         if: failure()
         working-directory: ghif
+        env:
+          GHIF_PRODUCT_E2E: "1"
         run: |
           timeout 20s docker info --format 'server_version={{.ServerVersion}} storage_driver={{.Driver}}' || true
           timeout 20s docker system df || true
-          timeout 20s docker compose --env-file .env.product.local -f compose.product.yaml ps --all || true
+          timeout 20s docker compose --env-file .env.product.local -f compose.product.yaml -f compose.product.e2e.yaml ps --all || true
           timeout 20s python3 scripts/product_dev.py logs || true
       - name: Remove disposable containers, databases, model cache and local secrets
         if: always()
         working-directory: ghif
+        env:
+          GHIF_PRODUCT_E2E: "1"
         timeout-minutes: 3
         run: timeout 120s python3 scripts/product_dev.py reset || true
