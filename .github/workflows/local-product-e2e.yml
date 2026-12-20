@@ -7,11 +7,35 @@ on:
     paths:
       - "compose.product.yaml"
       - "compose.product.e2e.yaml"
+      - "compose.product.published-ghif-images.yaml"
+      - "cmd/ghif/main.go"
+      - "internal/identity/**"
       - "scripts/product_dev.py"
       - "scripts/product_e2e.py"
       - "scripts/voxpipe_fault_proxy.py"
       - "scripts/tests/test_product_dev.py"
   workflow_dispatch:
+    inputs:
+      ghif_api_image:
+        description: Immutable GHif API image digest for baseline reproduction.
+        required: false
+        type: string
+        default: ghcr.io/mojtaba-arvin/ghif-api@sha256:574a663eb01fcb33a4c166ca599a4f9df899c07391af0dce14470236eb8946d5
+      ghif_worker_image:
+        description: Immutable GHif worker image digest for baseline reproduction.
+        required: false
+        type: string
+        default: ghcr.io/mojtaba-arvin/ghif-worker@sha256:fb2227408f8aff5789a05e504752391731dcbbbe91f3b1fdc937087be5e1bec2
+      ghif_runtime_source_sha:
+        description: Exact GHif source revision represented by the supplied image digests.
+        required: false
+        type: string
+        default: b4edef1926510140d1d6d5641a4515c8093386f0
+      voxpipe_source_sha:
+        description: Exact VoxPipe source revision to build beside GHif.
+        required: false
+        type: string
+        default: a09d3bb4057e37a967f9daa88f57e1738799418c
 
 concurrency:
   group: ghif-local-product-e2e-${{ github.event.pull_request.number || github.ref }}
@@ -25,6 +49,11 @@ jobs:
     name: real-local-voxpipe-e2e
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      GHIF_API_IMAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.ghif_api_image || '' }}
+      GHIF_WORKER_IMAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.ghif_worker_image || '' }}
+      GHIF_RUNTIME_SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.ghif_runtime_source_sha || github.event.pull_request.head.sha || github.sha }}
+      VOXPIPE_SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.voxpipe_source_sha || '1b5c16fc2e5d12cccbf26ba88b2aa9243b127ec0' }}
     steps:
       - name: Check out GHif
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,9 +65,24 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mojtaba-arvin/voxpipe
-          ref: 1b5c16fc2e5d12cccbf26ba88b2aa9243b127ec0
+          ref: ${{ env.VOXPIPE_SOURCE_SHA }}
           path: voxpipe
           persist-credentials: false
+      - name: Record exact runtime pins
+        run: |
+          {
+            echo "## Local GHif + VoxPipe product E2E"
+            echo "- GHif runtime source: $GHIF_RUNTIME_SOURCE_SHA"
+            if [ -n "$GHIF_API_IMAGE" ] && [ -n "$GHIF_WORKER_IMAGE" ]; then
+              echo "- GHif API image: $GHIF_API_IMAGE"
+              echo "- GHif worker image: $GHIF_WORKER_IMAGE"
+              echo "- GHif mode: exact published OCI image baseline"
+            else
+              echo "- GHif mode: build exact workflow checkout from source"
+            fi
+            echo "- VoxPipe source: $VOXPIPE_SOURCE_SHA"
+            echo "- OTP fixture: local disposable identity; no OTP or phone value is written to the workflow summary"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -48,8 +92,18 @@ jobs:
         env:
           GHIF_PRODUCT_E2E: "1"
         run: python3 scripts/product_dev.py up
+      - name: Verify exact GHif runtime image revisions
+        if: env.GHIF_API_IMAGE != ''
+        run: |
+          set -euo pipefail
+          for image in "$GHIF_API_IMAGE" "$GHIF_WORKER_IMAGE"; do
+            revision="$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')"
+            test "$revision" = "$GHIF_RUNTIME_SOURCE_SHA"
+          done
       - name: Exercise real local speech processing through GHif
         working-directory: ghif
+        env:
+          GHIF_PRODUCT_E2E: "1"
         run: python3 scripts/product_dev.py e2e
       - name: Upload sanitized real-service acceptance evidence
         if: success()
@@ -59,13 +113,20 @@ jobs:
           path: ghif/.artifacts/local-product-e2e-evidence.json
           if-no-files-found: error
           retention-days: 30
-      - name: Capture local worker diagnostics on failure
+      - name: Capture bounded, sanitized Compose and Docker diagnostics on failure
         if: failure()
         working-directory: ghif
+        env:
+          GHIF_PRODUCT_E2E: "1"
         run: |
-          docker compose --env-file .env.product.local -f compose.product.yaml ps -a
-          docker compose --env-file .env.product.local -f compose.product.yaml logs --no-color --tail=120 ghif-worker voxpipe-api voxpipe-worker voxpipe-workflow-worker || true
+          timeout 20s docker info --format 'server_version={{.ServerVersion}} storage_driver={{.Driver}}' || true
+          timeout 20s docker system df || true
+          timeout 20s docker compose --env-file .env.product.local -f compose.product.yaml -f compose.product.e2e.yaml ps --all || true
+          timeout 20s python3 scripts/product_dev.py logs || true
       - name: Remove disposable containers, databases, model cache and local secrets
         if: always()
         working-directory: ghif
-        run: python3 scripts/product_dev.py reset
+        env:
+          GHIF_PRODUCT_E2E: "1"
+        timeout-minutes: 3
+        run: timeout 120s python3 scripts/product_dev.py reset || true

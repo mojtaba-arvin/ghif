@@ -220,6 +220,47 @@ def compose(
 
 
 
+def record_pre_otp_runtime_state() -> None:
+    """Capture bounded, non-secret Docker/Compose health immediately before OTP."""
+    try:
+        info = subprocess.run(
+            ["docker", "info", "--format", "server_version={{.ServerVersion}} storage_driver={{.Driver}}"],
+            check=False, capture_output=True, text=True, timeout=10,
+        )
+    except subprocess.TimeoutExpired:
+        print("Pre-OTP Docker daemon probe timed out.")
+    except OSError as error:
+        print(f"Pre-OTP Docker daemon probe unavailable ({type(error).__name__}).")
+    else:
+        if info.returncode == 0:
+            print(f"Pre-OTP Docker daemon: {info.stdout.strip()}")
+        else:
+            print(f"Pre-OTP Docker daemon probe failed: exit_code={info.returncode}")
+
+    try:
+        state = compose(
+            "ps", "--all", "--format", "json",
+            check=False, capture_output=True, timeout_seconds=10,
+        )
+    except subprocess.TimeoutExpired:
+        print("Pre-OTP Compose service snapshot timed out.")
+    except OSError as error:
+        print(f"Pre-OTP Compose service snapshot unavailable ({type(error).__name__}).")
+    else:
+        stdout = state.stdout if isinstance(state.stdout, str) else ""
+        stderr = state.stderr if isinstance(state.stderr, str) else ""
+        if not isinstance(state.returncode, int):
+            print("Pre-OTP Compose service snapshot unavailable.")
+            return
+        output = redact_sensitive(stdout + stderr)
+        if state.returncode == 0:
+            print("Pre-OTP Compose service snapshot:")
+            if output:
+                print(output, end="" if output.endswith("\n") else "\n")
+        else:
+            print(f"Pre-OTP Compose service snapshot failed: exit_code={state.returncode}")
+
+
 def pinned_ghif_images_enabled(environ: dict[str, str] | None = None) -> bool:
     """Return whether both GHif services use caller-supplied immutable OCI digests."""
     values = os.environ if environ is None else environ
@@ -488,12 +529,13 @@ def up() -> int:
     else:
         compose("up", "--build", "--detach")
     wait_for_api()
+    record_pre_otp_runtime_state()
     account_id, device_id, _access_token = provision_test_identity()
     if account_id == values["VOXPIPE_TENANT_ID"]:
         raise RuntimeError("GHif account and VoxPipe tenant identifiers must remain independent")
     print("Local GHif + VoxPipe product stack is ready.")
     print(f"GHif API: {API_BASE}")
-    print(f"Test phone: {TEST_PHONE} (reserved fictitious US test number)")
+    print("Test phone: reserved fictitious US fixture (value withheld)")
     print(f"GHif test account: {account_id}")
     print(f"GHif test device: {device_id}")
     print(f"VoxPipe tenant: {values['VOXPIPE_TENANT_ID']} (independent of the GHif account ID)")

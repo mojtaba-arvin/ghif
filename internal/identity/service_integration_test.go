@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mojtaba-arvin/ghif/internal/database"
 	"github.com/mojtaba-arvin/ghif/internal/tombstones"
@@ -1268,5 +1271,119 @@ func TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].EventType != "account_deleted" || events[0].AccountRef != winnerAccountRef {
 		t.Fatalf("concurrent receipt reuse appended an unexpected tombstone: %+v", events)
+	}
+}
+
+func TestHTTPOTPChallengeReturnsBoundedTimeoutWhenPoolIsExhausted(t *testing.T) {
+	service, _, _ := newIntegrationIdentity(t)
+	pool := service.repository.pool
+	poolLimit := int(pool.Config().MaxConns)
+	if poolLimit < 1 {
+		t.Fatal("database pool has no available connection capacity")
+	}
+
+	acquireCtx, acquireCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer acquireCancel()
+	connections := make([]*pgxpool.Conn, 0, poolLimit)
+	for i := 0; i < poolLimit; i++ {
+		connection, err := pool.Acquire(acquireCtx)
+		if err != nil {
+			t.Fatalf("exhaust database pool at connection %d/%d: %v", i+1, poolLimit, err)
+		}
+		connections = append(connections, connection)
+	}
+	defer func() {
+		for _, connection := range connections {
+			connection.Release()
+		}
+	}()
+
+	requestCtx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges",
+		strings.NewReader(`{"phone":"+1 202 555 0143","region":"US"}`)).WithContext(requestCtx)
+	response := httptest.NewRecorder()
+	started := time.Now()
+	NewHTTPHandler(service).ServeHTTP(response, request)
+	elapsed := time.Since(started)
+
+	if elapsed > 2*time.Second {
+		t.Fatalf("OTP challenge handler exceeded bounded pool-acquisition deadline: %s", elapsed)
+	}
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("OTP challenge timeout status=%d body=%s, want 503", response.Code, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), `"error":"request_timeout"`) {
+		t.Fatalf("OTP challenge timeout response is not classified: %s", response.Body.String())
+	}
+	for _, sensitive := range []string{"+1 202 555 0143", "otp", "challenge_id"} {
+		if strings.Contains(response.Body.String(), sensitive) {
+			t.Fatalf("OTP timeout response exposed sensitive or internal detail %q", sensitive)
+		}
+	}
+}
+
+type blockingOTPDelivery struct{}
+
+func (blockingOTPDelivery) Send(ctx context.Context, _, _ string) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestHTTPOTPChallengeBoundsDeliveryAndPersistsFailureState(t *testing.T) {
+	service, _, _ := newIntegrationIdentity(t)
+	service.delivery = blockingOTPDelivery{}
+
+	requestCtx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges",
+		strings.NewReader(`{"phone":"+1 202 555 0143","region":"US"}`)).WithContext(requestCtx)
+	response := httptest.NewRecorder()
+	started := time.Now()
+	NewHTTPHandler(service).ServeHTTP(response, request)
+	elapsed := time.Since(started)
+
+	if elapsed > 3*time.Second {
+		t.Fatalf("OTP challenge delivery did not respect the bounded request deadline: %s", elapsed)
+	}
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), `"error":"request_timeout"`) {
+		t.Fatalf("OTP delivery timeout status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	var deliveryFailed bool
+	if err := service.repository.pool.QueryRow(context.Background(),
+		"SELECT delivery_failed_at IS NOT NULL FROM otp_challenges WHERE phone_e164=$1 ORDER BY created_at DESC LIMIT 1",
+		"+12025550143").Scan(&deliveryFailed); err != nil {
+		t.Fatalf("read sanitized OTP delivery failure state: %v", err)
+	}
+	if !deliveryFailed {
+		t.Fatal("timed-out OTP delivery was not durably marked failed")
+	}
+}
+
+func TestHTTPOTPChallengeReleasesPostgresConnection(t *testing.T) {
+	service, fake, _ := newIntegrationIdentity(t)
+	var logOutput bytes.Buffer
+	service.SetLogger(slog.New(slog.NewJSONHandler(&logOutput, nil)))
+	phone := "+1 202 555 0148"
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges",
+		strings.NewReader(`{"phone":"+1 202 555 0148","region":"US"}`))
+	response := httptest.NewRecorder()
+	NewHTTPHandler(service).ServeHTTP(response, request)
+
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("OTP challenge status=%d body=%s, want 202", response.Code, response.Body.String())
+	}
+	if acquired := service.repository.pool.Stat().AcquiredConns(); acquired != 0 {
+		t.Fatalf("OTP challenge leaked %d acquired PostgreSQL connections", acquired)
+	}
+	message, ok := fake.Last()
+	if !ok {
+		t.Fatal("fake provider did not capture the OTP challenge")
+	}
+	for _, sensitive := range []string{phone, message.Code, "challenge_id", "refresh_token", "authorization"} {
+		if strings.Contains(logOutput.String(), sensitive) {
+			t.Fatalf("OTP diagnostics exposed sensitive value %q", sensitive)
+		}
 	}
 }

@@ -11,7 +11,11 @@ import (
 	"time"
 )
 
-const maxAuthBody = 16 * 1024
+const (
+	maxAuthBody = 16 * 1024
+	// Reserve up to two seconds for durable failure marking after a delivery timeout.
+	otpChallengeTimeout = 8 * time.Second
+)
 
 type principalKey struct{}
 
@@ -86,22 +90,53 @@ func NewRemoteVaultProjectionHandler(service *Service) http.Handler {
 }
 
 func (s *Service) handleRequestOTP(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), otpChallengeTimeout)
+	defer cancel()
+	r = r.WithContext(ctx)
+
+	decodeStarted := time.Now()
 	var request otpRequest
 	if err := decodeAuthJSON(w, r, &request); err != nil {
+		s.logOTPStage("http_decode_request", decodeStarted, err)
+		responseStarted := time.Now()
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(ctx.Err(), context.Canceled) {
+			writeAuthJSON(w, http.StatusServiceUnavailable, struct {
+				Error string `json:"error"`
+			}{Error: "request_timeout"})
+			s.logOTPStage("http_response_completed", responseStarted, nil)
+			return
+		}
 		writeAuthError(w, ErrInvalidInput)
+		s.logOTPStage("http_response_completed", responseStarted, err)
 		return
 	}
-	id, expires, err := s.RequestOTP(r.Context(), request.Phone, request.Region, remoteIP(r.RemoteAddr))
+	s.logOTPStage("http_decode_request", decodeStarted, nil)
+
+	stageStarted := time.Now()
+	id, expires, err := s.RequestOTP(ctx, request.Phone, request.Region, remoteIP(r.RemoteAddr))
+	if err == nil {
+		err = ctx.Err()
+	}
+	s.logOTPStage("http_request", stageStarted, err)
+	responseStarted := time.Now()
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			writeAuthJSON(w, http.StatusServiceUnavailable, struct {
+				Error string `json:"error"`
+			}{Error: "request_timeout"})
+			s.logOTPStage("http_response_completed", responseStarted, nil)
+			return
+		}
 		writeAuthError(w, err)
+		s.logOTPStage("http_response_completed", responseStarted, err)
 		return
 	}
 	writeAuthJSON(w, http.StatusAccepted, struct {
 		ChallengeID string `json:"challenge_id"`
 		ExpiresAt   string `json:"expires_at"`
 	}{ChallengeID: id, ExpiresAt: expires.UTC().Format("2006-01-02T15:04:05Z")})
+	s.logOTPStage("http_response_completed", responseStarted, nil)
 }
-
 func (s *Service) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 	var request otpVerifyRequest
 	if err := decodeAuthJSON(w, r, &request); err != nil {

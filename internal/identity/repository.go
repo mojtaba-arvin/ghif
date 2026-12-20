@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,6 +19,7 @@ type AccountDeletionTombstoneWriter interface {
 type Repository struct {
 	pool            *pgxpool.Pool
 	tombstoneWriter AccountDeletionTombstoneWriter
+	logger          *slog.Logger
 }
 
 func (r *Repository) SetAccountDeletionTombstoneWriter(writer AccountDeletionTombstoneWriter) {
@@ -66,34 +68,77 @@ type Device struct {
 
 func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
+func (r *Repository) SetLogger(logger *slog.Logger) {
+	r.logger = logger
+}
+
+func (r *Repository) logOTPStage(stage string, started time.Time, err error) {
+	if r.logger == nil {
+		return
+	}
+	attributes := []any{"stage", stage, "duration_ms", time.Since(started).Milliseconds()}
+	if r.pool != nil && (stage == "db_begin_transaction" || err != nil) {
+		stats := r.pool.Stat()
+		attributes = append(attributes,
+			"pool_total_conns", stats.TotalConns(),
+			"pool_acquired_conns", stats.AcquiredConns(),
+			"pool_idle_conns", stats.IdleConns(),
+			"pool_max_conns", stats.MaxConns(),
+		)
+	}
+	if err != nil {
+		r.logger.Warn("otp challenge stage failed", append(attributes, "error_type", fmt.Sprintf("%T", err))...)
+		return
+	}
+	r.logger.Info("otp challenge stage completed", attributes...)
+}
+
 func (r *Repository) CreateChallenge(ctx context.Context, input ChallengeInput, phoneRateKey, ipRateKey []byte) error {
+	stageStarted := time.Now()
 	tx, err := r.pool.Begin(ctx)
+	r.logOTPStage("db_begin_transaction", stageStarted, err)
 	if err != nil {
 		return fmt.Errorf("begin otp challenge: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
+	stageStarted = time.Now()
 	phoneCount, err := consumeRateLimit(ctx, tx, phoneRateKey, input.CreatedAt)
+	r.logOTPStage("db_phone_rate_limit", stageStarted, err)
 	if err != nil {
 		return fmt.Errorf("consume phone otp rate limit: %w", err)
 	}
+	stageStarted = time.Now()
 	ipCount, err := consumeRateLimit(ctx, tx, ipRateKey, input.CreatedAt)
+	r.logOTPStage("db_ip_rate_limit", stageStarted, err)
 	if err != nil {
 		return fmt.Errorf("consume ip otp rate limit: %w", err)
 	}
 	if phoneCount > 3 || ipCount > 10 {
-		if err = tx.Commit(ctx); err != nil {
+		stageStarted = time.Now()
+		err = tx.Commit(ctx)
+		r.logOTPStage("db_commit_rate_limit", stageStarted, err)
+		if err != nil {
 			return err
 		}
 		return ErrRateLimited
 	}
 
 	var resendAfter time.Time
+	stageStarted = time.Now()
 	err = tx.QueryRow(ctx, `SELECT resend_after FROM otp_challenges
 		WHERE phone_e164=$1 AND consumed_at IS NULL AND delivery_failed_at IS NULL AND expires_at>$2
 		ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, input.Phone, input.CreatedAt).Scan(&resendAfter)
+	logErr := err
+	if errors.Is(logErr, pgx.ErrNoRows) {
+		logErr = nil
+	}
+	r.logOTPStage("db_check_resend_cooldown", stageStarted, logErr)
 	if err == nil && input.CreatedAt.Before(resendAfter) {
-		if err = tx.Commit(ctx); err != nil {
+		stageStarted = time.Now()
+		err = tx.Commit(ctx)
+		r.logOTPStage("db_commit_cooldown", stageStarted, err)
+		if err != nil {
 			return err
 		}
 		return ErrCooldown
@@ -101,15 +146,23 @@ func (r *Repository) CreateChallenge(ctx context.Context, input ChallengeInput, 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("check otp resend cooldown: %w", err)
 	}
-	if _, err = tx.Exec(ctx, "UPDATE otp_challenges SET consumed_at=$2 WHERE phone_e164=$1 AND consumed_at IS NULL", input.Phone, input.CreatedAt); err != nil {
+	stageStarted = time.Now()
+	_, err = tx.Exec(ctx, "UPDATE otp_challenges SET consumed_at=$2 WHERE phone_e164=$1 AND consumed_at IS NULL", input.Phone, input.CreatedAt)
+	r.logOTPStage("db_invalidate_previous_challenge", stageStarted, err)
+	if err != nil {
 		return fmt.Errorf("invalidate prior otp challenge: %w", err)
 	}
+	stageStarted = time.Now()
 	_, err = tx.Exec(ctx, `INSERT INTO otp_challenges(id,phone_e164,verifier_hash,expires_at,resend_after,max_attempts,created_at)
 		VALUES($1,$2,$3,$4,$5,$6,$7)`, input.ID, input.Phone, input.VerifierHash, input.ExpiresAt, input.ResendAfter, input.MaxAttempts, input.CreatedAt)
+	r.logOTPStage("db_insert_challenge", stageStarted, err)
 	if err != nil {
 		return fmt.Errorf("create otp challenge: %w", err)
 	}
-	if err = tx.Commit(ctx); err != nil {
+	stageStarted = time.Now()
+	err = tx.Commit(ctx)
+	r.logOTPStage("db_commit_challenge", stageStarted, err)
+	if err != nil {
 		return fmt.Errorf("commit otp challenge: %w", err)
 	}
 	return nil
