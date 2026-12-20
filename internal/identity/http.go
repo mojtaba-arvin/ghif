@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-const maxAuthBody = 16 * 1024
+const (
+	maxAuthBody = 16 * 1024
+	otpChallengeTimeout = 10 * time.Second
+)
 
 type principalKey struct{}
 
@@ -91,8 +94,18 @@ func (s *Service) handleRequestOTP(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, ErrInvalidInput)
 		return
 	}
-	id, expires, err := s.RequestOTP(r.Context(), request.Phone, request.Region, remoteIP(r.RemoteAddr))
+	ctx, cancel := context.WithTimeout(r.Context(), otpChallengeTimeout)
+	defer cancel()
+	stageStarted := time.Now()
+	id, expires, err := s.RequestOTP(ctx, request.Phone, request.Region, remoteIP(r.RemoteAddr))
+	s.logOTPStage("http_request", stageStarted, err)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			writeAuthJSON(w, http.StatusServiceUnavailable, struct {
+				Error string `json:"error"`
+			}{Error: "request_timeout"})
+			return
+		}
 		writeAuthError(w, err)
 		return
 	}
