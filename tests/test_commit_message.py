@@ -63,6 +63,13 @@ class CommitMessageTests(unittest.TestCase):
             )
         )
 
+    def test_allows_standard_otp_acronym_in_summary(self) -> None:
+        self.assertIsNone(
+            validate_commit_message(
+                "fix(auth): instrument OTP persistence stages"
+            )
+        )
+
     def test_allows_pre_otp_compound_in_summary(self) -> None:
         self.assertIsNone(
             validate_commit_message(
