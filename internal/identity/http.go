@@ -13,7 +13,8 @@ import (
 
 const (
 	maxAuthBody = 16 * 1024
-	otpChallengeTimeout = 10 * time.Second
+	// Reserve up to two seconds for durable failure marking after a delivery timeout.
+	otpChallengeTimeout = 8 * time.Second
 )
 
 type principalKey struct{}
