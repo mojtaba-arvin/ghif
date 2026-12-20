@@ -247,7 +247,12 @@ def record_pre_otp_runtime_state() -> None:
     except OSError as error:
         print(f"Pre-OTP Compose service snapshot unavailable ({type(error).__name__}).")
     else:
-        output = redact_sensitive((state.stdout or "") + (state.stderr or ""))
+        stdout = state.stdout if isinstance(state.stdout, str) else ""
+        stderr = state.stderr if isinstance(state.stderr, str) else ""
+        if not isinstance(state.returncode, int):
+            print("Pre-OTP Compose service snapshot unavailable.")
+            return
+        output = redact_sensitive(stdout + stderr)
         if state.returncode == 0:
             print("Pre-OTP Compose service snapshot:")
             if output:
