@@ -129,7 +129,11 @@ func (r *Repository) CreateChallenge(ctx context.Context, input ChallengeInput, 
 	err = tx.QueryRow(ctx, `SELECT resend_after FROM otp_challenges
 		WHERE phone_e164=$1 AND consumed_at IS NULL AND delivery_failed_at IS NULL AND expires_at>$2
 		ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, input.Phone, input.CreatedAt).Scan(&resendAfter)
-	r.logOTPStage("db_check_resend_cooldown", stageStarted, err)
+	logErr := err
+	if errors.Is(logErr, pgx.ErrNoRows) {
+		logErr = nil
+	}
+	r.logOTPStage("db_check_resend_cooldown", stageStarted, logErr)
 	if err == nil && input.CreatedAt.Before(resendAfter) {
 		stageStarted = time.Now()
 		err = tx.Commit(ctx)
