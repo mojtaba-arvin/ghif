@@ -142,7 +142,7 @@ func (s *Service) RequestOTP(ctx context.Context, phone, region, remoteIP string
 	}
 	stageStarted = time.Now()
 	challengeID, err := newID()
-	s.logOTPStage("generate_challenge_id", stageStarted, err)
+	s.logOTPStage("generate_identifier", stageStarted, err)
 	if err != nil {
 		return "", time.Time{}, err
 	}
