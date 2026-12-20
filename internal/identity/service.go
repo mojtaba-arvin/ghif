@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -28,6 +29,7 @@ type Service struct {
 	remoteVaultReceiptKeyID string
 	remoteVaultReceiptKey   []byte
 	remoteVaultReceiptKeys  map[string][]byte
+	logger                  *slog.Logger
 }
 
 type IssuedTokens struct {
@@ -43,6 +45,23 @@ type Principal struct {
 	DeviceID  string
 	ExpiresAt time.Time
 	Scopes    []string
+}
+
+func (s *Service) SetLogger(logger *slog.Logger) {
+	s.logger = logger
+	s.repository.SetLogger(logger)
+}
+
+func (s *Service) logOTPStage(stage string, started time.Time, err error) {
+	if s.logger == nil {
+		return
+	}
+	attributes := []any{"stage", stage, "duration_ms", time.Since(started).Milliseconds()}
+	if err != nil {
+		s.logger.Warn("otp challenge stage failed", append(attributes, "error_type", fmt.Sprintf("%T", err))...)
+		return
+	}
+	s.logger.Info("otp challenge stage completed", attributes...)
 }
 
 func (p Principal) HasScope(scope string) bool {
@@ -109,15 +128,21 @@ func validRemoteVaultReceiptKeyID(value string) bool {
 }
 
 func (s *Service) RequestOTP(ctx context.Context, phone, region, remoteIP string) (string, time.Time, error) {
+	stageStarted := time.Now()
 	normalized, err := NormalizePhone(phone, region)
+	s.logOTPStage("normalize_phone", stageStarted, err)
 	if err != nil {
 		return "", time.Time{}, ErrInvalidPhone
 	}
+	stageStarted = time.Now()
 	code, err := newOTP()
+	s.logOTPStage("generate_challenge_code", stageStarted, err)
 	if err != nil {
 		return "", time.Time{}, err
 	}
+	stageStarted = time.Now()
 	challengeID, err := newID()
+	s.logOTPStage("generate_challenge_id", stageStarted, err)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -126,15 +151,20 @@ func (s *Service) RequestOTP(ctx context.Context, phone, region, remoteIP string
 	verifier := keyedDigest(s.otpPepper, challengeID+":"+code)
 	phoneRateKey := keyedDigest(s.otpPepper, "phone:"+normalized)
 	ipRateKey := keyedDigest(s.otpPepper, "ip:"+remoteIP)
+	stageStarted = time.Now()
 	err = s.repository.CreateChallenge(ctx, ChallengeInput{
 		ID: challengeID, Phone: normalized, VerifierHash: verifier,
 		ExpiresAt: expiresAt, ResendAfter: now.Add(otpResendCooldown),
 		MaxAttempts: otpMaxAttempts, CreatedAt: now,
 	}, phoneRateKey, ipRateKey)
+	s.logOTPStage("persist_challenge", stageStarted, err)
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	if err = s.delivery.Send(ctx, normalized, code); err != nil {
+	stageStarted = time.Now()
+	err = s.delivery.Send(ctx, normalized, code)
+	s.logOTPStage("deliver_challenge", stageStarted, err)
+	if err != nil {
 		markCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = s.repository.MarkDeliveryFailed(markCtx, challengeID)
