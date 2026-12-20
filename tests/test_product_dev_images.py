@@ -4,7 +4,8 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from scripts import product_dev
 
@@ -20,6 +21,19 @@ WORKER_IMAGE = (
 
 
 class PinnedGhifImageTests(unittest.TestCase):
+    def test_pre_otp_snapshot_tolerates_mocked_compose_result(self) -> None:
+        mocked_result = SimpleNamespace(
+            returncode=MagicMock(),
+            stdout=MagicMock(),
+            stderr=MagicMock(),
+        )
+        with patch.object(
+            product_dev.subprocess,
+            "run",
+            return_value=SimpleNamespace(returncode=0, stdout="docker-ready\\n", stderr=""),
+        ), patch.object(product_dev, "compose", return_value=mocked_result):
+            product_dev.record_pre_otp_runtime_state()
+
     def test_default_local_build_path_is_preserved(self) -> None:
         self.assertFalse(product_dev.pinned_ghif_images_enabled({}))
 
