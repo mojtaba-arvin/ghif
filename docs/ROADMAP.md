@@ -1,5 +1,33 @@
 # Ghif roadmap (2026-12)
 
+## Current live snapshot — 2026-12-20 (post-PR #431 and branch cleanup)
+
+This is the current execution authority as of protected `main` at `b964726c58d5b0c3085db4a55db508e9c9df9705`. Older snapshots below are retained as history and must not be used as current state.
+
+- **Branch lifecycle:** the complete live branch inventory contains only protected `main`; no open GHif pull requests remain. The obsolete `docs/roadmap-close-diagnostics-issue-383` branch was deleted through Gateway GH-005 request [#10232](https://github.com/mojtaba-arvin/github-agent-gateway/issues/10232). Gateway recorded HTTP 204 for deletion and a subsequent exact-ref read-back of HTTP 404. The branch's sole changed roadmap content was already present on main; no unique useful content was discarded.
+- **Latest roadmap reconciliation:** GHif PR [#431](https://github.com/mojtaba-arvin/ghif/pull/431) merged to protected main as `b964726c58d5b0c3085db4a55db508e9c9df9705`. Its exact-head policy and documentation checks passed. Issue #383 is closed as completed; issue #376 is closed as completed.
+- **Core backend:** the local GHif + VoxPipe backend vertical slice remains verified by [run #50239571681](https://github.com/mojtaba-arvin/ghif/actions/runs/50239571681), including real local Faster-Whisper output, cross-owner denial, duplicate deletion reuse and local VoxPipe erasure. Sanitized evidence is [artifact #17201092675](https://github.com/mojtaba-arvin/ghif/actions/runs/50239571681/artifacts/17201092675). This is backend acceptance, not native iOS acceptance.
+- **Remaining core product gate:** GHif #306 and #310 remain open only for completion of the native iOS consumer acceptance path: OTP, native XCTest, GHif-only WAV upload, transcript projection through GHif, app-restart restoration and sanitized acceptance evidence. The latest inspected consumer run [#50520176952](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50520176952) confirmed GHif API/worker and both PostgreSQL services healthy, real WAV generation, OTP challenge creation and fixture staging. Its failure was in iOS Simulator/CoreAudio migration; a GHif `/readyz` 503 was also observed and must be kept as a separate readiness signal, not attributed to the simulator failure.
+- **Consumer-side diagnostics:** iOS PR [#318](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/318) adds Docker daemon/resource, MinIO, readiness and Simulator diagnostics. Its current head is not yet validated by a fresh exact-head Product E2E and Release Preflight. It is stacked on iOS PR #315; the parent must merge first after its independent review requirement, then #318 must be rebased/revalidated. Do not treat old-head workflow runs as current evidence.
+- **Independent gates:** #68 provider erasure/backup-expiry and #91 credentialed operator deployment require authoritative external/operator evidence. Optional Remote Vault work remains separately gated: #99/#109 contract adapter and deletion/status acceptance; #192 trust-profile/JWKS and key lifecycle acceptance; #193 remaining operational CRY acceptance (external alert delivery, key custody/incident drill and edge-proxy redaction); #194 independent Contract #19 and production RPO/RTO/retention evidence. These do not block the local self-hosted core and must not be inferred complete from disposable CI.
+- **Release boundary:** GHCR immutable image snapshots remain the distribution mechanism. No SemVer release, GitHub Release, production deployment, provider deletion receipt, off-host backup expiry, or store publication is claimed by this snapshot.
+
+### Current execution priority
+
+| Priority | Issue(s) | Next verifiable outcome | Ownership / boundary |
+|---|---|---|---|
+| P0 | #306, #310 | Finish exact-source native iOS acceptance after the iOS-owned Simulator/CoreAudio and Docker diagnostics are validated; preserve separate GHif readiness evidence. | GHif backend is already locally accepted; native workflow/UI assertions belong to iOS. |
+| P1 | #68, #91 | Obtain authoritative provider erasure/backup-expiry receipts and run real credentialed dispatch in an operator-controlled test tenant. | External/operator evidence; no code-only substitute. |
+| P2 | #99, #109, #192, #193, #194 | Complete remaining independent contract, trust-profile, operational security and production durability acceptance without gating local self-hosting. | Optional Remote Vault/security/operations. |
+| P2 | #1 | Keep this roadmap synchronized with exact current refs, PR heads, runs, evidence and branch inventory. | Documentation/evidence coordination. |
+
+### Branch-lifecycle decision
+
+Only protected `main` remains. No branch is retained for report/provenance purposes. Future implementation must use issue-linked branches and reviewed PRs; merge unique useful changes only after exact-head required checks pass, and delete superseded/non-useful branches only after confirming that no unique useful work or linked issue dependency remains.
+
+---
+
+
 ## Current live snapshot — 2026-12-20 (post-cleanup, verified against GitHub)
 
 This section supersedes the earlier 2026-12-19 pre-cleanup inventory and the 2026-12-18 snapshot below. Historical sections remain audit history.
