@@ -18,7 +18,7 @@ HEADER_PATTERN = re.compile(
     r"(?P<breaking>!)?: (?P<summary>\S.*)$"
 )
 VAGUE_SUMMARIES = {"updates", "work", "misc", "fix stuff", "wip"}
-ALLOWED_SUMMARY_PROPER_NOUNS = {"GHif", "Ghif", "VoxPipe", "Compose", "PR", "HTTP", "API", "Consumer", "Faster-Whisper", "TypeError", "E2E", "CI", "JSON", "MinIO", "non-JSON", "Remote", "Vault"}
+ALLOWED_SUMMARY_PROPER_NOUNS = {"GHif", "Ghif", "VoxPipe", "Compose", "PR", "HTTP", "API", "OTP", "Consumer", "Faster-Whisper", "TypeError", "E2E", "CI", "JSON", "MinIO", "non-JSON", "Remote", "Vault"}
 
 
 def validate_commit_message(message: str, *, require_breaking_footer: bool = True) -> str | None:
