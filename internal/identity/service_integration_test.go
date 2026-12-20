@@ -1361,3 +1361,19 @@ func TestHTTPOTPChallengeBoundsDeliveryAndPersistsFailureState(t *testing.T) {
 		t.Fatal("timed-out OTP delivery was not durably marked failed")
 	}
 }
+
+
+func TestHTTPOTPChallengeReleasesPostgresConnection(t *testing.T) {
+	service, _, _ := newIntegrationIdentity(t)
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges",
+		strings.NewReader(`{"phone":"+1 202 555 0148","region":"US"}`))
+	response := httptest.NewRecorder()
+	NewHTTPHandler(service).ServeHTTP(response, request)
+
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("OTP challenge status=%d body=%s, want 202", response.Code, response.Body.String())
+	}
+	if acquired := service.repository.pool.Stat().AcquiredConns(); acquired != 0 {
+		t.Fatalf("OTP challenge leaked %d acquired PostgreSQL connections", acquired)
+	}
+}
