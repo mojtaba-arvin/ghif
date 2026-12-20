@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"log/slog"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -1364,7 +1365,10 @@ func TestHTTPOTPChallengeBoundsDeliveryAndPersistsFailureState(t *testing.T) {
 
 
 func TestHTTPOTPChallengeReleasesPostgresConnection(t *testing.T) {
-	service, _, _ := newIntegrationIdentity(t)
+	service, fake, _ := newIntegrationIdentity(t)
+	var logOutput bytes.Buffer
+	service.SetLogger(slog.New(slog.NewJSONHandler(&logOutput, nil)))
+	phone := "+1 202 555 0148"
 	request := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges",
 		strings.NewReader(`{"phone":"+1 202 555 0148","region":"US"}`))
 	response := httptest.NewRecorder()
@@ -1375,5 +1379,14 @@ func TestHTTPOTPChallengeReleasesPostgresConnection(t *testing.T) {
 	}
 	if acquired := service.repository.pool.Stat().AcquiredConns(); acquired != 0 {
 		t.Fatalf("OTP challenge leaked %d acquired PostgreSQL connections", acquired)
+	}
+	message, ok := fake.Last()
+	if !ok {
+		t.Fatal("fake provider did not capture the OTP challenge")
+	}
+	for _, sensitive := range []string{phone, message.Code, "challenge_id", "refresh_token", "authorization"} {
+		if strings.Contains(logOutput.String(), sensitive) {
+			t.Fatalf("OTP diagnostics exposed sensitive value %q", sensitive)
+		}
 	}
 }
