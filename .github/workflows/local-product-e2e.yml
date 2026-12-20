@@ -72,15 +72,15 @@ jobs:
         run: |
           {
             echo "## Local GHif + VoxPipe product E2E"
-            echo "- GHif runtime source: `$GHIF_RUNTIME_SOURCE_SHA`"
+            echo "- GHif runtime source: $GHIF_RUNTIME_SOURCE_SHA"
             if [ -n "$GHIF_API_IMAGE" ] && [ -n "$GHIF_WORKER_IMAGE" ]; then
-              echo "- GHif API image: `$GHIF_API_IMAGE`"
-              echo "- GHif worker image: `$GHIF_WORKER_IMAGE`"
+              echo "- GHif API image: $GHIF_API_IMAGE"
+              echo "- GHif worker image: $GHIF_WORKER_IMAGE"
               echo "- GHif mode: exact published OCI image baseline"
             else
               echo "- GHif mode: build exact workflow checkout from source"
             fi
-            echo "- VoxPipe source: `$VOXPIPE_SOURCE_SHA`"
+            echo "- VoxPipe source: $VOXPIPE_SOURCE_SHA"
             echo "- OTP fixture: local disposable identity; no OTP or phone value is written to the workflow summary"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Set up Python
