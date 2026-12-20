@@ -9,8 +9,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -1274,7 +1274,6 @@ func TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner(t *testing.T) {
 	}
 }
 
-
 func TestHTTPOTPChallengeReturnsBoundedTimeoutWhenPoolIsExhausted(t *testing.T) {
 	service, _, _ := newIntegrationIdentity(t)
 	pool := service.repository.pool
@@ -1324,7 +1323,6 @@ func TestHTTPOTPChallengeReturnsBoundedTimeoutWhenPoolIsExhausted(t *testing.T) 
 	}
 }
 
-
 type blockingOTPDelivery struct{}
 
 func (blockingOTPDelivery) Send(ctx context.Context, _, _ string) error {
@@ -1362,7 +1360,6 @@ func TestHTTPOTPChallengeBoundsDeliveryAndPersistsFailureState(t *testing.T) {
 		t.Fatal("timed-out OTP delivery was not durably marked failed")
 	}
 }
-
 
 func TestHTTPOTPChallengeReleasesPostgresConnection(t *testing.T) {
 	service, fake, _ := newIntegrationIdentity(t)
