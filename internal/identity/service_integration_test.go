@@ -1301,7 +1301,7 @@ func TestHTTPOTPChallengeReturnsBoundedTimeoutWhenPoolIsExhausted(t *testing.T) 
 	requestCtx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
 	request := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges",
-		strings.NewReader(`{"phone":"+1 202 555 0142","region":"US"}`)).WithContext(requestCtx)
+		strings.NewReader(`{"phone":"+1 202 555 0143","region":"US"}`)).WithContext(requestCtx)
 	response := httptest.NewRecorder()
 	started := time.Now()
 	NewHTTPHandler(service).ServeHTTP(response, request)
@@ -1316,7 +1316,7 @@ func TestHTTPOTPChallengeReturnsBoundedTimeoutWhenPoolIsExhausted(t *testing.T) 
 	if !strings.Contains(response.Body.String(), `"error":"request_timeout"`) {
 		t.Fatalf("OTP challenge timeout response is not classified: %s", response.Body.String())
 	}
-	for _, sensitive := range []string{"+1 202 555 0142", "otp", "challenge_id"} {
+	for _, sensitive := range []string{"+1 202 555 0143", "otp", "challenge_id"} {
 		if strings.Contains(response.Body.String(), sensitive) {
 			t.Fatalf("OTP timeout response exposed sensitive or internal detail %q", sensitive)
 		}
@@ -1338,7 +1338,7 @@ func TestHTTPOTPChallengeBoundsDeliveryAndPersistsFailureState(t *testing.T) {
 	requestCtx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
 	request := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges",
-		strings.NewReader(`{"phone":"+1 202 555 0142","region":"US"}`)).WithContext(requestCtx)
+		strings.NewReader(`{"phone":"+1 202 555 0143","region":"US"}`)).WithContext(requestCtx)
 	response := httptest.NewRecorder()
 	started := time.Now()
 	NewHTTPHandler(service).ServeHTTP(response, request)
@@ -1354,7 +1354,7 @@ func TestHTTPOTPChallengeBoundsDeliveryAndPersistsFailureState(t *testing.T) {
 	var deliveryFailed bool
 	if err := service.repository.pool.QueryRow(context.Background(),
 		"SELECT delivery_failed_at IS NOT NULL FROM otp_challenges WHERE phone_e164=$1 ORDER BY created_at DESC LIMIT 1",
-		"+12025550142").Scan(&deliveryFailed); err != nil {
+		"+12025550143").Scan(&deliveryFailed); err != nil {
 		t.Fatalf("read sanitized OTP delivery failure state: %v", err)
 	}
 	if !deliveryFailed {
