@@ -88,5 +88,9 @@ func (d *LocalFileOTPDelivery) Send(ctx context.Context, destination, code strin
 		_ = os.Remove(d.path)
 		return ErrDeliveryUnavailable
 	}
+	if err = ctx.Err(); err != nil {
+		_ = os.Remove(d.path)
+		return ErrDeliveryUnavailable
+	}
 	return nil
 }
