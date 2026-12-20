@@ -251,7 +251,7 @@ def record_pre_otp_runtime_state() -> None:
         if state.returncode == 0:
             print("Pre-OTP Compose service snapshot:")
             if output:
-                print(output, end="" if output.endswith("\\n") else "\\n")
+                print(output, end="" if output.endswith("\n") else "\n")
         else:
             print(f"Pre-OTP Compose service snapshot failed: exit_code={state.returncode}")
 
