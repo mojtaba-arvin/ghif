@@ -16,7 +16,11 @@ This is the current execution authority as of protected `main` at `b964726c58d5b
 
 | Priority | Issue(s) | Next verifiable outcome | Ownership / boundary |
 |---|---|---|---|
-| P0 | #306, #310 | Finish exact-source native iOS acceptance after the iOS-owned Simulator/CoreAudio and Docker diagnostics are validated; preserve separate GHif readiness evidence. | GHif backend is already locally accepted; native workflow/UI assertions belong to iOS. |
+| P0 | #433 | Reproduce the bounded OTP challenge timeout using the exact GHif/VoxPipe pins from iOS Product E2E run #50591806656; add sanitized stage-level diagnostics and deterministic Compose regression coverage. | GHif owns OTP handler, database/pool and request deadline diagnosis; do not infer root cause from the timeout. |
+| P0 | #306, #310 | After the GHif OTP regression is repaired, rerun the exact iOS Product E2E and finish native XCTest, GHif-only WAV upload, transcript projection, app-restart restoration and sanitized acceptance evidence. | GHif backend local acceptance is already proven; native workflow/UI assertions belong to iOS. |
+| P1 | #68, #91 | Obtain authoritative provider erasure/backup-expiry receipts and run real credentialed dispatch in an operator-controlled test tenant. | External/operator evidence; no code-only substitute. |
+| P2 | #99, #109, #192, #193, #194 | Complete remaining independent contract, trust-profile, operational security and production durability acceptance without gating local self-hosting. | Optional Remote Vault/security/operations. |
+| P2 | #1 | Keep this roadmap synchronized with exact current refs, PR heads, runs, evidence and branch inventory. | Documentation/evidence coordination. |
 | P1 | #68, #91 | Obtain authoritative provider erasure/backup-expiry receipts and run real credentialed dispatch in an operator-controlled test tenant. | External/operator evidence; no code-only substitute. |
 | P2 | #99, #109, #192, #193, #194 | Complete remaining independent contract, trust-profile, operational security and production durability acceptance without gating local self-hosting. | Optional Remote Vault/security/operations. |
 | P2 | #1 | Keep this roadmap synchronized with exact current refs, PR heads, runs, evidence and branch inventory. | Documentation/evidence coordination. |
