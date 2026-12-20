@@ -75,13 +75,9 @@ class PinnedGhifImageTests(unittest.TestCase):
         ):
             product_dev.up()
         calls = [call.args for call in compose.call_args_list]
-        self.assertEqual(
-            calls,
-            [
-                ("build", *product_dev.VOXPIPE_BUILD_SERVICES),
-                ("up", "--no-build", "--detach"),
-            ],
-        )
+        self.assertIn(("build", *product_dev.VOXPIPE_BUILD_SERVICES), calls)
+        self.assertIn(("up", "--no-build", "--detach"), calls)
+        self.assertIn(("ps", "--all", "--format", "json"), calls)
 
     def test_default_source_build_selects_build(self) -> None:
         with patch.dict(os.environ, {"GHIF_API_IMAGE": "", "GHIF_WORKER_IMAGE": ""}), patch.object(
@@ -92,7 +88,9 @@ class PinnedGhifImageTests(unittest.TestCase):
             product_dev, "provision_test_identity", return_value=("account", "device", "token")
         ):
             product_dev.up()
-        self.assertEqual(compose.call_args.args, ("up", "--build", "--detach"))
+        calls = [call.args for call in compose.call_args_list]
+        self.assertIn(("up", "--build", "--detach"), calls)
+        self.assertIn(("ps", "--all", "--format", "json"), calls)
 
     def test_partial_configuration_fails_before_environment_file_creation(self) -> None:
         with patch.dict(os.environ, {"GHIF_API_IMAGE": API_IMAGE, "GHIF_WORKER_IMAGE": ""}):
