@@ -92,6 +92,14 @@ jobs:
         env:
           GHIF_PRODUCT_E2E: "1"
         run: python3 scripts/product_dev.py up
+      - name: Verify exact GHif runtime image revisions
+        if: env.GHIF_API_IMAGE != ''
+        run: |
+          set -euo pipefail
+          for image in "$GHIF_API_IMAGE" "$GHIF_WORKER_IMAGE"; do
+            revision="$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')"
+            test "$revision" = "$GHIF_RUNTIME_SOURCE_SHA"
+          done
       - name: Exercise real local speech processing through GHif
         working-directory: ghif
         run: python3 scripts/product_dev.py e2e
