@@ -132,6 +132,7 @@ func main() {
 			os.Exit(2)
 		}
 		identityRepository := identity.NewRepository(dbPool)
+		identityRepository.SetLogger(logger)
 		if deletionTombstoneWriter != nil {
 			identityRepository.SetAccountDeletionTombstoneWriter(deletionTombstoneWriter)
 		}
@@ -150,6 +151,7 @@ func main() {
 			logger.Error("identity service initialization failed", "error", serviceErr)
 			os.Exit(2)
 		}
+		identityService.SetLogger(logger)
 		if storage != nil {
 			recordingService, serviceErr = recordings.NewService(dbPool, storage, recordings.Limits{
 				MaxBytes: cfg.RecordingMaxBytes, MaxStagedBytesPerUser: cfg.RecordingMaxStagedBytesPerUser,
