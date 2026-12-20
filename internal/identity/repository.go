@@ -77,6 +77,15 @@ func (r *Repository) logOTPStage(stage string, started time.Time, err error) {
 		return
 	}
 	attributes := []any{"stage", stage, "duration_ms", time.Since(started).Milliseconds()}
+	if r.pool != nil && (stage == "db_begin_transaction" || err != nil) {
+		stats := r.pool.Stat()
+		attributes = append(attributes,
+			"pool_total_conns", stats.TotalConns(),
+			"pool_acquired_conns", stats.AcquiredConns(),
+			"pool_idle_conns", stats.IdleConns(),
+			"pool_max_conns", stats.MaxConns(),
+		)
+	}
 	if err != nil {
 		r.logger.Warn("otp challenge stage failed", append(attributes, "error_type", fmt.Sprintf("%T", err))...)
 		return
