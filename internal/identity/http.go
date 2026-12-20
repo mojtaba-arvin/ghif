@@ -100,20 +100,24 @@ func (s *Service) handleRequestOTP(w http.ResponseWriter, r *http.Request) {
 	stageStarted := time.Now()
 	id, expires, err := s.RequestOTP(ctx, request.Phone, request.Region, remoteIP(r.RemoteAddr))
 	s.logOTPStage("http_request", stageStarted, err)
+	responseStarted := time.Now()
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 			writeAuthJSON(w, http.StatusServiceUnavailable, struct {
 				Error string `json:"error"`
 			}{Error: "request_timeout"})
+			s.logOTPStage("http_response_completed", responseStarted, nil)
 			return
 		}
 		writeAuthError(w, err)
+		s.logOTPStage("http_response_completed", responseStarted, err)
 		return
 	}
 	writeAuthJSON(w, http.StatusAccepted, struct {
 		ChallengeID string `json:"challenge_id"`
 		ExpiresAt   string `json:"expires_at"`
 	}{ChallengeID: id, ExpiresAt: expires.UTC().Format("2006-01-02T15:04:05Z")})
+	s.logOTPStage("http_response_completed", responseStarted, nil)
 }
 
 func (s *Service) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
