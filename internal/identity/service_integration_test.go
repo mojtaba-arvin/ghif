@@ -1322,3 +1322,42 @@ func TestHTTPOTPChallengeReturnsBoundedTimeoutWhenPoolIsExhausted(t *testing.T) 
 		}
 	}
 }
+
+
+type blockingOTPDelivery struct{}
+
+func (blockingOTPDelivery) Send(ctx context.Context, _, _ string) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestHTTPOTPChallengeBoundsDeliveryAndPersistsFailureState(t *testing.T) {
+	service, _, _ := newIntegrationIdentity(t)
+	service.delivery = blockingOTPDelivery{}
+
+	requestCtx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/challenges",
+		strings.NewReader(`{"phone":"+1 202 555 0142","region":"US"}`)).WithContext(requestCtx)
+	response := httptest.NewRecorder()
+	started := time.Now()
+	NewHTTPHandler(service).ServeHTTP(response, request)
+	elapsed := time.Since(started)
+
+	if elapsed > 3*time.Second {
+		t.Fatalf("OTP challenge delivery did not respect the bounded request deadline: %s", elapsed)
+	}
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), `"error":"request_timeout"`) {
+		t.Fatalf("OTP delivery timeout status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	var deliveryFailed bool
+	if err := service.repository.pool.QueryRow(context.Background(),
+		"SELECT delivery_failed_at IS NOT NULL FROM otp_challenges WHERE phone_e164=$1 ORDER BY created_at DESC LIMIT 1",
+		"+12025550142").Scan(&deliveryFailed); err != nil {
+		t.Fatalf("read sanitized OTP delivery failure state: %v", err)
+	}
+	if !deliveryFailed {
+		t.Fatal("timed-out OTP delivery was not durably marked failed")
+	}
+}
