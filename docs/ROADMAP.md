@@ -1,7 +1,5 @@
 # Ghif roadmap (2026-12)
 
-# Ghif roadmap (2026-12)
-
 ## Current live snapshot — 2026-12-21 (post-OTP native retest)
 
 This is the current execution authority as of protected `main` at `8597e18e558ec60aef4a26c1747f3805a7923da5`. Earlier snapshots below are historical.
