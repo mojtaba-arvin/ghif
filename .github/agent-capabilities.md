@@ -96,6 +96,7 @@ The Gateway mints a short-lived, least-privilege App installation token for the 
 - A template, preview, or successful qualification alone does not prove a published release.
 
 
+<!-- github-agent-gateway:required-operation-routing:start -->
 ## Required operation routing — do not stop at Connector capability gaps
 
 ### Canonical Gateway lifecycle Skill
@@ -146,3 +147,4 @@ The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT us
 - **Fixed scope:** only the non-secret `NEW_WORK_PAUSED` boolean; no caller-supplied variable names, arbitrary values, variable listing, or secret access.
 - **Permissions:** Actions:read for get; Actions:write for high-risk set, with explicit owner intent and Gateway manual review.
 - **Verification:** require minimized boolean read-back; do not treat dispatch acceptance as variable-update success.
+<!-- github-agent-gateway:required-operation-routing:end -->
