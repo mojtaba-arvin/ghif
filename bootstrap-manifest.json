@@ -438,24 +438,16 @@
         "source_path": ".agents/skills/versioning-and-release-engineering/SKILL.md"
       },
       ".github/workflows/pending-actions-manual.yml": {
-        "owner": "bootstrap-managed",
-        "sha256": "b8ef1541aea967f5b09ab6286e13aa426020ab91ad93bb10da5e6a73c2b60b29",
-        "source_path": ".github/workflows/pending-actions-manual.yml"
+        "owner": "owner-managed"
       },
       ".github/workflows/pending-actions.yml": {
-        "owner": "bootstrap-managed",
-        "sha256": "2dd81e2d370986daf4f54ad80d72b8c9cc4a6586958620b88a4b3cf9537e10f5",
-        "source_path": ".github/workflows/pending-actions.yml"
+        "owner": "owner-managed"
       },
       "docs/architecture/canonical-contracts.md": {
-        "owner": "bootstrap-managed",
-        "sha256": "7ddd30fc0f9b98855f31b7c262dc043bc5022401791edf796c7da14a22ea3702",
-        "source_path": "docs/architecture/canonical-contracts.md"
+        "owner": "owner-managed"
       },
       "docs/architecture/pending-work-recovery.md": {
-        "owner": "bootstrap-managed",
-        "sha256": "ffc7f590aa4d1acf968b61348b5a1a405cd60d11362ecf48221a2ebab54c2616",
-        "source_path": "docs/architecture/pending-work-recovery.md"
+        "owner": "owner-managed"
       },
       "schemas/pending-actions-v2.schema.json": {
         "owner": "bootstrap-managed",
