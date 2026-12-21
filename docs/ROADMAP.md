@@ -1,5 +1,21 @@
 # Ghif roadmap (2026-12)
 
+# Ghif roadmap (2026-12)
+
+## Current live snapshot — 2026-12-21 (post-OTP native retest)
+
+This is the current execution authority as of protected `main` at `8597e18e558ec60aef4a26c1747f3805a7923da5`. Earlier snapshots below are historical.
+
+- **Branch lifecycle:** the complete live branch inventory contains only protected `main`; open GHif PR inventory is empty. No non-default branch is waiting for merge, preservation, or deletion. The temporary `work/issue-433-execution` branch is being used only for this reviewed roadmap reconciliation.
+- **GHif OTP implementation:** PR [#435](https://github.com/mojtaba-arvin/ghif/pull/435) is merged at `e51dcce7bc2ecca837ee46630c2369e952e59877`. Its bounded 8-second OTP request deadline, privacy-safe stage timing, PostgreSQL pool metrics, bounded delivery-failure marking, and integration regressions passed exact-head GHif validation. Do not increase server timeouts or change OTP persistence based only on downstream Docker CLI failures.
+- **Latest exact-source native retest:** iOS Product E2E [run #50664753605](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50664753605) is terminal failure on iOS PR #315 head `faac5f9e93cdb3112b0a1d61bc1122f21246a212`, using GHif runtime source `e51dcce7bc2ecca837ee46630c2369e952e59877` and VoxPipe source `a09d3bb4057e37a967f9daa88f57e1738799418c`. Integrated GHif API/worker, both PostgreSQL services and VoxPipe workflow worker passed readiness; WAV generation and native app/UI-test build passed. The OTP HTTP challenge request progressed successfully; the next operation, `docker compose exec ... ghif-api /ghif local-otp-read`, timed out after 20 seconds (`TimeoutExpired`). The subsequent sanitized diagnostics artifact [#17383681036](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50664753605/artifacts/17383681036) records 15-second Docker Compose service-snapshot and storage-summary timeouts, seven missing container-log lookups, and 96 GiB free on the runner root filesystem. Cleanup exceeded its 45-second bound and the runner later terminated orphaned Docker Desktop/`com.docker.*` processes.
+- **Diagnosis boundary:** the latest failure is supported evidence of Docker Desktop/daemon control-plane unresponsiveness during OTP fixture retrieval, not evidence that the GHif OTP handler or PostgreSQL timed out. The artifact does not identify the lower-level Docker Desktop defect. Native XCTest, upload, transcript projection, app-restart restoration and success evidence were skipped. GHif recorded the exact evidence and ownership boundary in [Issue #433](https://github.com/mojtaba-arvin/ghif/issues/433); the harness repair belongs in the iOS repository.
+- **Current priority:** keep #433, #306 and #310 open. The iOS-owned harness must make OTP fixture retrieval robust against the Docker Compose exec/control-plane timeout, preserve secret redaction, and rerun the exact current PR head. Do not claim native acceptance until the OTP fixture is staged and native XCTest, GHif-only WAV upload, transcript projection, app restart and sanitized artifact all pass on the same exact head.
+- **Independent gates:** #68 provider erasure/backup-expiry, #91 credentialed operator deployment, and optional Remote Vault/security/durability acceptance (#99/#109/#192/#193/#194) remain separate external or independent gates; they do not block the local self-hosted core.
+- **Release boundary:** GHCR immutable image snapshots remain the distribution mechanism. No SemVer release, GitHub Release, production deployment, provider deletion receipt, off-host backup expiry, or store publication is claimed by this snapshot.
+
+---
+
 ## Current live snapshot — 2026-12-20 (post-PR #439 and branch cleanup)
 
 This is the current execution authority as of protected `main` at `1555db2c6f7b5f84bbbe47e81e5cd4491aba202f`. Older snapshots below are retained as history and must not be used as current state.
