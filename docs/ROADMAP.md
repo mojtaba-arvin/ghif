@@ -1,3 +1,14 @@
+## Current live snapshot — 2026-12-21 (after PR #447 merge)
+
+Protected `main` is at `9b5fcfad397629ef8f5fe4bf066d4399bab62b19`. This section supersedes the earlier 2026-12-21 pre-merge snapshot below; older entries remain historical.
+
+- **Roadmap reconciliation:** PR [#447](https://github.com/mojtaba-arvin/ghif/pull/447) merged by squash after the required Pull request policy workflow [#50717014004](https://github.com/mojtaba-arvin/ghif/actions/runs/50717014004) succeeded. Merge commit: `9b5fcfad397629ef8f5fe4bf066d4399bab62b19`. The merged content records the latest iOS Product E2E evidence and keeps native acceptance open.
+- **Branch lifecycle:** repository setting `delete_branch_on_merge` is enabled. A fresh post-merge inventory nevertheless still lists three stale non-default refs: `docs/issue-433-otp-retest-roadmap` at `f1fd97763c787b02f530fc49031afa6dfdc20772`, `work/issue-433-execution` at `59f6f505544113e6a393cded9cbe7e4a66e58135`, and `work/issue-433-roadmap-finalization` at `557c9f7b78bac4c52da6b5bb3b95659211d7c0e3`. The merged PR's canonical head was `docs/issue-433-reconcile-otp-native-evidence`; that ref is no longer listed after merge. The three remaining refs are not assumed deleted; GH-005 must revalidate exact refs, unique content, open-PR/issue dependencies, protection and active runs before deletion.
+- **Next product priority:** continue #433/#306/#310 from the newest exact-source iOS evidence. The latest known PR #315 Product E2E failure is in iOS fixture-helper tests before Docker startup; fix belongs to iOS #319. Keep native acceptance open until fixture staging, native XCTest, GHif-only WAV upload, transcript projection, app-restart restoration and sanitized evidence pass on one exact PR head.
+- **Other open gates:** #68 and #91 remain external/operator evidence; #99/#109/#192/#193/#194 remain independent optional Remote Vault/security/durability acceptance. None is to be represented as local-core acceptance.
+
+---
+
 # Ghif roadmap (2026-12)
 
 ## Current live snapshot — 2026-12-21 (post-OTP native retest)
