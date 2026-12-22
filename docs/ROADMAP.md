@@ -1,3 +1,16 @@
+## Current live snapshot — 2026-12-22 (post-PR #456)
+
+Protected `main` is at `9bf5912040fca6e703185f50fdf06c80d9af401f`. This snapshot supersedes the older 2026-12-21 live-state entries below; those entries remain historical evidence.
+
+- **Repository inventory:** the default branch is protected `main`; the complete first-page branch read (100-item page) returned only `main` at the SHA above. The open-PR query returned no open pull requests. No non-default branch or open PR currently requires disposition. Do not create a cleanup request when there is no target ref.
+- **Latest mainline automation:** commit-push image publication workflow [#50957652682](https://github.com/mojtaba-arvin/ghif/actions/runs/50957652682) completed successfully on this exact SHA. Pending-work index refresh [#50957652683](https://github.com/mojtaba-arvin/ghif/actions/runs/50957652683) also completed successfully. These are the current mainline automation results, not native iOS acceptance.
+- **OTP/backend boundary:** GHif PR [#435](https://github.com/mojtaba-arvin/ghif/pull/435) remains merged at `e51dcce7bc2ecca837ee46630c2369e952e59877`; its bounded OTP request deadline, privacy-safe stage diagnostics and PostgreSQL pool telemetry are already implemented. No new GHif runtime defect is established by the latest downstream evidence, so do not increase timeouts or change persistence without a reproducible GHif failure.
+- **Native product gate:** GHif Issues [#433](https://github.com/mojtaba-arvin/ghif/issues/433), [#306](https://github.com/mojtaba-arvin/ghif/issues/306) and [#310](https://github.com/mojtaba-arvin/ghif/issues/310) remain open for the coordinated native iOS product acceptance. iOS PR [#315](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/315) is currently open at exact head `16d9b96b0e43679338134e1cdfe73661e93659ac` (live PR metadata). The latest GHif-side notes in #433 describe prior OTP fixture/helper failures; the current iOS PR head must be validated on its own exact SHA, and independent human review [iOS #313](https://github.com/mojtaba-arvin/ios-sim-call-recorder/issues/313) remains mandatory. A successful GHif backend or image workflow does not satisfy native Simulator, OTP fixture, GHif-only upload, transcript projection, app-restart restoration or sanitized-evidence acceptance.
+- **Independent gates:** #68 provider erasure/backup-expiry and #91 credentialed operator deployment still require authoritative provider/operator evidence. #99/#109 and #192/#193/#194 remain optional, separately scoped Remote Vault contract/security/durability acceptance; they do not block the local self-hosted recording core unless the integration is explicitly enabled.
+- **Current work disposition:** there are no open GHif PRs to merge and no non-default GHif branches to delete. Continue agent-executable GHif backlog work independently; keep external/native gates visible without claiming them complete or inventing owner credentials, production identifiers, provider receipts or native test evidence.
+
+---
+
 ## Current live snapshot — 2026-12-21 (post-PR #449)
 
 Protected `main` is at `bf885879c5e9d7d917564d0374fa41c9d81d291a`. PR [#449](https://github.com/mojtaba-arvin/ghif/pull/449) merged the live lifecycle reconciliation by squash; this section supersedes the earlier PR #448 snapshot immediately below.
