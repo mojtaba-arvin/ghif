@@ -34,7 +34,7 @@ This matrix maps the receipt/cursor security profile to automated Ghif tests. It
 
 `.github/workflows/receipt-cursor-conformance.yml` runs the targeted Go integration tests with `GHIF_TEST_DATABASE_URL` against an isolated PostgreSQL database and checks out the exact contract fixture commit above. `.github/workflows/remote-vault-live-conformance.yml` separately runs the Kotlin and Swift adapters against a disposable Ghif HTTP server; that adapter workflow does not execute CRY vector IDs. The Go tests are not production traffic and use synthetic receipts, cursors, identities and keys.
 
-The PR/Actions run is the evidence record for actual pass/fail results. A skipped database-backed test is not a pass; the workflow must provide its disposable database URL.
+The PR/Actions run is the evidence record for actual pass/fail results. The workflow consumes `go test -json` output and emits one explicit PASS/FAIL/SKIP row for every CRY-001..016 mapping, plus `VECTOR_COUNTS pass=N fail=N skipped=N`; missing test events fail closed as SKIP. CRY-008 and CRY-016 rows preserve their external operator/edge-proxy acceptance boundaries even when the mapped Go implementation test passes. A skipped database-backed test is not a pass; the workflow must provide its disposable database URL.
 
 ## Remaining production gates
 
