@@ -2,14 +2,16 @@
 
 The `remote-vault-live-conformance` workflow runs the pinned Kotlin and Swift Contract adapters against a disposable Ghif API, PostgreSQL and MinIO instance.
 
-## Current source and contract pins — 2026-12-23
+## Current source and contract pins — 2026-12-24
 
-- **Current protected Ghif main baseline:** `cd380c340cd85ce304c6a6a30a7783e35f10ed6f`, the pre-merge base for documentation PR #495. The runtime implementation baseline remains the PR #489 tree merged at `c60ea70b342587c7c72af35298e26ef895652a1f`. Comparing c60 to cd380 shows only documentation paths (README, Roadmap and this live-conformance note); PR #495 adds documentation-only updates. Do not treat any documentation SHA as a new runtime build.
-- **Live workflow contract checkout:** `.github/workflows/remote-vault-live-conformance.yml` pins `mojtaba-arvin/remote-vault-contract@f5b780e1542ae781812fc6e2b9c456aecd7fc825`, whose contract version is `1.0.0-draft.7`. This is the reviewed immutable consumer pin; do not advance it merely because the contract repository's default branch moves.
-- **Latest passing Kotlin/Swift live adapter run:** [run #51384238668](https://github.com/mojtaba-arvin/ghif/actions/runs/51384238668) completed successfully on the exact final PR #489 head `7b93e167140df4ea280bf70cbd59c989a01408fd`. Both Kotlin and Swift adapters passed against disposable Ghif/PostgreSQL/MinIO services. PR #489 merged the tested runtime tree to protected main at `c60ea70b342587c7c72af35298e26ef895652a1f`; this is exact-PR-head evidence for the merged runtime baseline, not a separately dispatched conformance run on documentation-only main `cd380c3`.
-- **Current-main evidence boundary:** completed main pending-work refreshes include [run #51419149850](https://github.com/mojtaba-arvin/ghif/actions/runs/51419149850) and the later [run #51419439251](https://github.com/mojtaba-arvin/ghif/actions/runs/51419439251), both successful. No new Kotlin/Swift live-conformance run is claimed for `cd380c3`; its changes after the tested runtime merge are documentation-only.
+- **Audited protected Ghif main:** `3d9c29f1ffa1fc85686d0040e15fa6c6b0b11c9f`, the merge commit for PR #495 and the exact base of this documentation-only follow-up. The runtime implementation baseline remains PR #489 at `c60ea70b342587c7c72af35298e26ef895652a1f`. The intervening changes are documentation-only; do not treat them as a new runtime build.
+- **Live workflow contract checkout:** `.github/workflows/remote-vault-live-conformance.yml` pins `mojtaba-arvin/remote-vault-contract@f5b780e1542ae781812fc6e2b9c456aecd7fc825`, whose contract version is `1.0.0-draft.7`. This remains the reviewed immutable consumer pin; do not advance it merely because the contract repository's default branch moves.
+- **Latest passing Kotlin/Swift live adapter run:** [run #51384238668](https://github.com/mojtaba-arvin/ghif/actions/runs/51384238668) completed successfully on the exact final PR #489 head `7b93e167140df4ea280bf70cbd59c989a01408fd`. Both adapters passed against disposable Ghif/PostgreSQL/MinIO services. PR #489 merged that tested runtime tree to protected main at `c60ea70b342587c7c72af35298e26ef895652a1f`; this is exact-PR-head evidence for the merged runtime baseline, not a separately dispatched conformance run on documentation-only main `3d9c29f`.
+- **Current-main automation evidence:** pending-work refresh [run #51420596902](https://github.com/mojtaba-arvin/ghif/actions/runs/51420596902) completed successfully on `3d9c29f1ffa1fc85686d0040e15fa6c6b0b11c9f`. No new Kotlin/Swift live-conformance run is claimed for the documentation-only changes after the tested runtime merge.
 - The 50 applicable draft.7 adapter cases remain AUTH-001..003, SESS-001..002, DEV-001..010, IDEM-001..002, PAGE-001..002, DEL-001..002, UP-001..011, COMP-001..002, DL-001..010, SIZE-001 and ACCDEL-001..005. This workflow does not execute the full IDN-001..014, DUR-001..015 or CRY-001..016 security profiles.
 - These results do not establish stable-v1 approval, provider-side erasure, off-host backup expiry, Object Lock, production RPO/RTO, production alert delivery or operator evidence. Those remain separate acceptance gates.
+
+
 ## Safety model
 
 - Every run creates a fresh PostgreSQL service and MinIO container.
