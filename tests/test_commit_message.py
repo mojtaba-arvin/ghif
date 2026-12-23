@@ -40,6 +40,11 @@ class CommitMessageTests(unittest.TestCase):
             validate_commit_message("docs(roadmap): refresh native iOS integration status")
         )
 
+    def test_allows_standard_id_acronym_in_summary(self) -> None:
+        self.assertIsNone(
+            validate_commit_message("test(remote-vault): bind crash helper to recording ID")
+        )
+
     def test_allows_remote_vault_product_name_in_summary(self) -> None:
         self.assertIsNone(
             validate_commit_message(
