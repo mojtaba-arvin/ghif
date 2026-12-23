@@ -1,0 +1,138 @@
+package recordings
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/mojtaba-arvin/ghif/internal/database"
+)
+
+func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T) {
+	recordingService, _, store, pool, owner, other, ctx, authService := newRecordingIntegrationWithAuth(t)
+	metadataService := newTestMetadataService(t, pool, time.Hour)
+	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
+
+	audio := syntheticWAV()
+	audioHash := sha256.Sum256(audio)
+	metadataKey, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata := remoteVaultRecordingRequest(t, handler, http.MethodPost, "/v1/recordings", owner, `{}`,
+		"deletion-restart-metadata-"+strings.ReplaceAll(metadataKey, "-", ""))
+	if metadata.Code != http.StatusCreated {
+		t.Fatalf("metadata create status=%d body=%s", metadata.Code, metadata.Body.String())
+	}
+	var recording remoteVaultRecordingResponse
+	if err = json.Unmarshal(metadata.Body.Bytes(), &recording); err != nil {
+		t.Fatal(err)
+	}
+
+	durationMS := int64(1)
+	sessionBody, err := json.Marshal(remoteVaultUploadCreateRequest{
+		ExpectedSizeBytes: int64(len(audio)),
+		ExpectedSHA256:    hex.EncodeToString(audioHash[:]),
+		ContentTypeHint:   "audio/wav",
+		DurationMS:        &durationMS,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionKey, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := remoteVaultRecordingRequest(t, handler, http.MethodPost,
+		"/v1/recordings/"+recording.RecordingID+"/uploads", owner, string(sessionBody),
+		"deletion-restart-session-"+strings.ReplaceAll(sessionKey, "-", ""))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("upload session create status=%d body=%s", created.Code, created.Body.String())
+	}
+	var session remoteVaultUploadSessionResponse
+	if err = json.Unmarshal(created.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+
+	for partNumber, start := 1, 0; start < len(audio); partNumber, start = partNumber+1, start+16 {
+		end := start + 16
+		if end > len(audio) {
+			end = len(audio)
+		}
+		part := audio[start:end]
+		contentRange := "bytes " + strconv.Itoa(start) + "-" + strconv.Itoa(end-1) + "/" + strconv.Itoa(len(audio))
+		response := remoteVaultPartRequest(t, handler, owner, session.UploadID, partNumber, part,
+			contentRange, remoteVaultContentDigest(part), nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("upload part %d status=%d body=%s", partNumber, response.Code, response.Body.String())
+		}
+	}
+
+	if _, err = recordingService.Finalize(ctx, owner.userID, owner.deviceID, session.UploadID); err != nil {
+		t.Fatalf("finalize recording before deletion: %v", err)
+	}
+	var objectKey string
+	if err = pool.QueryRow(ctx, "SELECT object_key FROM recordings WHERE id=$1", recording.RecordingID).Scan(&objectKey); err != nil {
+		t.Fatal(err)
+	}
+	if objectKey == "" {
+		t.Fatal("finalized recording has no durable object key")
+	}
+
+	deleted := remoteVaultRecordingRequest(t, handler, http.MethodDelete,
+		"/v1/recordings/"+recording.RecordingID, owner, "", "")
+	if deleted.Code != http.StatusAccepted {
+		t.Fatalf("recording delete status=%d body=%s", deleted.Code, deleted.Body.String())
+	}
+	if err = recordingService.ProcessCleanup(ctx); err != nil {
+		t.Fatalf("process local deletion cleanup: %v", err)
+	}
+	if _, err = store.Head(ctx, objectKey); err == nil {
+		t.Fatal("source object still exists after successful local cleanup")
+	}
+
+	// A new service instance and PostgreSQL pool model an API/worker restart.
+	// The deletion projection must be reconstructed from durable PostgreSQL
+	// state; it must not depend on in-memory state from the original process.
+	restartedPool, err := database.Open(ctx, os.Getenv("GHIF_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatalf("open PostgreSQL after service restart: %v", err)
+	}
+	t.Cleanup(restartedPool.Close)
+	restartedService, err := NewService(restartedPool, store, Limits{
+		MaxBytes: 128, PartBytes: 16, MaxParts: 8, SessionTTL: time.Hour,
+		Retention: 24 * time.Hour, MaxDuration: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("recreate recording service after restart: %v", err)
+	}
+	restartedHandler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, restartedService, authService)
+	status := remoteVaultRecordingRequest(t, restartedHandler, http.MethodGet,
+		"/v1/recording-deletions/"+recording.RecordingID, owner, "", "")
+	if status.Code != http.StatusOK {
+		t.Fatalf("deletion status after restart=%d body=%s", status.Code, status.Body.String())
+	}
+	var projected remoteVaultDeletionStatusResponse
+	if err = json.Unmarshal(status.Body.Bytes(), &projected); err != nil {
+		t.Fatal(err)
+	}
+	if projected.DeletionID != recording.RecordingID || projected.State != "completed" ||
+		projected.CompletedAt == nil || projected.LocalCleanupRemaining != 0 ||
+		projected.ProviderErasurePending != 0 {
+		t.Fatalf("deletion projection was not reconstructed after restart: %+v", projected)
+	}
+
+	crossOwner := remoteVaultRecordingRequest(t, restartedHandler, http.MethodGet,
+		"/v1/recording-deletions/"+recording.RecordingID, other, "", "")
+	if crossOwner.Code != http.StatusNotFound {
+		t.Fatalf("cross-owner deletion status after restart=%d body=%s, want 404",
+			crossOwner.Code, crossOwner.Body.String())
+	}
+	_ = bytes.MinRead
+}
