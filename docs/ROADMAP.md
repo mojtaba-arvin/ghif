@@ -7,21 +7,20 @@ This snapshot is reconciled against protected `main` at `cd380c340cd85ce304c6a6a
 - Default branch: protected `main`, exact pre-merge baseline `cd380c340cd85ce304c6a6a30a7783e35f10ed6f`.
 - Open PRs: one, documentation PR [#495](https://github.com/mojtaba-arvin/ghif/pull/495). Auto Merge is intentionally held until Gateway GH-005 #14080 reaches terminal success so the expected default SHA remains stable.
 - Open Issues: 13 total — 12 project/acceptance Issues plus machine-maintained pending-work index #287. #492 remains open for final post-merge documentation and branch-lifecycle reconciliation; #287 is a read-only machine state index, not project backlog.
-- A successful main pending-work refresh is [run #51419149850](https://github.com/mojtaba-arvin/ghif/actions/runs/51419149850). A later refresh after the latest audit changes, [run #51419439251](https://github.com/mojtaba-arvin/ghif/actions/runs/51419439251), also passed; verify one final refresh after the remaining branch lifecycle work before closing #492.
+- A successful main pending-work refresh is [run #51419149850](https://github.com/mojtaba-arvin/ghif/actions/runs/51419149850). A later refresh after the latest audit changes, [run #51419439251](https://github.com/mojtaba-arvin/ghif/actions/runs/51419439251), also passed; verify one final refresh after the final branch lifecycle work before closing #492.
 - Gateway pin: 0.3.3 at immutable source `8b0b156156411db9cc4ba964e71cbe420a0dc75a`; target config, Skill lock and pinned Gateway `VERSION` agree. The configured public Gateway is `mojtaba-arvin/github-agent-gateway`.
 - Gateway GH-022 qualification for target `mojtaba-arvin/ghif` returned terminal `ok` in [Gateway Issue #13948](https://github.com/mojtaba-arvin/github-agent-gateway/issues/13948), verifying the exact target and App installation/permission set.
-- Gateway GH-005 #14048 and #14074 are verified successes: each exact ref DELETE returned HTTP 204 and exact GET read-back returned 404. The only remaining legacy test ref is covered by request [#14080](https://github.com/mojtaba-arvin/github-agent-gateway/issues/14080), admitted/dispatching with expected main SHA `cd380c3`; do not claim deletion until a terminal result and exact-ref absence read-back are available.
+- Gateway GH-005 #14048 and #14074 are verified successes: each exact ref DELETE returned HTTP 204 and exact GET read-back returned 404. The final legacy test ref was retired by request [#14080](https://github.com/mojtaba-arvin/github-agent-gateway/issues/14080) with expected main SHA `cd380c3`; Gateway returned `ok`, DELETE HTTP 204 and exact GET read-back HTTP 404.
 
 ### Branch lifecycle inventory
 
-The live branch endpoint returned protected `main` plus these two non-default refs. PR #495 is the only open PR; its branch is included below.
+The live branch endpoint returned protected `main` plus one non-default ref: the active PR #495 branch. PR #495 is the only open PR; its branch is included below.
 
 | Branch | Head at snapshot | Reconciliation | Current disposition |
 |---|---|---|---|
 | `docs/issue-492-post-merge-live-snapshot` | PR #495 live head (see [PR metadata](https://github.com/mojtaba-arvin/ghif/pull/495)) | Documentation-only post-merge reconciliation based on exact main SHA `cd380c3`. | Preserve until PR #495 passes exact-head checks and merges; repository auto-delete-on-merge is enabled, then verify exact ref absence. |
-| `test/issue-109-verify-deletion-restart-recovery` | `78d3b8a48329e52f5565ca7459fa7d160ef4df9d` | Deletion-restart and crash/restart test files are byte-identical to protected main and merged replacement PR #489. | Gateway GH-005 request #14080 is admitted/dispatching as DELETE with exact changed-path blob proof from merged PR #489. Await terminal result and exact ref absence. |
 
-**Completed Gateway cleanup:** request #14048 retired `heads/docs/issue-1-refresh-live-roadmap-current` at previous SHA `2f104c3a43c07049dd37e7dfe4ae5043b37aad3a`; request #14074 retired `heads/test/issue-109-deletion-restart-recovery` at previous SHA `27217d3960a1cd1a17ee9b5213acc7a4e723a486`. Both returned `ok`, DELETE HTTP 204, and exact GET read-back HTTP 404. Requests #14055/#14056 were terminally rejected before mutation because open Issue #492's body contained branch tokens; the tokens were moved to comments while preserving the audit trail. Retries #14063/#14064 were terminally rejected with `STALE_DEFAULT_BRANCH_SHA` after PR #494 advanced main from `a20e497` to `cd380c3`; both had empty mutation evidence. Current request #14080 uses the refreshed exact default SHA.
+**Completed Gateway cleanup:** request #14048 retired `heads/docs/issue-1-refresh-live-roadmap-current` at previous SHA `2f104c3a43c07049dd37e7dfe4ae5043b37aad3a`; request #14074 retired `heads/test/issue-109-deletion-restart-recovery` at previous SHA `27217d3960a1cd1a17ee9b5213acc7a4e723a486`; request #14080 retired `heads/test/issue-109-verify-deletion-restart-recovery` at previous SHA `78d3b8a48329e52f5565ca7459fa7d160ef4df9d`. All three returned `ok`, DELETE HTTP 204, and exact GET read-back HTTP 404. Requests #14055/#14056 were terminally rejected before mutation because open Issue #492's body contained branch tokens; the tokens were moved to comments while preserving the audit trail. Retries #14063/#14064 were terminally rejected with `STALE_DEFAULT_BRANCH_SHA` after PR #494 advanced main from `a20e497` to `cd380c3`; both had empty mutation evidence. Current request #14080 uses the refreshed exact default SHA.
 
 The pending-work index #287 is machine-maintained and is not itself a blocker. Do not edit it manually. Do not close #1, #109, #193 or #194 merely to force branch cleanup; their independent product/security/acceptance scopes remain open. The GitHub ref-delete operation is not atomic; Gateway must recheck exact branch/default SHAs, protections, rulesets, open PR/Issue dependencies and active workflows, then verify absence.
 
@@ -40,10 +39,9 @@ The latest recorded multi-architecture GHCR API/worker publication is run [#5138
 
 ### Next verifiable actions
 
-1. Read Gateway GH-005 request #14080 to a terminal result and verify the exact final test ref is absent before recording cleanup as complete.
-2. Complete PR #495's exact-head branch-name, commit-message, documentation and aggregate policy checks; only then enable Auto Merge and merge.
-3. Verify that the PR branch was automatically deleted, read back protected main and the final branch/PR inventory, then close #492 after the final pending-work index refresh passes.
-4. Continue native iOS and external contract/provider/operator gates only when their exact owner-controlled evidence is available.
+1. Complete PR #495's exact-head branch-name, commit-message, documentation and aggregate policy checks; only then enable Auto Merge (or use an exact-head squash merge after required checks) and merge.
+2. Verify that the PR branch was automatically deleted, read back protected main and the final branch/PR inventory, then close #492 after a final pending-work index refresh passes.
+3. Continue native iOS and external contract/provider/operator gates only when their exact owner-controlled evidence is available.
 ---
 
 ## Historical live snapshot — 2026-12-23 (post-PR #478 and Gateway cleanup)
