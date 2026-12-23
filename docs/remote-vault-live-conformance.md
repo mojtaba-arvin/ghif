@@ -2,13 +2,14 @@
 
 The `remote-vault-live-conformance` workflow runs the pinned Kotlin and Swift Contract adapters against a disposable Ghif API, PostgreSQL and MinIO instance.
 
-## Exact source and contract pins
+## Current source and contract pins — 2026-12-23
 
-- Current Ghif `main`: `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`.
-- Current live workflow contract checkout: `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` (`1.0.0-draft.7`).
-- Contract repository `main` after evidence-sync PRs #134/#135: `ac124c56a31a6602ec4c7db9b0ad9b2cee98f749`. The workflow pin `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` remains `1.0.0-draft.7`; the difference is documentation only, with normative OpenAPI, spec, fixtures and adapter behavior unchanged.
-- Exact-current-main run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed on Ghif `main` SHA `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`: Kotlin 50/50 and Swift 50/50 applicable cases, four disposable identities, pinned PostgreSQL/MinIO/Swift/Kotlin inputs, and successful cleanup. The preceding run [#49062202229](https://github.com/mojtaba-arvin/ghif/actions/runs/49062202229) passed the same 50/50 cases on parent SHA `e27d86066af6ee774d094bef44f69a72dec32880`.
-- Update the contract checkout pin deliberately when the normative contract version or behavior changes. Do not silently replace the immutable SHA with a moving branch.
+- **GHif main at this audit:** `943d68ca9cbeb0dbafea85650a5182785af56b0d`. The current runtime implementation baseline is the merged OTP remediation commit `e51dcce7bc2ecca837ee46630c2369e952e59877` from PR [#435](https://github.com/mojtaba-arvin/ghif/pull/435); subsequent GHif main changes through this audit are documentation-only. Do not treat a documentation SHA as a new runtime build.
+- **Live workflow contract checkout:** the actual workflow `.github/workflows/remote-vault-live-conformance.yml` pins `mojtaba-arvin/remote-vault-contract@f5b780e1542ae781812fc6e2b9c456aecd7fc825`, whose contract version is `1.0.0-draft.7`. This replaces the stale `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` pin previously recorded in this document. Never infer the pin from the contract repository's moving default branch.
+- **Contract repository current main:** the latest live read at this audit is `e1042c01ae0787dc93c958e5cb75b64c9fdb7758`; its README still identifies the contract as `1.0.0-draft.7`, not stable v1. The workflow intentionally remains pinned to the reviewed immutable `f5b780...` revision. Do not advance the consumer pin merely because contract main moved; compare normative OpenAPI/spec/fixtures/adapter changes and complete the consumer compatibility review first.
+- **Latest passing Kotlin/Swift live adapter run:** [#50661559032](https://github.com/mojtaba-arvin/ghif/actions/runs/50661559032) completed successfully on exact PR #435 head `d077c9dc3607a384d5e5a640d0a011fec0b8ce97`. The Kotlin adapter and Swift adapter steps both passed; four disposable authenticated subjects were created, disposable services were cleaned up, and no diagnostic failure path was taken. PR #435 merged the tested runtime source as `e51dcce7bc2ecca837ee46630c2369e952e59877`. This is exact PR-head evidence for the merged runtime baseline, **not** a newly dispatched exact-current-main run.
+- **Older exact-current-main evidence:** run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed Kotlin 50/50 and Swift 50/50 applicable cases on the older GHif main SHA `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`. It remains historical and must not be presented as a run on today's main.
+- Update the contract checkout pin deliberately when normative contract behavior changes. Record the exact new contract SHA, version, compatibility analysis, and resulting adapter evidence in the same reviewed PR.
 
 ## Safety model
 
