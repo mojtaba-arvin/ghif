@@ -22,7 +22,7 @@ class RealProviderPreflightWorkflowTests(unittest.TestCase):
 
         self.assertNotRegex(
             workflow,
-            r'(?im)^\\s*echo\\s+.*(?:secrets\\.|CLIENT_SECRET|access_token)',
+            r'(?im)^\s*echo\s+.*(?:secrets\.|CLIENT_SECRET|access_token)',
             "The live preflight workflow must never echo secret values or token material.",
         )
 
