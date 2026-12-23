@@ -6,12 +6,14 @@ It is an implementation/test ledger, not independent acceptance of the
 deployment trust model or production identity-provider evidence.
 
 **Contract profile revision:** `f5b780e1542ae781812fc6e2b9c456aecd7fc825`
-**Ghif baseline:** `8813a935651a194ea2b63c3430b19bba36436b2c`
+**Ghif runtime baseline:** `e51dcce7bc2ecca837ee46630c2369e952e59877` (merged PR #435; its tested PR head `d077c9dc3607a384d5e5a640d0a011fec0b8ce97` has the identical Git tree `467525919b35930d98a2e81eebdee7ce9c65e6a9`).
 **Execution:** the dedicated `identity-conformance.yml` workflow runs the
 PostgreSQL-backed HTTP matrix and token-manager unit tests with the race
 detector. The existing live Kotlin/Swift adapter workflow is also triggered
 for this matrix/workflow change; adapter results are regression evidence and
 are not counted as IDN vector IDs unless the run explicitly emits that ID.
+
+**Latest exact-head run:** [#50661559050](https://github.com/mojtaba-arvin/ghif/actions/runs/50661559050) passed the dedicated `IDN-001..014 Go integration vectors` job on PR #435 head `d077c9dc3607a384d5e5a640d0a011fec0b8ce97`. The tested tree is identical to merged runtime baseline `e51dcce7bc2ecca837ee46630c2369e952e59877`. Current GHif `main` at this audit is `943d68ca9cbeb0dbafea85650a5182785af56b0d`; later commits are documentation-only. This is merged-runtime implementation evidence, not a new exact-current-main dispatch or production trust-model acceptance.
 
 | Vector | Contract expectation | Ghif implementation/test mapping | Status | Remaining boundary |
 |---|---|---|---|---|
