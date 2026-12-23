@@ -1,6 +1,7 @@
 name: Real provider preflight tests
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "scripts/real_provider_preflight.py"
@@ -25,4 +26,47 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run secret-free preflight tests
-        run: python3 -m unittest discover -s tests -p "test_real_provider_preflight.py"
+        run: python3 -m unittest discover -s tests -p "test_real_provider_preflight*.py"
+
+  live-provider-preflight:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run secret-safe live preflight
+        env:
+          GHIF_VOXPIPE_BASE_URL: ${{ secrets.GHIF_VOXPIPE_BASE_URL }}
+          GHIF_VOXPIPE_OIDC_TOKEN_URL: ${{ secrets.GHIF_VOXPIPE_OIDC_TOKEN_URL }}
+          GHIF_VOXPIPE_OIDC_CLIENT_ID: ${{ secrets.GHIF_VOXPIPE_OIDC_CLIENT_ID }}
+          GHIF_VOXPIPE_OIDC_CLIENT_SECRET: ${{ secrets.GHIF_VOXPIPE_OIDC_CLIENT_SECRET }}
+          GHIF_VOXPIPE_OIDC_ISSUER: ${{ secrets.GHIF_VOXPIPE_OIDC_ISSUER }}
+          GHIF_VOXPIPE_OIDC_AUDIENCE: ${{ secrets.GHIF_VOXPIPE_OIDC_AUDIENCE }}
+          GHIF_VOXPIPE_OIDC_TENANT_ID: ${{ secrets.GHIF_VOXPIPE_OIDC_TENANT_ID }}
+          GHIF_VOXPIPE_OIDC_SCOPE: ${{ secrets.GHIF_VOXPIPE_OIDC_SCOPE }}
+        run: |
+          set +e
+          python3 scripts/real_provider_preflight.py > "$RUNNER_TEMP/real-provider-preflight.json"
+          status=$?
+          set -e
+          python3 - "$RUNNER_TEMP/real-provider-preflight.json" <<'PY'
+          import json
+          import os
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as source:
+              result = json.load(source)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("## Real provider preflight\\n")
+              summary.write(f"Ready: {str(result.get('ready', False)).lower()}\\n")
+              for check in result.get("checks", []):
+                  summary.write(f"- PASS: {check}\\n")
+              for name in result.get("invalid_or_missing", []):
+                  summary.write(f"- Missing/invalid configuration: `{name}`\\n")
+              if result.get("failure"):
+                  summary.write(f"- Failure code: `{result['failure']}`\\n")
+          PY
+          exit "$status"
