@@ -105,7 +105,7 @@ func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T
 	}
 	// Crash the cleanup worker after MinIO has deleted the object but before
 	// PostgreSQL records the cleanup job as succeeded.
-	runCrashChildOperation(t, "cleanup", bucket, owner.userID, owner.deviceID, "", "",
+	runCrashChildOperation(t, "cleanup_recording", bucket, owner.userID, owner.deviceID, recording.RecordingID, "",
 		"after_cleanup_object_delete")
 	if _, err = store.Head(ctx, objectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
 		t.Fatalf("source object after interrupted cleanup: %v", err)
@@ -163,7 +163,7 @@ func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T
 		"UPDATE recording_cleanup_jobs SET lease_until=now()-interval '1 second' WHERE id=$1", cleanupJobID); err != nil {
 		t.Fatalf("expire interrupted cleanup lease after restart: %v", err)
 	}
-	if err = restartedService.ProcessCleanup(ctx); err != nil {
+	if err = restartedService.ProcessCleanupForRecording(ctx, recording.RecordingID); err != nil {
 		t.Fatalf("resume local cleanup after process restart: %v", err)
 	}
 	status := remoteVaultRecordingRequest(t, restartedHandler, http.MethodGet,
