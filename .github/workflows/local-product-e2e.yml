@@ -89,6 +89,12 @@ jobs:
           ref: ${{ env.VOXPIPE_SOURCE_SHA }}
           path: voxpipe
           persist-credentials: false
+      - name: Verify exact VoxPipe source revision
+        run: |
+          set -euo pipefail
+          actual="$(git -C voxpipe rev-parse HEAD)"
+          test "$actual" = "$VOXPIPE_SOURCE_SHA"
+          echo "- VoxPipe checkout: $actual" >> "$GITHUB_STEP_SUMMARY"
       - name: Record exact runtime pins
         run: |
           {
