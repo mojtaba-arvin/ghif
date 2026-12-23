@@ -6,6 +6,7 @@ on:
     paths:
       - "scripts/real_provider_preflight.py"
       - "tests/test_real_provider_preflight.py"
+      - "tests/test_real_provider_preflight_workflow.py"
       - ".github/workflows/real-provider-preflight.yml"
   push:
     branches: [main]
