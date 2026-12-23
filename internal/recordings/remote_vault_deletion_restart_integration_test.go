@@ -87,7 +87,7 @@ func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T
 	}
 	// Finalization queues staging-part cleanup. Drain it first so the crash
 	// below targets the recording's source object deletion, not a part object.
-	if err = recordingService.ProcessCleanup(ctx); err != nil {
+	if err = recordingService.ProcessCleanupForRecording(ctx, recording.RecordingID); err != nil {
 		t.Fatalf("cleanup finalized upload parts: %v", err)
 	}
 	var objectKey string
