@@ -584,7 +584,29 @@ def verify_ambiguous_dispatch(attempts: int, max_attempts: int) -> dict:
     return status
 
 
-def write_sanitized_evidence(transcript_characters: int) -> Path:
+def git_revision(path: Path) -> str:
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError("unable to determine checked-out VoxPipe source revision") from None
+    revision = result.stdout.strip()
+    if len(revision) != 40 or any(character not in "0123456789abcdef" for character in revision):
+        raise RuntimeError("checked-out VoxPipe source revision is not a full commit SHA")
+    return revision
+
+
+def write_sanitized_evidence(
+    transcript_characters: int,
+    *,
+    output_dir: Path | None = None,
+    voxpipe_checkout: Path | None = None,
+) -> Path:
     ghif_commit = ""
     event_path = os.environ.get("GITHUB_EVENT_PATH")
     if event_path and Path(event_path).is_file():
@@ -602,18 +624,39 @@ def write_sanitized_evidence(transcript_characters: int) -> Path:
     if not ghif_commit:
         try:
             ghif_commit = subprocess.run(
-                ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+                ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True, timeout=10
             ).stdout.strip()
-        except (OSError, subprocess.CalledProcessError):
-            ghif_commit = "unavailable"
+        except (OSError, subprocess.SubprocessError):
+            ghif_commit = ""
     if len(ghif_commit) != 40 or any(character not in "0123456789abcdef" for character in ghif_commit):
-        ghif_commit = "unavailable"
+        raise RuntimeError("unable to determine exact GHif source revision")
+
+    expected_voxpipe_commit = os.environ.get("VOXPIPE_SOURCE_SHA", "").strip()
+    checkout = voxpipe_checkout or Path(
+        os.environ.get("VOXPIPE_CHECKOUT_PATH", str(product_dev.ROOT.parent / "voxpipe"))
+    )
+    voxpipe_commit = git_revision(checkout)
+    if expected_voxpipe_commit and voxpipe_commit != expected_voxpipe_commit:
+        raise RuntimeError("checked-out VoxPipe source does not match VOXPIPE_SOURCE_SHA")
+
+    runtime_source_sha = os.environ.get("GHIF_RUNTIME_SOURCE_SHA", "").strip() or ghif_commit
+    if len(runtime_source_sha) != 40 or any(character not in "0123456789abcdef" for character in runtime_source_sha):
+        raise RuntimeError("GHIF_RUNTIME_SOURCE_SHA is not a full commit SHA")
+    api_image = os.environ.get("GHIF_API_IMAGE", "").strip() or None
+    worker_image = os.environ.get("GHIF_WORKER_IMAGE", "").strip() or None
+    if bool(api_image) != bool(worker_image):
+        raise RuntimeError("GHIF_API_IMAGE and GHIF_WORKER_IMAGE must be supplied together")
+
     evidence = {
         "schema_version": 1,
         "result": "passed",
         "integration": "real-local-ghif-voxpipe",
         "ghif_commit": ghif_commit,
-        "voxpipe_commit": "dde55d6ffbeb08ab28448a7826c0f66317e52b07",
+        "ghif_runtime_source_sha": runtime_source_sha,
+        "ghif_api_image": api_image,
+        "ghif_worker_image": worker_image,
+        "voxpipe_commit": voxpipe_commit,
+        "voxpipe_expected_source_sha": expected_voxpipe_commit or None,
         "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
         "fixture": "synthetic-wav",
         "speech_runtime": "local-faster-whisper",
@@ -638,7 +681,7 @@ def write_sanitized_evidence(transcript_characters: int) -> Path:
         ],
         "sensitive_material_included": False,
     }
-    destination = Path(".artifacts") / "local-product-e2e-evidence.json"
+    destination = (output_dir or Path(".artifacts")) / "local-product-e2e-evidence.json"
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     destination.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     destination.chmod(0o600)
