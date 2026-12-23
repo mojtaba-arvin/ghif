@@ -154,8 +154,10 @@
               "enum": [
                 "legacy-agent-policy-v1",
                 "legacy-agent-workflow-v1",
+                "legacy-inspect-v1",
                 "gateway-capabilities-v1",
-                "gateway-capabilities-v2"
+                "gateway-capabilities-v2",
+                "legacy-inspect-preserve-v1"
               ]
             },
             "base_source_path": {

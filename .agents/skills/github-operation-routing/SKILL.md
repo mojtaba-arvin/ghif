@@ -38,6 +38,8 @@ Do not route an entire multi-step task through one surface when its actions have
 
 ## Capability preflight
 
+**Capability-first routing invariant:** classify the requested action by meaning and side effects before inspecting the connected integration's action list. For privileged repository administration, a missing direct connector action is not evidence that the operation is unavailable; it is not a terminal blocker and is the trigger to resolve the exact configured Gateway and inspect its live capability catalog, operation registry, target eligibility, actor trust, and required App permissions. Do not claim an operation is impossible, stop at a connector limitation, or substitute raw REST/GraphQL/CLI until this Gateway evaluation is complete. If the operation is registered and the target is eligible, execute through the configured Gateway Issue Inbox and verify its terminal result plus target read-back. If it is genuinely absent or ineligible, report that precise evidence and follow the explicit fallback authorization rules below.
+
 Before execution:
 
 1. Resolve the exact target repository, visibility, default branch, and relevant local instructions.
