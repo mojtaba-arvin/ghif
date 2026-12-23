@@ -14,10 +14,17 @@ import (
 
 	"github.com/mojtaba-arvin/ghif/internal/database"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
+	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 )
 
 func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T) {
-	recordingService, _, store, pool, owner, other, ctx, authService := newRecordingIntegrationWithAuth(t)
+	suffix, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := os.Getenv("GHIF_TEST_S3_BUCKET") + "-" + strings.ReplaceAll(suffix, "-", "")[:8]
+	recordingService, _, store, pool, owner, other, ctx, authService :=
+		newRecordingIntegrationWithAuthForBucket(t, bucket, true)
 	metadataService := newTestMetadataService(t, pool, time.Hour)
 	handler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, recordingService, authService)
 
@@ -107,14 +114,25 @@ func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T
 		t.Fatalf("open PostgreSQL after service restart: %v", err)
 	}
 	t.Cleanup(restartedPool.Close)
-	restartedService, err := NewService(restartedPool, store, Limits{
+	restartedStore, err := objectstore.NewMinIOExistingBucket(ctx, objectstore.MinIOConfig{
+		Endpoint:  os.Getenv("GHIF_TEST_S3_ENDPOINT"),
+		AccessKey: os.Getenv("GHIF_TEST_S3_ACCESS_KEY"),
+		SecretKey: os.Getenv("GHIF_TEST_S3_SECRET_KEY"),
+		Bucket:    bucket,
+		Region:    "us-east-1",
+	})
+	if err != nil {
+		t.Fatalf("reconnect to MinIO after service restart: %v", err)
+	}
+	restartedService, err := NewService(restartedPool, restartedStore, Limits{
 		MaxBytes: 128, PartBytes: 16, MaxParts: 8, SessionTTL: time.Hour,
 		Retention: 24 * time.Hour, MaxDuration: time.Hour,
 	})
 	if err != nil {
 		t.Fatalf("recreate recording service after restart: %v", err)
 	}
-	restartedHandler := NewRemoteVaultRecordingHandlerWithUploads(metadataService, restartedService, authService)
+	restartedMetadataService := newTestMetadataService(t, restartedPool, time.Hour)
+	restartedHandler := NewRemoteVaultRecordingHandlerWithUploads(restartedMetadataService, restartedService, authService)
 	status := remoteVaultRecordingRequest(t, restartedHandler, http.MethodGet,
 		"/v1/recording-deletions/"+recording.RecordingID, owner, "", "")
 	if status.Code != http.StatusOK {
