@@ -146,9 +146,9 @@ jobs:
             echo "### DUR-001..015 disposable integration results"
             echo "- Ghif source SHA: $(git rev-parse HEAD)"
             echo "- Remote Vault Contract SHA: $(git -C remote-vault-contract rev-parse HEAD)"
-            echo "- Contract profile: `docs/security/DURABILITY_PROFILE.md`"
-            echo "- PostgreSQL image: `postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3`"
-            echo "- MinIO image: `ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9`"
+            printf '%s\n' '- Contract profile: `docs/security/DURABILITY_PROFILE.md`'
+            printf '%s\n' '- PostgreSQL image: `postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3`'
+            printf '%s\n' '- MinIO image: `ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9`'
             echo
             python3 - "$RUNNER_TEMP/durability-vectors.jsonl" <<'PY'
           import json, sys
