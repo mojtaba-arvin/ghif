@@ -14,14 +14,15 @@ This snapshot is reconciled against protected `main` at `a20e4972020bda35cb7dcce
 
 ### Branch lifecycle inventory
 
-The live branch endpoint returned protected `main` plus these four non-default refs. The only open PR is #494; its head branch is listed separately and must be retained until merge.
+The live branch endpoint returned protected `main` plus these three non-default refs. The only open PR is #494; its head branch is listed separately and must be retained until merge.
 
 | Branch | Exact head | Reconciliation | Current disposition |
 |---|---|---|---|
-| `docs/issue-1-refresh-live-roadmap-current` | `2f104c3a43c07049dd37e7dfe4ae5043b37aad3a` | Only `docs/ROADMAP.md` differs. Its branch-exclusive lines are a superseded 2026-12-23 snapshot based on `858d011`; current status and useful evidence are superseded by merged PR #491 and the current main reconciliation. | Gateway GH-005 request #14048 is queued with explicit evidence-backed DISCARD of the obsolete snapshot. Verify terminal outcome and exact ref absence before reporting deletion. |
 | `docs/issue-492-reconcile-current-main-snapshot` | PR #494 live head (see [PR metadata](https://github.com/mojtaba-arvin/ghif/pull/494)) | Documentation-only branch for PR #494, based on the exact pre-merge main baseline. | Preserve until PR #494 passes exact-head checks and merges; then verify whether GitHub removed the ref or retire it through Gateway GH-005. |
 | `test/issue-109-deletion-restart-recovery` | `27217d3960a1cd1a17ee9b5213acc7a4e723a486` | Deletion-restart and crash/restart test files are byte-identical to main. Its older identity-write test is superseded by the stronger error-envelope/request-ID assertions merged in PR #489. | Gateway GH-005 request #14055 submitted as evidence-backed DISCARD. The only open-Issue title/body search match is machine-maintained #287, which Gateway excludes; await terminal result and exact ref absence. |
 | `test/issue-109-verify-deletion-restart-recovery` | `78d3b8a48329e52f5565ca7459fa7d160ef4df9d` | Deletion-restart and crash/restart test files are byte-identical to main; no unique implementation remains. | Gateway GH-005 request #14056 submitted as DELETE with merged replacement PR #489 and exact changed-path blob proofs. The only open-Issue title/body search match is machine-maintained #287, which Gateway excludes; await terminal result and exact ref absence. |
+
+**Completed Gateway cleanup:** request [#14048](https://github.com/mojtaba-arvin/github-agent-gateway/issues/14048) retired `heads/docs/issue-1-refresh-live-roadmap-current` at previous SHA `2f104c3a43c07049dd37e7dfe4ae5043b37aad3a`. GH-005 returned `ok`; the ref DELETE returned HTTP 204 and the exact GET read-back returned 404. The Gateway recorded the operation as history-only DISCARD of the superseded `docs/ROADMAP.md` snapshot. The live branch inventory no longer contains that ref.
 
 The pending-work index #287 is machine-maintained and is not itself a blocker. Do not edit it manually. Do not close #1, #109, #193 or #194 merely to force branch cleanup; their independent product/security/acceptance scopes remain open. The GitHub ref-delete operation is not atomic; Gateway must recheck exact branch/default SHAs, protections, rulesets, open PR/Issue dependencies and active workflows, then verify absence.
 
@@ -40,7 +41,7 @@ The latest recorded multi-architecture GHCR API/worker publication is run [#5138
 
 ### Next verifiable actions
 
-1. Read Gateway GH-005 requests #14048, #14055 and #14056 to terminal results; verify each exact ref is absent before recording cleanup as complete.
+1. Read Gateway GH-005 requests #14055 and #14056 to terminal results; verify both exact refs are absent before recording cleanup as complete.
 2. Complete PR #494's exact-head branch-name, commit-message, documentation and aggregate policy checks; allow Auto Merge only after required checks pass, then read back the merged main SHA and PR state.
 3. Verify whether the PR branch was automatically deleted; if it remains, retire it through Gateway GH-005 with the post-merge exact SHA/default SHA.
 4. Continue native iOS and external contract/provider/operator gates only when their exact owner-controlled evidence is available.
