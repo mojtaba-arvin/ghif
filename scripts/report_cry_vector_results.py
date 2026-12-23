@@ -64,7 +64,7 @@ def parse_go_test_events(lines: Iterable[str]) -> dict[str, str]:
         if not isinstance(event, dict):
             raise ValueError(f"invalid go test event on line {line_number}")
         name, action = event.get("Test"), event.get("Action")
-        if isinstance(name, str) and action in rank:
+        if isinstance(name, str) and isinstance(action, str) and action in rank:
             previous = statuses.get(name)
             if previous is None or rank[action] > rank[previous]:
                 statuses[name] = action
