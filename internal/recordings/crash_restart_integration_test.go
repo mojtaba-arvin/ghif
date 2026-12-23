@@ -152,6 +152,8 @@ func TestCrashChildProcess(t *testing.T) {
 			os.Getenv("GHIF_CRASH_TEST_SESSION_ID"))
 	case "cleanup":
 		err = service.ProcessCleanup(ctx)
+	case "cleanup_recording":
+		err = service.ProcessCleanupForRecording(ctx, os.Getenv("GHIF_CRASH_TEST_SESSION_ID"))
 	default:
 		t.Fatalf("unsupported crash-test operation %q", os.Getenv("GHIF_CRASH_TEST_OPERATION"))
 	}
