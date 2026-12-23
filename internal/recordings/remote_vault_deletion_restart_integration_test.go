@@ -14,7 +14,6 @@ import (
 
 	"github.com/mojtaba-arvin/ghif/internal/database"
 	"github.com/mojtaba-arvin/ghif/internal/objectstore"
-	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 )
 
 func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T) {
