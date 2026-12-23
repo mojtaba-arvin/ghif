@@ -14,6 +14,7 @@ on:
       - "scripts/product_e2e.py"
       - "scripts/voxpipe_fault_proxy.py"
       - "scripts/tests/test_product_dev.py"
+      - "scripts/tests/test_product_e2e.py"
       - "tests/test_product_dev_images.py"
       - "docs/CONTAINERS.md"
       - "docs/LOCAL_DEVELOPMENT.md"
@@ -46,5 +47,7 @@ jobs:
         run: python -m py_compile scripts/product_dev.py scripts/product_e2e.py scripts/voxpipe_fault_proxy.py scripts/check_product_compose_images.py
       - name: Test disposable secrets, OTP handling and tenant mapping
         run: python -m unittest scripts.tests.test_product_dev -v
+      - name: Test local product E2E evidence source pins
+        run: python -m unittest scripts.tests.test_product_e2e -v
       - name: Test immutable GHif image overrides
         run: python -m unittest discover -s tests -p "test_product_dev_images.py" -v
