@@ -86,6 +86,11 @@ func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T
 	if _, err = recordingService.Finalize(ctx, owner.userID, owner.deviceID, session.UploadID); err != nil {
 		t.Fatalf("finalize recording before deletion: %v", err)
 	}
+	// Finalization queues staging-part cleanup. Drain it first so the crash
+	// below targets the recording's source object deletion, not a part object.
+	if err = recordingService.ProcessCleanup(ctx); err != nil {
+		t.Fatalf("cleanup finalized upload parts: %v", err)
+	}
 	var objectKey string
 	if err = pool.QueryRow(ctx, "SELECT object_key FROM recordings WHERE id=$1", recording.RecordingID).Scan(&objectKey); err != nil {
 		t.Fatal(err)
