@@ -8,6 +8,8 @@ on:
       - "internal/recordings/**"
       - "docs/security/CRY_CONFORMANCE_MATRIX.md"
       - "docs/security/REMOTE_VAULT_RECEIPTS.md"
+      - "scripts/report_cry_vector_results.py"
+      - "tests/test_cry_vector_report.py"
       - ".github/workflows/receipt-cursor-conformance.yml"
       - "go.mod"
       - "go.sum"
@@ -72,14 +74,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -p 1 -race -count=1 -run '^(TestRemoteVaultAccountDeletionStoresOnlyKeyedReceiptDigest|TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding|TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited|TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects|TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner|TestRemoteVaultReceiptRateLimitsUseHMACBuckets|TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts|TestRemoteVaultDeletionReceiptTamperingFailsClosed|TestRemoteVaultStatusRateLimitEnforcesNetworkBucket|TestRemoteVaultStatusRateLimitEnforcesGlobalBucket|TestRemoteVaultInvalidReceiptRateLimitEnforcesNetworkAndGlobalBuckets|TestRemoteVaultInvalidReceiptDetectsDistributedGuessing|TestRemoteVaultInvalidReceiptAdaptiveThrottleEscalates|TestRemoteVaultSecurityLogsExcludeReceiptCursorAndClientAddress|TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation|TestMetadataCursorRejectsImplausibleFutureIssuedAt)$' ./internal/identity ./internal/recordings
+          set +e
+          go test -json -p 1 -race -count=1 -run '^(TestRemoteVaultAccountDeletionStoresOnlyKeyedReceiptDigest|TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding|TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited|TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects|TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner|TestRemoteVaultReceiptRateLimitsUseHMACBuckets|TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts|TestRemoteVaultDeletionReceiptTamperingFailsClosed|TestRemoteVaultStatusRateLimitEnforcesNetworkBucket|TestRemoteVaultStatusRateLimitEnforcesGlobalBucket|TestRemoteVaultInvalidReceiptRateLimitEnforcesNetworkAndGlobalBuckets|TestRemoteVaultInvalidReceiptDetectsDistributedGuessing|TestRemoteVaultInvalidReceiptAdaptiveThrottleEscalates|TestRemoteVaultSecurityLogsExcludeReceiptCursorAndClientAddress|TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation|TestMetadataCursorRejectsImplausibleFutureIssuedAt)$' ./internal/identity ./internal/recordings | tee "$RUNNER_TEMP/cry-vectors.jsonl"
+          test_status=$?
+          set -e
           {
-            echo "### CRY implementation evidence"
+            echo "### CRY implementation provenance"
             echo "- Ghif source SHA: $(git rev-parse HEAD)"
             echo "- Remote Vault Contract SHA: $(git -C remote-vault-contract rev-parse HEAD)"
             echo "- Database: disposable PostgreSQL database ghif_cry"
-            echo "- Scope: Go integration tests; not production acceptance or full Kotlin/Swift CRY-vector execution."
+            echo "- Scope: GHif Go implementation tests only; not production acceptance or full Kotlin/Swift CRY-vector execution."
             echo "- Vector mapping: https://github.com/mojtaba-arvin/ghif/blob/$GITHUB_SHA/docs/security/CRY_CONFORMANCE_MATRIX.md"
-            echo
-            cat docs/security/CRY_CONFORMANCE_MATRIX.md
           } >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          python3 scripts/report_cry_vector_results.py "$RUNNER_TEMP/cry-vectors.jsonl" --summary "$GITHUB_STEP_SUMMARY"
+          report_status=$?
+          set -e
+          if [ "$test_status" -ne 0 ] || [ "$report_status" -ne 0 ]; then
+            echo "CRY vector validation failed: go_test=$test_status vector_report=$report_status" >&2
+            exit 1
+          fi
