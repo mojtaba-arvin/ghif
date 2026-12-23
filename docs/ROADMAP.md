@@ -1,24 +1,25 @@
-## Current live snapshot — 2026-12-23 (protected main)
+## Current live snapshot — 2026-12-23 (pre-merge main baseline)
 
-This snapshot is reconciled against protected `main` at `a20e4972020bda35cb7dcce130f5ed53a7b3705c`. The runtime implementation baseline is the merged PR #489 tree at `c60ea70b342587c7c72af35298e26ef895652a1f`; the two later commits changed only README/Roadmap documentation. This section supersedes earlier live snapshots; historical evidence below is retained for audit only.
+This snapshot is reconciled against protected `main` at `a20e4972020bda35cb7dcce130f5ed53a7b3705c`, the exact base of the documentation-only PR #494. The runtime implementation baseline is the merged PR #489 tree at `c60ea70b342587c7c72af35298e26ef895652a1f`; PR #494 advances documentation only, not runtime code. The SHA in this snapshot is therefore the pre-merge main baseline, not a claim that the resulting PR merge commit will retain the same SHA. This section supersedes earlier live snapshots; historical evidence below is retained for audit only.
 
 ### Repository and automation state
 
 - Default branch: protected `main`, exact SHA `a20e4972020bda35cb7dcce130f5ed53a7b3705c`.
-- Open PRs: none.
+- Open PRs: one, documentation PR [#494](https://github.com/mojtaba-arvin/ghif/pull/494), with Auto Merge enabled and exact-head validation pending.
 - Open Issues: 13 total — 12 project/acceptance Issues plus machine-maintained pending-work index #287. #492 is open again because its merged snapshot did not match the latest live main SHA and branch inventory. #287 is a read-only machine state index, not project backlog.
-- Last completed main pending-work refresh: [run #51406820041](https://github.com/mojtaba-arvin/ghif/actions/runs/51406820041) passed on this exact main SHA. The refresh triggered by reopening #492 is [run #51414381809](https://github.com/mojtaba-arvin/ghif/actions/runs/51414381809), queued at this audit; do not claim its completion until it is read back terminal.
+- Latest completed main pending-work refresh: [run #51414486171](https://github.com/mojtaba-arvin/ghif/actions/runs/51414486171) passed on this main baseline. The refresh triggered by reopening #492, [run #51414381809](https://github.com/mojtaba-arvin/ghif/actions/runs/51414381809), also passed.
 - Gateway pin: 0.3.3 at immutable source `8b0b156156411db9cc4ba964e71cbe420a0dc75a`; target config, Skill lock and pinned Gateway `VERSION` agree. The configured public Gateway is `mojtaba-arvin/github-agent-gateway`.
 - Gateway GH-022 qualification for target `mojtaba-arvin/ghif` returned terminal `ok` in [Gateway Issue #13948](https://github.com/mojtaba-arvin/github-agent-gateway/issues/13948), verifying the exact target and App installation/permission set. This qualification is read-only and does not itself authorize a deletion.
 - Gateway GH-005 request [#14048](https://github.com/mojtaba-arvin/github-agent-gateway/issues/14048) is queued for the superseded roadmap ref. No branch deletion is claimed until a terminal result and exact-ref absence read-back are available.
 
 ### Branch lifecycle inventory
 
-The live branch endpoint returned protected `main` plus these three non-default refs. There are no open PR heads.
+The live branch endpoint returned protected `main` plus these four non-default refs. The only open PR is #494; its head branch is listed separately and must be retained until merge.
 
 | Branch | Exact head | Reconciliation | Current disposition |
 |---|---|---|---|
 | `docs/issue-1-refresh-live-roadmap-current` | `2f104c3a43c07049dd37e7dfe4ae5043b37aad3a` | Only `docs/ROADMAP.md` differs. Its branch-exclusive lines are a superseded 2026-12-23 snapshot based on `858d011`; current status and useful evidence are superseded by merged PR #491 and the current main reconciliation. | Gateway GH-005 request #14048 is queued with explicit evidence-backed DISCARD of the obsolete snapshot. Verify terminal outcome and exact ref absence before reporting deletion. |
+| `docs/issue-492-reconcile-current-main-snapshot` | `23f0f86a79d46bcd486e77612f77b861f690d10f` | Documentation-only branch for PR #494, based on the exact pre-merge main baseline. | Preserve until PR #494 passes exact-head checks and merges; then verify whether GitHub removed the ref or retire it through Gateway GH-005. |
 | `test/issue-109-deletion-restart-recovery` | `27217d3960a1cd1a17ee9b5213acc7a4e723a486` | Deletion-restart and crash/restart test files are byte-identical to main. Its older identity-write test is superseded by the stronger error-envelope/request-ID assertions merged in PR #489. | Gateway GH-005 request #14055 submitted as evidence-backed DISCARD. The only open-Issue title/body search match is machine-maintained #287, which Gateway excludes; await terminal result and exact ref absence. |
 | `test/issue-109-verify-deletion-restart-recovery` | `78d3b8a48329e52f5565ca7459fa7d160ef4df9d` | Deletion-restart and crash/restart test files are byte-identical to main; no unique implementation remains. | Gateway GH-005 request #14056 submitted as DELETE with merged replacement PR #489 and exact changed-path blob proofs. The only open-Issue title/body search match is machine-maintained #287, which Gateway excludes; await terminal result and exact ref absence. |
 
@@ -39,9 +40,9 @@ The latest recorded multi-architecture GHCR API/worker publication is run [#5138
 
 ### Next verifiable actions
 
-1. Read Gateway GH-005 request #14048 to a terminal result and verify the exact roadmap ref is absent before changing its disposition in this document.
-2. Keep the two Issue #109 test refs while their branch/SHA identities remain in open Issues #109/#193/#194; resolve those references only when the associated acceptance work is genuinely complete.
-3. Validate this README/Roadmap/conformance correction through a normal Issue-linked PR, then read back exact merged main and the refreshed pending-work index.
+1. Read Gateway GH-005 requests #14048, #14055 and #14056 to terminal results; verify each exact ref is absent before recording cleanup as complete.
+2. Complete PR #494's exact-head branch-name, commit-message, documentation and aggregate policy checks; allow Auto Merge only after required checks pass, then read back the merged main SHA and PR state.
+3. Verify whether the PR branch was automatically deleted; if it remains, retire it through Gateway GH-005 with the post-merge exact SHA/default SHA.
 4. Continue native iOS and external contract/provider/operator gates only when their exact owner-controlled evidence is available.
 ---
 
