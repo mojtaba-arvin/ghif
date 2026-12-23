@@ -21,7 +21,7 @@ class DurabilityConformanceWorkflowTests(unittest.TestCase):
 
         self.assertNotRegex(
             workflow,
-            r'(?m)^\\s*echo "[^"\\n]*`',
+            r'(?m)^\s*echo "[^"\n]*`',
             "Markdown backticks inside double-quoted echo strings execute as shell substitutions.",
         )
 
