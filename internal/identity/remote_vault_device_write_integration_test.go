@@ -87,9 +87,38 @@ func TestRemoteVaultDeviceWritesAreIdempotentAndUserScoped(t *testing.T) {
 	shortKey := remoteVaultDeviceRequest(handler, http.MethodPost, "/v1/devices", tokens.AccessToken, "short", body)
 	invalidPlatform := remoteVaultDeviceRequest(handler, http.MethodPost, "/v1/devices", tokens.AccessToken,
 		"remote-vault-device-invalid-platform", `{"client_device_id":"invalid-platform-device","platform":"windows-phone"}`)
-	for name, response := range map[string]*httptest.ResponseRecorder{"missing key": missingKey, "short key": shortKey, "invalid platform": invalidPlatform} {
-		if response.Code != http.StatusBadRequest {
-			t.Errorf("%s status=%d body=%s", name, response.Code, response.Body.String())
+	unauthenticated := remoteVaultDeviceRequest(handler, http.MethodPost, "/v1/devices", "", "", body)
+	for name, testCase := range map[string]struct {
+		response   *httptest.ResponseRecorder
+		statusCode int
+		errorCode  string
+	}{
+		"unauthenticated": {unauthenticated, http.StatusUnauthorized, "UNAUTHENTICATED"},
+		"missing key":     {missingKey, http.StatusBadRequest, "INVALID_REQUEST"},
+		"short key":       {shortKey, http.StatusBadRequest, "INVALID_REQUEST"},
+		"invalid platform": {invalidPlatform, http.StatusBadRequest, "INVALID_REQUEST"},
+	} {
+		response := testCase.response
+		if response.Code != testCase.statusCode {
+			t.Errorf("%s status=%d want=%d body=%s", name, response.Code, testCase.statusCode, response.Body.String())
+			continue
+		}
+		var envelope struct {
+			Error struct {
+				Code      string `json:"code"`
+				Message   string `json:"message"`
+				Retryable bool   `json:"retryable"`
+				RequestID string `json:"request_id"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+			t.Errorf("%s error envelope: %v body=%s", name, err, response.Body.String())
+			continue
+		}
+		if envelope.Error.Code != testCase.errorCode || envelope.Error.Message == "" ||
+			envelope.Error.Retryable || envelope.Error.RequestID == "" ||
+			response.Header().Get("X-Request-Id") != envelope.Error.RequestID {
+			t.Errorf("%s invalid error envelope: %+v headers=%v", name, envelope.Error, response.Header())
 		}
 	}
 
