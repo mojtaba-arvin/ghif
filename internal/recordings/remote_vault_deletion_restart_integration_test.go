@@ -105,7 +105,7 @@ func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T
 	}
 	// Crash the cleanup worker after MinIO has deleted the object but before
 	// PostgreSQL records the cleanup job as succeeded.
-	runCrashChildOperation(t, "cleanup_recording", bucket, owner.userID, owner.deviceID, recording.RecordingID, "",
+	runCrashChildRecordingCleanup(t, bucket, owner.userID, owner.deviceID, recording.RecordingID,
 		"after_cleanup_object_delete")
 	if _, err = store.Head(ctx, objectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
 		t.Fatalf("source object after interrupted cleanup: %v", err)
