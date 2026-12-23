@@ -62,8 +62,10 @@ Unit/config tests cover strict token typing and parsing, key-set validation, act
 These checks do not prove an external JWKS refresh protocol, production key custody, operator rollout timing, compromise response timing, or independent acceptance of this local-key-set profile. Keep Ghif issue #192 and Remote Vault contract gate #18 open until the complete IDN-001..014 matrix, exact-head live evidence, operational key-lifecycle review and upstream profile acceptance are recorded. Do not claim stable Remote Vault v1 conformance from this implementation slice.
 
 
-## Current-main evidence overlay — 2026-12-13
+## Current-main evidence overlay — 2026-12-23
 
-Ghif current main is `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`. Exact-current-main disposable adapter run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed Kotlin 50/50 and Swift 50/50 applicable cases, including AUTH-001..003, SESS-001..002 and DEV-001..010.
+Ghif protected `main` at this audit is `1580db70a738ab0e6575dee99f4974f40a99bc48`. The latest exact-main IDN-001..014 Go integration workflow [#51307611960](https://github.com/mojtaba-arvin/ghif/actions/runs/51307611960) passed on source SHA `d3b3015ee10a0e69b6e9a1b46a75d39d7289c9f9` using the pinned PostgreSQL image and Remote Vault Contract profile. The only change after that tested SHA was documentation-only PR #470; the identity runtime tree is unchanged.
 
-Neither run executes IDN-001..014. The local-key-set trust profile remains subject to independent contract gate #18 acceptance, and production rollout/cache freshness, revocation propagation, key retirement and emergency invalidation timing remain operator evidence requirements.
+The latest live Kotlin/Swift adapter baseline remains green in [run #51301065119](https://github.com/mojtaba-arvin/ghif/actions/runs/51301065119). Later PR #462 changed CRY reporting/tests, while PRs #467, #469 and #470 changed documentation/CI only; none changed the identity runtime implementation.
+
+IDN-007 remains PARTIAL because remote JWKS refresh/cache is not implemented. IDN-012 remains N/A pending independent acceptance of the out-of-band local-key-set profile or a decision to implement trusted JWKS. IDN-013 still requires measured multi-replica rollout, cache freshness, revocation propagation, key retirement and emergency invalidation bounds. The local-key-set trust profile remains subject to independent Remote Vault Contract gate #18 acceptance; no production issuer or stable-v1 identity acceptance is implied.
