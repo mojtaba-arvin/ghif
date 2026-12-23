@@ -35,6 +35,11 @@ class CommitMessageTests(unittest.TestCase):
         )
         self.assertIsNone(validate_commit_message(message))
 
+    def test_allows_ios_platform_name_in_summary(self) -> None:
+        self.assertIsNone(
+            validate_commit_message("docs(roadmap): refresh native iOS integration status")
+        )
+
     def test_allows_remote_vault_product_name_in_summary(self) -> None:
         self.assertIsNone(
             validate_commit_message(
