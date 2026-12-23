@@ -1,17 +1,19 @@
 package recordings
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mojtaba-arvin/ghif/internal/database"
+	"github.com/mojtaba-arvin/ghif/internal/objectstore"
 )
 
 func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T) {
@@ -93,8 +95,8 @@ func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T
 	if err = recordingService.ProcessCleanup(ctx); err != nil {
 		t.Fatalf("process local deletion cleanup: %v", err)
 	}
-	if _, err = store.Head(ctx, objectKey); err == nil {
-		t.Fatal("source object still exists after successful local cleanup")
+	if _, err = store.Head(ctx, objectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
+		t.Fatalf("source object after successful local cleanup: %v", err)
 	}
 
 	// A new service instance and PostgreSQL pool model an API/worker restart.
@@ -134,5 +136,4 @@ func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T
 		t.Fatalf("cross-owner deletion status after restart=%d body=%s, want 404",
 			crossOwner.Code, crossOwner.Body.String())
 	}
-	_ = bytes.MinRead
 }
