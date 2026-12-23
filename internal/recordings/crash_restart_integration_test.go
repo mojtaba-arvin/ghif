@@ -152,6 +152,8 @@ func TestCrashChildProcess(t *testing.T) {
 			os.Getenv("GHIF_CRASH_TEST_SESSION_ID"))
 	case "cleanup":
 		err = service.ProcessCleanup(ctx)
+	case "cleanup_recording":
+		err = service.ProcessCleanupForRecording(ctx, os.Getenv("GHIF_CRASH_TEST_RECORDING_ID"))
 	default:
 		t.Fatalf("unsupported crash-test operation %q", os.Getenv("GHIF_CRASH_TEST_OPERATION"))
 	}
@@ -211,15 +213,26 @@ func runCrashChild(t *testing.T, bucket, userID, deviceID, sessionID, partHash, 
 
 func runCrashChildOperation(t *testing.T, operation, bucket, userID, deviceID, sessionID, partHash, crashPoint string) {
 	t.Helper()
+	runCrashChildOperationWithRecordingID(t, operation, bucket, userID, deviceID, sessionID, "", partHash, crashPoint)
+}
+
+func runCrashChildRecordingCleanup(t *testing.T, bucket, userID, deviceID, recordingID, crashPoint string) {
+	t.Helper()
+	runCrashChildOperationWithRecordingID(t, "cleanup_recording", bucket, userID, deviceID, "", recordingID, "", crashPoint)
+}
+
+func runCrashChildOperationWithRecordingID(t *testing.T, operation, bucket, userID, deviceID, sessionID, recordingID, partHash, crashPoint string) {
+	t.Helper()
 	values := map[string]string{
-		"GHIF_CRASH_CHILD":           "1",
-		"GHIF_CRASH_TEST_OPERATION":  operation,
-		"GHIF_CRASH_TEST_BUCKET":     bucket,
-		"GHIF_CRASH_TEST_USER_ID":    userID,
-		"GHIF_CRASH_TEST_DEVICE_ID":  deviceID,
-		"GHIF_CRASH_TEST_SESSION_ID": sessionID,
-		"GHIF_CRASH_TEST_PART_HASH":  partHash,
-		"GHIF_CRASH_POINT":           crashPoint,
+		"GHIF_CRASH_CHILD":             "1",
+		"GHIF_CRASH_TEST_OPERATION":    operation,
+		"GHIF_CRASH_TEST_BUCKET":       bucket,
+		"GHIF_CRASH_TEST_USER_ID":      userID,
+		"GHIF_CRASH_TEST_DEVICE_ID":    deviceID,
+		"GHIF_CRASH_TEST_SESSION_ID":   sessionID,
+		"GHIF_CRASH_TEST_RECORDING_ID": recordingID,
+		"GHIF_CRASH_TEST_PART_HASH":    partHash,
+		"GHIF_CRASH_POINT":             crashPoint,
 	}
 	command := exec.Command(os.Args[0], "-test.run=^TestCrashChildProcess$")
 	command.Env = replaceTestEnvironment(os.Environ(), values)
