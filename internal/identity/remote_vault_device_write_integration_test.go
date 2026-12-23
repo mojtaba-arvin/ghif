@@ -93,9 +93,9 @@ func TestRemoteVaultDeviceWritesAreIdempotentAndUserScoped(t *testing.T) {
 		statusCode int
 		errorCode  string
 	}{
-		"unauthenticated": {unauthenticated, http.StatusUnauthorized, "UNAUTHENTICATED"},
-		"missing key":     {missingKey, http.StatusBadRequest, "INVALID_REQUEST"},
-		"short key":       {shortKey, http.StatusBadRequest, "INVALID_REQUEST"},
+		"unauthenticated":  {unauthenticated, http.StatusUnauthorized, "UNAUTHENTICATED"},
+		"missing key":      {missingKey, http.StatusBadRequest, "INVALID_REQUEST"},
+		"short key":        {shortKey, http.StatusBadRequest, "INVALID_REQUEST"},
 		"invalid platform": {invalidPlatform, http.StatusBadRequest, "INVALID_REQUEST"},
 	} {
 		response := testCase.response
