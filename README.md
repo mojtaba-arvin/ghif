@@ -1,44 +1,20 @@
 # Ghif
 
-## Live repository snapshot — 2026-12-23 (pre-merge main baseline)
+## Live repository snapshot — 2026-12-24 (post-PR #495 audit)
 
-- **Main baseline:** `cd380c340cd85ce304c6a6a30a7783e35f10ed6f`, the exact base of documentation PR #495. The runtime implementation baseline remains the merged PR #489 tree at `c60ea70b342587c7c72af35298e26ef895652a1f`; the three commits since that runtime merge are documentation-only (README, Roadmap and live Remote Vault conformance note).
-- **Pull requests:** one open documentation PR, [#495](https://github.com/mojtaba-arvin/ghif/pull/495). Auto Merge is held until PR #495's exact-head required checks pass; all GH-005 branch deletions are now terminal successes.
-- **Branches:** one non-default ref remains, the active PR #495 branch. All three stale roadmap/test branches have now been removed through Gateway with successful DELETE and exact-ref read-back evidence.
-- **Issues:** 13 open, including machine-maintained pending-work index #287 (12 project/acceptance Issues). Issue #492 remains open until PR #495 merges, the post-merge main/branch inventory is read back, and the final pending-work index refresh passes.
-- **Automation and Gateway:** a successful main pending-work refresh is [run #51419149850](https://github.com/mojtaba-arvin/ghif/actions/runs/51419149850); a later refresh after the latest audit changes, [run #51419439251](https://github.com/mojtaba-arvin/ghif/actions/runs/51419439251), also passed. Gateway GH-022 qualification [#13948](https://github.com/mojtaba-arvin/github-agent-gateway/issues/13948) passed for pinned Gateway 0.3.3 and the exact GHif installation. Final cleanup request [#14080](https://github.com/mojtaba-arvin/github-agent-gateway/issues/14080) also completed with status `ok` (DELETE HTTP 204; exact GET read-back HTTP 404).
-- **Completed Gateway cleanup:** [#14048](https://github.com/mojtaba-arvin/github-agent-gateway/issues/14048) removed the superseded roadmap branch; [#14074](https://github.com/mojtaba-arvin/github-agent-gateway/issues/14074) removed the superseded deletion-test branch; [#14080](https://github.com/mojtaba-arvin/github-agent-gateway/issues/14080) removed the final verification-test branch. All three returned DELETE HTTP 204 and exact-ref GET read-back HTTP 404. Earlier attempts #14055/#14056 were rejected before mutation because Issue #492's body contained branch tokens; retries #14063/#14064 safely rejected stale default SHA after PR #494 advanced main. No data loss or unverified deletion is claimed.
-- **Native product acceptance:** #306/#310/#433 remain open for the iOS-owned OTP fixture/Docker Desktop path and the complete native upload, transcript, restart and sanitized-evidence flow. No additional GHif OTP handler change is justified without new backend-specific evidence.
-- **Remote Vault and external gates:** #99/#109 and #192/#193/#194 remain separate draft-contract, security and durability acceptance gates. #68 requires authoritative provider erasure, off-host backup expiry and legal-hold evidence; #91 requires an operator-controlled deployment, owner-managed credentials and test-tenant mapping. These are not completed by local CI.
-- **Distribution:** the latest recorded API/worker GHCR publication is run [#51387304401](https://github.com/mojtaba-arvin/ghif/actions/runs/51387304401), built from runtime source `c60ea70b342587c7c72af35298e26ef895652a1f`, not a new build of documentation-only main `cd380c3`. No GitHub Release, product SemVer release or production deployment is claimed.
+This is an audit snapshot of protected `main` at `3d9c29f1ffa1fc85686d0040e15fa6c6b0b11c9f`, the squash-merge commit for PR #495 and the exact base of this documentation-only follow-up. The runtime implementation baseline remains merged PR #489 at `c60ea70b342587c7c72af35298e26ef895652a1f`; PR #495 and this follow-up change documentation only.
 
-The canonical dependency-ordered status and historical evidence are maintained in [the delivery roadmap](docs/ROADMAP.md).
+- **Pull requests:** At the audit read before this follow-up PR was opened, there were zero open PRs. PR #495 is merged at `3d9c29f1ffa1fc85686d0040e15fa6c6b0b11c9f`; its source branch was automatically deleted.
+- **Branches:** The live branch endpoint returned only protected `main`; no non-default branch remained at the audit baseline. The three historical refs were retired through Gateway GH-005: #14048, #14074 and #14080 each returned terminal `ok`, DELETE HTTP 204 and exact-ref GET HTTP 404.
+- **Issues:** The audit baseline had 12 open Issues: 11 project/acceptance Issues plus the machine-maintained `bootstrap:state` index #287. Issue #492 was reopened after this audit found that the merged README/Roadmap snapshot still described PR #495 and its branch as open. Close #492 only after this focused correction merges and the post-merge inventory and pending-work refresh are verified. The #287 body is workflow-owned and must not be edited manually.
+- **Pending-work automation:** Main refresh [run #51420596902](https://github.com/mojtaba-arvin/ghif/actions/runs/51420596902) completed successfully on `3d9c29f1ffa1fc85686d0040e15fa6c6b0b11c9f`. Verify the event-triggered refresh after this follow-up merges and #492 closes.
+- **Gateway:** The configured public Gateway is `mojtaba-arvin/github-agent-gateway`, pinned to 0.3.3 at `8b0b156156411db9cc4ba964e71cbe420a0dc75a`. Exact-target GH-022 qualification passed in Gateway #13948. The three GH-005 branch cleanups above have verified terminal results and read-backs.
+- **Native product acceptance:** #433/#306/#310 remain open for the cross-repository native iOS flow. The latest inspected iOS Product E2E [run #50591806656](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50591806656), attempt 2, timed out on the local OTP challenge after service readiness; the sanitized Docker/Compose diagnostics were themselves incomplete. This does not identify a Ghif handler or database defect. Reproduce against exact pins and make no speculative OTP runtime change without backend-specific evidence.
+- **Remote Vault and security:** #99/#109 remain optional draft-contract adapter acceptance gates; #192/#193 remain independent identity/receipt-security gates; #194 remains the independent durability/production-operations gate. The pinned contract is draft `1.0.0-draft.7`, not stable v1.
+- **Provider/operator evidence:** #68 requires authoritative provider erasure, off-host backup-expiry and legal-hold evidence. #91 requires an operator-controlled Ghif/VoxPipe deployment, owner-managed credentials and a dedicated test-tenant mapping. Local CI does not satisfy these requirements.
+- **Distribution:** The latest recorded API/worker GHCR publication is [run #51387304401](https://github.com/mojtaba-arvin/ghif/actions/runs/51387304401), built from runtime source `c60ea70b342587c7c72af35298e26ef895652a1f`. No SemVer product release, GitHub Release or production deployment is claimed.
 
-Ghif is a self-hostable Go modular-monolith backend/control plane. It owns identity, devices, recording metadata and lifecycle, object-storage coordination and optional durable processing orchestration.
-
-Android and iOS remain independent clients. VoxPipe remains an independently deployable audio-processing engine; Ghif will integrate with it only through its documented versioned public Consumer API. No mobile implementation details or Ghif account/device business logic belong in VoxPipe.
-
-## Current implementation status
-
-Merged on protected `main`:
-
-- Go modular-monolith HTTP API, structured logging, health/readiness endpoints and graceful shutdown.
-- PostgreSQL connection pooling, ordered migrations and MinIO/S3-compatible object storage.
-- Phone identity, OTP challenges, sessions/refresh-token rotation and device registry.
-- Authenticated, bounded, resumable recording uploads, SHA-256 verification, lifecycle state and cleanup ledger (#18).
-- Independent RIFF/WAVE PCM validation, verified media metadata and authenticated owner/device-scoped streaming retrieval (#34/#35).
-- Durable processing jobs/outbox, lease-fenced worker, storage-backed verified media and atomic enqueue; tenant-scoped VoxPipe OIDC and optional worker runtime (#19, #45, #67).
-- Receipt-based account deletion, immediate session/device revocation, retention holds and truthful `provider_pending` / `retention_exception` states (#46/#68).
-- Signed append-only deletion tombstone register, verification CLI, restore-time reconciliation/apply, signed receipt, API/worker startup fence and disposable PostgreSQL/MinIO restore drill (#88/#194). The drill proves local recovery behavior, not production RPO/RTO or provider-side erasure.
-- First-party identity authorization matrix for Remote Vault's configured-key-set deployment (#192): PR #276 adds bearer-claim, scope, session-revocation and subject/device-isolation coverage; PR #278 adds missing-kid, HS256, alg=none and duplicate Authorization-header rejection. PostgreSQL-backed Go/race/Compose tests passed in #49142399048; live Kotlin/Swift adapter conformance passed 50/50 each against four disposable identities in #49140356365 and #49142399039. Production trust-profile acceptance remains open.
-- Non-root API/worker images, default local Compose stack, multi-architecture `linux/amd64` and `linux/arm64` GHCR publication, SBOM, provenance and GitHub attestations (#71).
-- Versioned mobile auth/device API v1.0.0 is complete (#174): backend route/schema validation and Android/iOS stable consumer pins are merged. Identity remains disabled by default; production SMS credentials and activation are operator-managed, not implementation acceptance.
-- Privacy-minimized mobile telemetry v1.0.0 is complete (#175): authenticated ingestion, idempotency, retention, account-deletion purge, KPI projections, operator-protected reporting, bounded Android/iOS queues and exact-version consumer conformance are merged. Production activation remains opt-in and isolated from recording/import; store installs and provider-receipted APNs/FCM delivery remain separate authoritative sources.
-- `ghif.brand-profile/v1` schema, immutable ZIP digest semantics, safe archive validation and publication-readiness checks. Android consumes the profile/archive with synthetic CI evidence (#208).
-
-These are implementation and CI results, not claims of production deployment, external provider acceptance, mobile-store publication or production certification.
-
-## Outstanding acceptance gates
+This snapshot is anchored to the audited source SHA rather than attempting to embed the self-referential SHA of its own eventual merge commit. The follow-up remains documentation-only and does not change the runtime baseline.
 
 The canonical, continuously reconciled task list and evidence are in [the delivery roadmap](docs/ROADMAP.md). The principal remaining gates are:
 
