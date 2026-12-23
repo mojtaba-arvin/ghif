@@ -1,5 +1,15 @@
 # Ghif
 
+## Live repository snapshot — 2026-12-23 (post-PR #462)
+
+Protected `main` is `a455bfb2ed4ada9005e3d9d13c75aafdacae401b`. PR [#462](https://github.com/mojtaba-arvin/ghif/pull/462) merged by squash after the exact updated head `c57abbaa02a7942f6221b35fcb1ee30acd015088` passed pinned PostgreSQL-backed CRY receipt/cursor conformance ([run #51301828094](https://github.com/mojtaba-arvin/ghif/actions/runs/51301828094)) and the complete Pull Request Policy ([run #51301828141](https://github.com/mojtaba-arvin/ghif/actions/runs/51301828141)). The merged change adds explicit PASS/FAIL/SKIP reporting for the CRY-001..016 GHif implementation mappings; it does not close external/operational acceptance.
+
+PR [#464](https://github.com/mojtaba-arvin/ghif/pull/464) also merged. Its tested head and merge commit have identical tree SHA `597bf974fb498d85692c300132c10c8e01e5c515`; exact-head Identity conformance and Kotlin/Swift adapter checks passed. Fresh live Kotlin/Swift conformance on the then-current `main` passed in [run #51301065119](https://github.com/mojtaba-arvin/ghif/actions/runs/51301065119).
+
+The post-merge branch inventory contains only protected `main`; no GHif PR is open and the #462 branch was automatically deleted. Pending-work index refresh [#51303235970](https://github.com/mojtaba-arvin/ghif/actions/runs/51303235970) passed on the exact current main SHA. Multi-architecture GHCR publication [#51303229713](https://github.com/mojtaba-arvin/ghif/actions/runs/51303229713) is in progress; it is not yet a completed publication or a SemVer/GitHub Release.
+
+Keep #68/#91 as provider/operator evidence gates; #99/#109/#192/#193/#194 as optional Remote Vault contract/security/durability acceptance; and #433/#306/#310 as native iOS product acceptance. Passing GHif implementation CI does not establish provider erasure, off-host backup expiry, production RPO/RTO, stable Remote Vault v1, native iOS acceptance, app-store publication or production deployment. Issue #287 remains the machine-maintained pending-work index.
+
 Ghif is a self-hostable Go modular-monolith backend/control plane. It owns identity, devices, recording metadata and lifecycle, object-storage coordination and optional durable processing orchestration.
 
 Android and iOS remain independent clients. VoxPipe remains an independently deployable audio-processing engine; Ghif will integrate with it only through its documented versioned public Consumer API. No mobile implementation details or Ghif account/device business logic belong in VoxPipe.
