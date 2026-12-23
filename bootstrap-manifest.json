@@ -10,7 +10,7 @@
   "bootstrap": {},
   "gateway": {
     "repository": "mojtaba-arvin/github-agent-gateway",
-    "commit": "3a4c433942f0f35d253efb3114a7ec351d3f075b",
+    "commit": "8b0b156156411db9cc4ba964e71cbe420a0dc75a",
     "enabled_task_types": [
       "inspect",
       "test",
@@ -34,15 +34,15 @@
     "repository_id": 1485549376,
     "app_id": 6081322,
     "visibility": "public",
-    "skill_version": "0.2.0",
+    "skill_version": "0.3.3",
     "child_bundle": {
       "status": "INSTALLED_QUALIFIED",
-      "source_commit": "3a4c433942f0f35d253efb3114a7ec351d3f075b",
-      "skill_version": "0.2.0",
+      "source_commit": "8b0b156156411db9cc4ba964e71cbe420a0dc75a",
+      "skill_version": "0.3.3",
       "files": {
         ".github/agent-capabilities.md": "9c9652b18fd42c71d81a387fa2f33fb6f973c1d129765cb39a251fcf2c189991",
-        ".github/agent-gateway-skill.json": "5090871cfd01a4a02911f8fc1d5a59648dbb02a8417e77ebed47215aebc50766",
-        ".github/agent-gateway.json": "d55ef3b52742f632ba9c8590d1c0ff48d6e6a29a403b39508ad3ea994b43196e"
+        ".github/agent-gateway-skill.json": "7ab0616614e8103cce6a245ae330fc377839827594fb195559e9f52103f89e74",
+        ".github/agent-gateway.json": "5dc7bbf5bdae368beb23a524339ea3d23681d887e21ad46b577bf63ef858082b"
       }
     }
   },
@@ -55,8 +55,8 @@
     "evidence": {
       "gateway_child_read_only_qualification": {
         "status": "GATEWAY_INSTANCE_QUALIFIED",
-        "gateway_ref": "3a4c433942f0f35d253efb3114a7ec351d3f075b",
-        "gateway_skill_version": "0.2.0",
+        "gateway_ref": "8b0b156156411db9cc4ba964e71cbe420a0dc75a",
+        "gateway_skill_version": "0.3.3",
         "target_repository_id": 1478773767,
         "installation_id": 189590100,
         "app_id": 6081322,
@@ -64,7 +64,7 @@
           "metadata": "read",
           "contents": "read"
         },
-        "attestation_sha256": "58afcee29d771920f4315b9917015e69c0d053558f43636e29883cef2c5463ae"
+        "attestation_sha256": "62b08c7ba03bcc0702720c7af098c2cda873a206ef4d786c17863ebf4018d1ee"
       }
     }
   },
@@ -85,9 +85,9 @@
     "components": {
       "github-repository-bootstrap": {
         "repository": "mojtaba-arvin/github-repository-bootstrap",
-        "version": "0.2.11",
+        "version": "0.2.25",
         "channel": "stable",
-        "commit": "9aa3abcc471951965655fdf8c7ce7956b0830350",
+        "commit": "7d5c3fd57d4207b34ccaf002ae3140508101d24c",
         "contracts": {
           "manifest_schemas": [
             2
@@ -96,9 +96,9 @@
       },
       "github-agent-gateway": {
         "repository": "mojtaba-arvin/github-agent-gateway",
-        "version": "0.2.0",
+        "version": "0.3.3",
         "channel": "stable",
-        "commit": "3a4c433942f0f35d253efb3114a7ec351d3f075b",
+        "commit": "8b0b156156411db9cc4ba964e71cbe420a0dc75a",
         "contracts": {
           "request_protocol": "gateway-request:v1",
           "task_contract": "task-v1",
@@ -124,7 +124,7 @@
       },
       ".agents/skills/branch-lifecycle/SKILL.md": {
         "owner": "bootstrap-managed",
-        "sha256": "23f4def8c6ede371a209bb9ee36ded75cd15e54535750590efef3d34e57a5e8f",
+        "sha256": "9d61e3049fa06eb3e72f38cf97075f540da1eedd77c58b5b382d49d7b0c42c25",
         "source_path": ".agents/skills/branch-lifecycle/SKILL.md"
       },
       ".agents/skills/branch-lifecycle/references/branch-disposition-playbook.md": {
@@ -194,7 +194,7 @@
       },
       ".agents/skills/github-operation-routing/SKILL.md": {
         "owner": "bootstrap-managed",
-        "sha256": "b9020bcc65ef73e1aef3a6835d8318337197d26cae59b3c558171be9a93b3ffc",
+        "sha256": "bd473519e66234263dc30d9e5433a484f57d8b2d638b53ca16396d046757a161",
         "source_path": ".agents/skills/github-operation-routing/SKILL.md"
       },
       ".agents/skills/issue-creation-decision/SKILL.md": {
@@ -288,11 +288,11 @@
       },
       ".github/agent-gateway-skill.json": {
         "owner": "externally-managed",
-        "sha256": "5090871cfd01a4a02911f8fc1d5a59648dbb02a8417e77ebed47215aebc50766"
+        "sha256": "7ab0616614e8103cce6a245ae330fc377839827594fb195559e9f52103f89e74"
       },
       ".github/agent-gateway.json": {
         "owner": "externally-managed",
-        "sha256": "d55ef3b52742f632ba9c8590d1c0ff48d6e6a29a403b39508ad3ea994b43196e"
+        "sha256": "5dc7bbf5bdae368beb23a524339ea3d23681d887e21ad46b577bf63ef858082b"
       },
       ".github/agent-policy.json": {
         "owner": "bootstrap-managed",
@@ -347,7 +347,7 @@
       },
       "docs/architecture/adoption-execution-contract.md": {
         "owner": "bootstrap-managed",
-        "sha256": "c45faad54fbff9a29dce8bcb57ce1b5ef4a24996d44fdd646a7f7d5c4a411bf9",
+        "sha256": "05f0ee4fd47c9d8afa66c3f32fd88179afa8261048ef2248ea67cc4c9ecbbeeb",
         "source_path": "docs/architecture/adoption-execution-contract.md"
       },
       "docs/architecture/agent-skill-host-compatibility.md": {
@@ -493,7 +493,7 @@
       },
       ".agents/skills/ci-optimization/references/actionlint-concurrency-queue.md": {
         "owner": "bootstrap-managed",
-        "sha256": "748fa562372c50a895554ef8ee1d249539423319a915d45dfddf6b2b22911d43",
+        "sha256": "3fb0519ccd28efa25e82822fbfce94f2d2cfa9cf60f95648f77ccd104736e9b6",
         "source_path": ".agents/skills/ci-optimization/references/actionlint-concurrency-queue.md"
       },
       ".agents/skills/ci-optimization/references/cache-security-and-correctness.md": {
@@ -538,7 +538,7 @@
       },
       "bootstrap-manifest.schema.json": {
         "owner": "bootstrap-managed",
-        "sha256": "3d46b205e350d23931a3574f40aaa521e0617c70a28bdb718598557400b0dda4",
+        "sha256": "773d9fddf7b0d544a55b8463a260aaf7b320de00759ebb30d76423a167154d20",
         "source_path": "bootstrap-manifest.schema.json"
       },
       "docs/architecture/repository-administration-reconciliation.md": {
@@ -567,9 +567,40 @@
   "applied_state": {
     "status": "APPLIED",
     "source_repository": "mojtaba-arvin/github-repository-bootstrap",
-    "source_commit": "d6a3224b288fbc5ee1afef74d691b22894589c59",
-    "destination_base_sha": "a623cd4d9736f1310fe1c3a5b43c754b1ff0ec53",
-    "operations": []
+    "source_commit": "5ee42534d48b3a4ce0ded5daf30e669754735dee",
+    "destination_base_sha": "a8ddc3290f536ad93a13ea1313b7c2994dfad9db",
+    "operations": [
+      {
+        "path": ".agents/skills/branch-lifecycle/SKILL.md",
+        "action": "replace",
+        "status": "applied",
+        "expected_sha256": "9d61e3049fa06eb3e72f38cf97075f540da1eedd77c58b5b382d49d7b0c42c25"
+      },
+      {
+        "path": ".agents/skills/ci-optimization/references/actionlint-concurrency-queue.md",
+        "action": "replace",
+        "status": "applied",
+        "expected_sha256": "3fb0519ccd28efa25e82822fbfce94f2d2cfa9cf60f95648f77ccd104736e9b6"
+      },
+      {
+        "path": ".agents/skills/github-operation-routing/SKILL.md",
+        "action": "replace",
+        "status": "applied",
+        "expected_sha256": "bd473519e66234263dc30d9e5433a484f57d8b2d638b53ca16396d046757a161"
+      },
+      {
+        "path": "bootstrap-manifest.schema.json",
+        "action": "replace",
+        "status": "applied",
+        "expected_sha256": "773d9fddf7b0d544a55b8463a260aaf7b320de00759ebb30d76423a167154d20"
+      },
+      {
+        "path": "docs/architecture/adoption-execution-contract.md",
+        "action": "replace",
+        "status": "applied",
+        "expected_sha256": "05f0ee4fd47c9d8afa66c3f32fd88179afa8261048ef2248ea67cc4c9ecbbeeb"
+      }
+    ]
   },
   "migration_state": {
     "history": []
