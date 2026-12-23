@@ -18,7 +18,7 @@ This snapshot supersedes earlier live-state entries below. Protected `main` is a
 1. Complete exact current iOS PR #315 conflict reconciliation in the iOS owning repository, preserving both mainline policy changes and PR-specific Xcode/cache/attestation changes; then run exact-head Release Preflight and Product E2E and obtain independent review #313.
 2. Keep the optional Remote Vault/security/durability/provider gates open only for their specific independent contract, operator, provider or production evidence. Do not duplicate already-merged implementation work.
 3. Re-run the complete branch/PR and pending-work inventories after every subsequent merge; use the configured Gateway for any future privileged ref deletion.
- 
+
 ---
 
 ## Historical live snapshot — 2026-12-23 (post-PR #478 and Gateway cleanup)
