@@ -31,7 +31,7 @@ class ProductE2EEvidenceTests(unittest.TestCase):
                 "GHIF_API_IMAGE": api_image,
                 "GHIF_WORKER_IMAGE": worker_image,
                 "VOXPIPE_SOURCE_SHA": voxpipe_sha,
-            }, clear=False), patch.object(product_e2e.subprocess, "run", return_value=completed) as git:
+            }, clear=True), patch.object(product_e2e.subprocess, "run", return_value=completed) as git:
                 evidence_path = product_e2e.write_sanitized_evidence(
                     84, output_dir=output_dir, voxpipe_checkout=Path(temporary) / "voxpipe"
                 )
@@ -56,7 +56,7 @@ class ProductE2EEvidenceTests(unittest.TestCase):
                 "GITHUB_EVENT_PATH": "",
                 "GITHUB_SHA": "13f838098dfaa78456af10f978318609d4ab26b7",
                 "VOXPIPE_SOURCE_SHA": expected,
-            }, clear=False), patch.object(product_e2e.subprocess, "run", return_value=completed):
+            }, clear=True), patch.object(product_e2e.subprocess, "run", return_value=completed):
                 with self.assertRaisesRegex(RuntimeError, "does not match VOXPIPE_SOURCE_SHA"):
                     product_e2e.write_sanitized_evidence(
                         84, output_dir=Path(temporary) / "artifacts",
