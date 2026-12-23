@@ -8,6 +8,8 @@ on:
       - "internal/recordings/**"
       - "docs/security/CRY_CONFORMANCE_MATRIX.md"
       - "docs/security/REMOTE_VAULT_RECEIPTS.md"
+      - "scripts/report_cry_vector_results.py"
+      - "tests/test_cry_vector_report.py"
       - ".github/workflows/receipt-cursor-conformance.yml"
       - "go.mod"
       - "go.sum"
@@ -73,8 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          go test -json -p 1 -race -count=1 -run '^(TestRemoteVaultAccountDeletionStoresOnlyKeyedReceiptDigest|TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding|TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited|TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects|TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner|TestRemoteVaultReceiptRateLimitsUseHMACBuckets|TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts|TestRemoteVaultDeletionReceiptTamperingFailsClosed|TestRemoteVaultStatusRateLimitEnforcesNetworkBucket|TestRemoteVaultStatusRateLimitEnforcesGlobalBucket|TestRemoteVaultInvalidReceiptRateLimitEnforcesNetworkAndGlobalBuckets|TestRemoteVaultInvalidReceiptDetectsDistributedGuessing|TestRemoteVaultInvalidReceiptAdaptiveThrottleEscalates|TestRemoteVaultSecurityLogsExcludeReceiptCursorAndClientAddress|TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation|TestMetadataCursorRejectsImplausibleFutureIssuedAt)
- ./internal/identity ./internal/recordings > "$RUNNER_TEMP/cry-vectors.jsonl"
+          go test -json -p 1 -race -count=1 -run '^(TestRemoteVaultAccountDeletionStoresOnlyKeyedReceiptDigest|TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding|TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited|TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects|TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner|TestRemoteVaultReceiptRateLimitsUseHMACBuckets|TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts|TestRemoteVaultDeletionReceiptTamperingFailsClosed|TestRemoteVaultStatusRateLimitEnforcesNetworkBucket|TestRemoteVaultStatusRateLimitEnforcesGlobalBucket|TestRemoteVaultInvalidReceiptRateLimitEnforcesNetworkAndGlobalBuckets|TestRemoteVaultInvalidReceiptDetectsDistributedGuessing|TestRemoteVaultInvalidReceiptAdaptiveThrottleEscalates|TestRemoteVaultSecurityLogsExcludeReceiptCursorAndClientAddress|TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation|TestMetadataCursorRejectsImplausibleFutureIssuedAt)$' ./internal/identity ./internal/recordings > "$RUNNER_TEMP/cry-vectors.jsonl"
           test_status=$?
           set -e
           {
