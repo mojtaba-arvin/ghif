@@ -112,7 +112,7 @@ func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T
 		t.Fatalf("source object after interrupted cleanup: %v", err)
 	}
 	var cleanupJobID, cleanupState string
-	if err = pool.QueryRow(ctx, "SELECT id::text,state FROM recording_cleanup_jobs WHERE recording_id=$1",
+	if err = pool.QueryRow(ctx, "SELECT id::text,state FROM recording_cleanup_jobs WHERE recording_id=$1 AND state<>'succeeded' ORDER BY created_at DESC LIMIT 1",
 		recording.RecordingID).Scan(&cleanupJobID, &cleanupState); err != nil {
 		t.Fatal(err)
 	}
