@@ -13,7 +13,7 @@ This snapshot is anchored to protected `main` at `680a41385fdd9c590858d9c43ba8ff
 
 ### Branch lifecycle inventory
 
-After PR #497 merged, the live branch endpoint contained only protected `main` at `680a41385fdd9c590858d9c43ba8ff065a3343e6`; no non-default ref or open PR remained. PRs #496 and #497 were auto-deleted on merge. This documentation-only follow-up uses `docs/issue-433-record-exact-pin-linux-pass`; preserve it through review and merge, then verify exact-ref absence. If automatic deletion does not occur, use Gateway GH-005 rather than a direct ref-delete call.
+After PR #497 merged, the live branch endpoint contained only protected `main` at `680a41385fdd9c590858d9c43ba8ff065a3343e6`; no non-default ref or open PR remained. PRs #496 and #497 were auto-deleted on merge. The first documentation follow-up used `docs/issue-433-record-exact-pin-linux-pass` and was superseded by PR #499 after PR #498 failed the lowercase commit-summary policy. Its README and Roadmap changes were copied byte-identically to replacement PR #499 on `docs/issue-433-record-exact-pin-linux-pass-v2`. Preserve the replacement through review and merge, then verify its exact-ref absence. Retire the superseded ref only after Gateway GH-005 confirms every changed path is identical to the open replacement PR head.
 
 ### Exact-pin Linux E2E evidence
 
