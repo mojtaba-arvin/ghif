@@ -14,7 +14,6 @@ VECTOR_TESTS: dict[str, tuple[str, ...]] = {
     "CRY-002": ("TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding",),
     "CRY-003": ("TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding",),
     "CRY-004": (
-        "TestRemoteVaultCRY002CRY003ReceiptCanonicalEncoding",
         "TestRemoteVaultInvalidReceiptResponsesAreUniformAndRateLimited",
         "TestRemoteVaultDeletionReceiptTamperingFailsClosed",
     ),
