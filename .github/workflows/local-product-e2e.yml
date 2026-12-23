@@ -1,4 +1,5 @@
 name: Local product E2E
+run-name: Local product E2E / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   pull_request:
@@ -16,6 +17,26 @@ on:
       - "scripts/tests/test_product_dev.py"
   workflow_dispatch:
     inputs:
+      gateway_request_id:
+        description: Correlation ID injected by the central Gateway dispatcher.
+        required: false
+        type: string
+        default: ''
+      gateway_source_issue_number:
+        description: Source Issue number injected by the central Gateway dispatcher.
+        required: false
+        type: string
+        default: ''
+      gateway_actor_id:
+        description: Authenticated requester actor ID injected by the central Gateway dispatcher.
+        required: false
+        type: string
+        default: ''
+      gateway_actor_login:
+        description: Authenticated requester login injected by the central Gateway dispatcher.
+        required: false
+        type: string
+        default: ''
       ghif_api_image:
         description: Immutable GHif API image digest for baseline reproduction.
         required: false
