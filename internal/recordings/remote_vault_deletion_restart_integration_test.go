@@ -99,11 +99,33 @@ func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T
 	if deleted.Code != http.StatusAccepted {
 		t.Fatalf("recording delete status=%d body=%s", deleted.Code, deleted.Body.String())
 	}
-	if err = recordingService.ProcessCleanup(ctx); err != nil {
-		t.Fatalf("process local deletion cleanup: %v", err)
-	}
+	// Crash the cleanup worker after MinIO has deleted the object but before
+	// PostgreSQL records the cleanup job as succeeded.
+	runCrashChildOperation(t, "cleanup", bucket, owner.userID, owner.deviceID, "", "",
+		"after_cleanup_object_delete")
 	if _, err = store.Head(ctx, objectKey); !errors.Is(err, objectstore.ErrObjectNotFound) {
-		t.Fatalf("source object after successful local cleanup: %v", err)
+		t.Fatalf("source object after interrupted cleanup: %v", err)
+	}
+	var cleanupJobID, cleanupState string
+	if err = pool.QueryRow(ctx, "SELECT id::text,state FROM recording_cleanup_jobs WHERE recording_id=$1",
+		recording.RecordingID).Scan(&cleanupJobID, &cleanupState); err != nil {
+		t.Fatal(err)
+	}
+	if cleanupState != "running" {
+		t.Fatalf("cleanup state after worker crash=%q, want running", cleanupState)
+	}
+	pendingAfterCrash := remoteVaultRecordingRequest(t, handler, http.MethodGet,
+		"/v1/recording-deletions/"+recording.RecordingID, owner, "", "")
+	if pendingAfterCrash.Code != http.StatusOK {
+		t.Fatalf("deletion status after worker crash=%d body=%s", pendingAfterCrash.Code, pendingAfterCrash.Body.String())
+	}
+	var pendingProjection remoteVaultDeletionStatusResponse
+	if err = json.Unmarshal(pendingAfterCrash.Body.Bytes(), &pendingProjection); err != nil {
+		t.Fatal(err)
+	}
+	if pendingProjection.State != "pending" || pendingProjection.LocalCleanupRemaining != 1 ||
+		pendingProjection.CompletedAt != nil {
+		t.Fatalf("interrupted cleanup must remain pending: %+v", pendingProjection)
 	}
 
 	// A new service instance and PostgreSQL pool model an API/worker restart.
@@ -133,6 +155,13 @@ func TestComposeRemoteVaultDeletionProjectionSurvivesServiceRestart(t *testing.T
 	}
 	restartedMetadataService := newTestMetadataService(t, restartedPool, time.Hour)
 	restartedHandler := NewRemoteVaultRecordingHandlerWithUploads(restartedMetadataService, restartedService, authService)
+	if _, err = restartedPool.Exec(ctx,
+		"UPDATE recording_cleanup_jobs SET lease_until=now()-interval '1 second' WHERE id=$1", cleanupJobID); err != nil {
+		t.Fatalf("expire interrupted cleanup lease after restart: %v", err)
+	}
+	if err = restartedService.ProcessCleanup(ctx); err != nil {
+		t.Fatalf("resume local cleanup after process restart: %v", err)
+	}
 	status := remoteVaultRecordingRequest(t, restartedHandler, http.MethodGet,
 		"/v1/recording-deletions/"+recording.RecordingID, owner, "", "")
 	if status.Code != http.StatusOK {
