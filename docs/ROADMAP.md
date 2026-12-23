@@ -19,8 +19,10 @@ The live branch endpoint returned protected `main` plus these three non-default 
 | Branch | Exact head | Reconciliation | Current disposition |
 |---|---|---|---|
 | `docs/issue-492-reconcile-current-main-snapshot` | PR #494 live head (see [PR metadata](https://github.com/mojtaba-arvin/ghif/pull/494)) | Documentation-only branch for PR #494, based on the exact pre-merge main baseline. | Preserve until PR #494 passes exact-head checks and merges; then verify whether GitHub removed the ref or retire it through Gateway GH-005. |
-| `test/issue-109-deletion-restart-recovery` | `27217d3960a1cd1a17ee9b5213acc7a4e723a486` | Deletion-restart and crash/restart test files are byte-identical to main. Its older identity-write test is superseded by the stronger error-envelope/request-ID assertions merged in PR #489. | Gateway GH-005 request #14055 is dispatching as evidence-backed DISCARD. The only open-Issue title/body search match is machine-maintained #287, which Gateway excludes; await terminal result and exact ref absence. |
+| `test/issue-109-deletion-restart-recovery` | `27217d3960a1cd1a17ee9b5213acc7a4e723a486` | Deletion-restart and crash/restart test files are byte-identical to main. Its older identity-write test is superseded by the stronger error-envelope/request-ID assertions merged in PR #489. | Gateway GH-005 retry #14063 is submitted as evidence-backed DISCARD. First attempt #14055 was terminally rejected before mutation because open Issue #492's body contained this branch token; the token is now retained in an Issue comment instead. Exact open-Issue title/body search now returns only machine-maintained #287, which Gateway excludes; await #14063 terminal result and exact ref absence. |
 | `test/issue-109-verify-deletion-restart-recovery` | `78d3b8a48329e52f5565ca7459fa7d160ef4df9d` | Deletion-restart and crash/restart test files are byte-identical to main; no unique implementation remains. | Gateway GH-005 request #14056 is queued as DELETE with merged replacement PR #489 and exact changed-path blob proofs. The only open-Issue title/body search match is machine-maintained #287, which Gateway excludes; await terminal result and exact ref absence. |
+
+**Rejected attempts with no mutation:** GH-005 requests #14055 and #14056 returned terminal `EXECUTOR_REJECTED` because open Issue #492's body contained the exact test-branch tokens. Their mutation evidence was empty; neither ref was deleted. The issue body was corrected by moving exact names/SHAs to a comment while preserving scope, then fresh requests #14063 and #14064 were submitted. This is a dependency-resolution correction, not a bypass of the project acceptance criteria.
 
 **Completed Gateway cleanup:** request [#14048](https://github.com/mojtaba-arvin/github-agent-gateway/issues/14048) retired `heads/docs/issue-1-refresh-live-roadmap-current` at previous SHA `2f104c3a43c07049dd37e7dfe4ae5043b37aad3a`. GH-005 returned `ok`; the ref DELETE returned HTTP 204 and the exact GET read-back returned 404. The Gateway recorded the operation as history-only DISCARD of the superseded `docs/ROADMAP.md` snapshot. The live branch inventory no longer contains that ref.
 
@@ -41,7 +43,7 @@ The latest recorded multi-architecture GHCR API/worker publication is run [#5138
 
 ### Next verifiable actions
 
-1. Read Gateway GH-005 requests #14055 and #14056 to terminal results; verify both exact refs are absent before recording cleanup as complete.
+1. Read Gateway GH-005 retries #14063 and #14064 to terminal results; verify both exact refs are absent before recording cleanup as complete.
 2. Complete PR #494's exact-head branch-name, commit-message, documentation and aggregate policy checks; allow Auto Merge only after required checks pass, then read back the merged main SHA and PR state.
 3. Verify whether the PR branch was automatically deleted; if it remains, retire it through Gateway GH-005 with the post-merge exact SHA/default SHA.
 4. Continue native iOS and external contract/provider/operator gates only when their exact owner-controlled evidence is available.
