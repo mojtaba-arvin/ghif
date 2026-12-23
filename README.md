@@ -8,6 +8,8 @@ PR [#464](https://github.com/mojtaba-arvin/ghif/pull/464) also merged. Its teste
 
 The post-merge branch inventory contains only protected `main`; no GHif PR is open and the #462 branch was automatically deleted. Pending-work index refresh [#51303235970](https://github.com/mojtaba-arvin/ghif/actions/runs/51303235970) passed on the exact current main SHA. Multi-architecture GHCR publication [#51303229713](https://github.com/mojtaba-arvin/ghif/actions/runs/51303229713) is in progress; it is not yet a completed publication or a SemVer/GitHub Release.
 
+The iOS PR #315 permission prerequisite is now verified: Gateway GH-022 [#13174](https://github.com/mojtaba-arvin/github-agent-gateway/issues/13174) qualified `Actions:write` and `Contents:read` for the exact iOS installation. Gateway GH-020 [#13170](https://github.com/mojtaba-arvin/github-agent-gateway/issues/13170) reached the installation but GitHub rejected the base update with HTTP 422 due to four real file conflicts. The current head is not yet reconciled; do not claim exact-head iOS Product E2E or Release Preflight.
+
 Keep #68/#91 as provider/operator evidence gates; #99/#109/#192/#193/#194 as optional Remote Vault contract/security/durability acceptance; and #433/#306/#310 as native iOS product acceptance. Passing GHif implementation CI does not establish provider erasure, off-host backup expiry, production RPO/RTO, stable Remote Vault v1, native iOS acceptance, app-store publication or production deployment. Issue #287 remains the machine-maintained pending-work index.
 
 Ghif is a self-hostable Go modular-monolith backend/control plane. It owns identity, devices, recording metadata and lifecycle, object-storage coordination and optional durable processing orchestration.
