@@ -19,7 +19,7 @@ class ProductE2EEvidenceTests(unittest.TestCase):
         api_image = "ghcr.io/mojtaba-arvin/ghif-api@sha256:" + "1" * 64
         worker_image = "ghcr.io/mojtaba-arvin/ghif-worker@sha256:" + "2" * 64
         completed = subprocess.CompletedProcess(
-            args=["git", "rev-parse", "HEAD"], returncode=0, stdout=voxpipe_sha + "\\n", stderr=""
+            args=["git", "rev-parse", "HEAD"], returncode=0, stdout=voxpipe_sha + chr(10), stderr=""
         )
         with tempfile.TemporaryDirectory() as temporary:
             output_dir = Path(temporary) / "artifacts"
@@ -49,7 +49,7 @@ class ProductE2EEvidenceTests(unittest.TestCase):
         expected = "a09d3bb4057e37a967f9daa88f57e1738799418c"
         actual = "dde55d6ffbeb08ab28448a7826c0f66317e52b07"
         completed = subprocess.CompletedProcess(
-            args=["git", "rev-parse", "HEAD"], returncode=0, stdout=actual + "\\n", stderr=""
+            args=["git", "rev-parse", "HEAD"], returncode=0, stdout=actual + chr(10), stderr=""
         )
         with tempfile.TemporaryDirectory() as temporary:
             with patch.dict(os.environ, {
