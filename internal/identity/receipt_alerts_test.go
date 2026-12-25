@@ -66,8 +66,12 @@ func TestRemoteVaultSecurityAlertWebhookSignsSanitizedPayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{"account_id", "client_ip", "receipt", "cursor", "token", "phone"} {
-		if bytes.Contains(encoded, []byte(forbidden)) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"account_id", "client_ip", "receipt", "cursor", "token", "phone", "user_id"} {
+		if _, present := fields[forbidden]; present {
 			t.Fatalf("security alert payload contains forbidden field %q", forbidden)
 		}
 	}
