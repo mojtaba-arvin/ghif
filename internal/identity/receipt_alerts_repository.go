@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-const remoteVaultSecurityAlertLeaseDuration = 30 * time.Second
+const remoteVaultSecurityAlertLeaseDuration = 3 * time.Minute
 
 type RemoteVaultSecurityAlert struct {
 	RequestID   string
