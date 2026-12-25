@@ -1,14 +1,14 @@
 # Ghif
 
-## Live repository snapshot — 2026-12-26 (post-PR #506)
+## Live repository snapshot — 2026-12-26 (post-PR #508)
 
-Protected `main` is at `5e82404f5ece864d9e1850f9721d0fecc5977792`. PR [#506](https://github.com/mojtaba-arvin/ghif/pull/506) merged the live Kotlin/Swift CRY adapter coverage. Exact-head policy [#51849192435](https://github.com/mojtaba-arvin/ghif/actions/runs/51849192435), live adapter [#51848766828](https://github.com/mojtaba-arvin/ghif/actions/runs/51848766828), receipt/cursor [#51848766787](https://github.com/mojtaba-arvin/ghif/actions/runs/51848766787), and identity [#51848766782](https://github.com/mojtaba-arvin/ghif/actions/runs/51848766782) checks passed.
+Protected `main` is at `4308ebe025bc046ba9ae766121c9e1611997cbad`. PR #506 merged live Kotlin/Swift CRY adapter coverage; documentation PR #508 refreshed this README and the delivery roadmap. The only commit after #506 changes documentation.
 
-- **Pull requests:** PR #506 is merged; the open-PR inventory was empty after merge. Its replacement head branch was auto-deleted.
-- **Branches:** the superseded source branch `test/issue-193-cry-live-adapter-vectors` contains only the two exact file contents preserved by PR #506. Gateway GH-005 retirement request [#16618](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16618) was submitted with exact ref and default-branch SHA guards. Do not call cleanup complete until Gateway reports success and a fresh lookup confirms the ref is absent.
-- **Issues:** #193 remains open only for independent operational/security acceptance; #433/#306/#310 remain open for native iOS acceptance; #99/#109, #192, #194, #68 and #91 retain their separate contract, production, provider or operator gates. #287 is the workflow-owned pending-work index and must not be edited manually.
-- **CRY evidence:** Go CRY-001..016 passed 16/16 with zero failures/skips on protected main [#51845614627](https://github.com/mojtaba-arvin/ghif/actions/runs/51845614627). Kotlin and Swift live adapters passed client-applicable CRY-002/003/004/005/006/009/011/012/014/015 plus CRY-016 application-log canary checks [#51848766828](https://github.com/mojtaba-arvin/ghif/actions/runs/51848766828). This is not stable-v1 or production acceptance.
-- **Pending-work automation:** post-merge refresh [#51853664694](https://github.com/mojtaba-arvin/ghif/actions/runs/51853664694) passed. The index remains workflow-owned and read-only.
+- **Pull requests:** PR #506 and #508 are merged; open-PR inventory is empty. Their replacement head branches were auto-deleted.
+- **Branches:** one superseded CRY adapter source ref remains. Its complete two-file change is preserved on main by PR #506. Gateway GH-005 request [#16618](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16618) is admitted and dispatching with exact ref/default-branch SHA guards; do not call cleanup complete until Gateway reports terminal success and a fresh lookup confirms the ref is absent.
+- **Issues:** 12 project/acceptance Issues remain plus the workflow-owned pending-work index #287. Documentation Issue #509 is the current documentation follow-up and will close after this PR merges. #287 must not be edited manually.
+- **Pending-work automation:** post-PR #508 refresh [#51854713342](https://github.com/mojtaba-arvin/ghif/actions/runs/51854713342) passed and reports one superseded Issue #193 branch with no open PR heads.
+- **CRY and identity evidence:** Go CRY-001..016 passed 16/16 [#51845614627](https://github.com/mojtaba-arvin/ghif/actions/runs/51845614627); live Kotlin/Swift client-applicable CRY vectors and CRY-016 application-log canaries passed [#51848766828](https://github.com/mojtaba-arvin/ghif/actions/runs/51848766828); Go IDN-001..014 passed [#51848766782](https://github.com/mojtaba-arvin/ghif/actions/runs/51848766782); receipt/cursor integration passed [#51848766787](https://github.com/mojtaba-arvin/ghif/actions/runs/51848766787). These do not imply stable-v1 or production acceptance.
 - **Release boundary:** GHCR image publication is separate from product release; no SemVer release, GitHub Release, provider dispatch or production deployment is claimed.
 
 See [the delivery roadmap](docs/ROADMAP.md) for the dependency-ordered backlog and acceptance boundaries.
