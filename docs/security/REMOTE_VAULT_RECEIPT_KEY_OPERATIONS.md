@@ -2,7 +2,7 @@
 
 This runbook applies only when the optional Remote Vault adapter is enabled. It covers the dedicated receipt HMAC keyring configured with `GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID` and `GHIF_REMOTE_VAULT_RECEIPT_KEYS`.
 
-It is an operator procedure, not evidence that a production key ceremony, alert integration or incident drill has occurred. The deployment owner must record the actual secret-manager, approvers, deployment identifiers and timestamps in the organization's private operational system. Never put key material, encoded keys, raw receipts, bearer tokens or customer identifiers in GitHub issues, pull requests, logs or this runbook.
+It is an operator procedure, not evidence that production key custody, a configured alert destination or an incident drill has occurred. The deployment owner must record the actual secret-manager, approvers, deployment identifiers and timestamps in the organization's private operational system. Never put key material, encoded keys, raw receipts, bearer tokens or customer identifiers in GitHub issues, pull requests, logs or this runbook.
 
 ## Safety invariants
 
@@ -99,4 +99,4 @@ Record the exact source SHA, configuration revision, non-secret key IDs, workflo
 
 ## Explicit non-claims
 
-This runbook does not establish production key custody, successful key rotation, compromise response, external alert delivery, edge-proxy redaction, provider-side erasure, off-host backup expiry or stable Remote Vault v1 conformance. Those require deployment-owned evidence and independent review.
+This runbook does not establish production key custody, successful key rotation, compromise response, successful delivery to a deployment-owned alert destination, edge-proxy redaction, provider-side erasure, off-host backup expiry or stable Remote Vault v1 conformance. Those require deployment-owned evidence and independent review.
