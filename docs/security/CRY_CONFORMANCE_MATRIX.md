@@ -30,9 +30,15 @@ This matrix maps the receipt/cursor security profile to automated Ghif tests. It
 | CRY-015 | `TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation` | PASS | Same-subject, same-query cursor replay is a stable continuation retry. |
 | CRY-016 | `TestRemoteVaultSecurityLogsExcludeReceiptCursorAndClientAddress` | PARTIAL | Verifies the application security event omits raw receipt, cursor query and client IP and allows only the reviewed structured fields. Edge proxy/load-balancer log configuration remains externally owned and unverified. |
 
+## Live adapter coverage
+
+The Kotlin and Swift adapters now assert the client-visible CRY subset in disposable live-Ghif mode: CRY-002/003/004 (canonical receipt rejection and uniform errors), CRY-005 (cross-subject receipt non-rebinding), CRY-006 (invalid-receipt abuse throttling), CRY-009 (cursor ciphertext tampering), CRY-011 (cross-subject cursor scope), CRY-012 (page-size/query binding), CRY-014 (unknown cursor key ID), and CRY-015 (stable cursor replay). Both adapters emit a synthetic receipt and cursor canary; the GHif workflow fails if either value or 127.0.0.1 appears in the application log (CRY-016 application-log boundary).
+
+CRY-001 (digest-at-rest), CRY-007/008 (receipt-key rotation and compromise/retirement), CRY-010 (expiry), and CRY-013 (cursor-key rotation) are server-side or key-operations scenarios. They remain covered by Go implementation tests and the operational acceptance gates; mobile HTTP adapters cannot validly prove those internal properties. CRY-016 edge proxy/load-balancer redaction remains external and is not inferred from the application-log check.
+
 ## Running the implementation matrix
 
-`.github/workflows/receipt-cursor-conformance.yml` runs the targeted Go integration tests with `GHIF_TEST_DATABASE_URL` against an isolated PostgreSQL database and checks out the exact contract fixture commit above. `.github/workflows/remote-vault-live-conformance.yml` separately runs the Kotlin and Swift adapters against a disposable Ghif HTTP server; that adapter workflow does not execute CRY vector IDs. The Go tests are not production traffic and use synthetic receipts, cursors, identities and keys.
+`.github/workflows/receipt-cursor-conformance.yml` runs the targeted Go integration tests with `GHIF_TEST_DATABASE_URL` against an isolated PostgreSQL database and checks out the exact contract fixture commit above. `.github/workflows/remote-vault-live-conformance.yml` separately runs the Kotlin and Swift adapters against a disposable Ghif HTTP server. It now emits client-applicable CRY IDs and checks the raw receipt/cursor canaries plus loopback client address are absent from the Ghif application log. The Go tests are not production traffic and use synthetic receipts, cursors, identities and keys.
 
 The PR/Actions run is the evidence record for actual pass/fail results. The workflow consumes `go test -json` output and emits one explicit PASS/FAIL/SKIP row for every CRY-001..016 mapping, plus `VECTOR_COUNTS pass=N fail=N skipped=N`; missing test events fail closed as SKIP. CRY-008 and CRY-016 rows preserve their external operator/edge-proxy acceptance boundaries even when the mapped Go implementation test passes. A skipped database-backed test is not a pass; the workflow must provide its disposable database URL.
 
@@ -40,7 +46,7 @@ The PR/Actions run is the evidence record for actual pass/fail results. The work
 
 - CRY-008: operator-owned key custody, compromise response, auditable retirement and tested incident/alert runbooks.
 - CRY-016: edge proxy/load-balancer redaction proof in the actual deployment configuration.
-- Full CRY vector execution through Kotlin and Swift adapters with explicit vector IDs and per-vector pass/fail/skipped counts. The current adapter suite does not claim this.
+- CRY-001/007/008/010/013 remain server-side or key-operations cases; Go implementation tests remain authoritative for digest-at-rest, key rotation/retirement and cursor expiry. Adapters do not inspect database internals or manage cryptographic key custody.
 - Exact-current-main and contract/image provenance must be recorded for each accepted live run.
 
 Keep Ghif #193 and Remote Vault Contract #20 open until these remaining gates are evidenced. This matrix does not authorize receipt-key rotation in a production environment and does not imply stable-v1 approval.
