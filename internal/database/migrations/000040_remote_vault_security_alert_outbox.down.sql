@@ -1,9 +1,9 @@
 DO $$
 BEGIN
     IF EXISTS (
-        SELECT 1 FROM remote_vault_security_alert_outbox WHERE delivered_at IS NULL
+        SELECT 1 FROM remote_vault_security_alert_outbox
     ) THEN
-        RAISE EXCEPTION 'cannot remove Remote Vault security alert delivery while undelivered alerts remain';
+        RAISE EXCEPTION 'cannot remove Remote Vault security alert delivery while delivery evidence remains';
     END IF;
 END
 $$;
