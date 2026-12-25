@@ -1,3 +1,30 @@
+## Current live snapshot — 2026-12-26 (verified against GitHub)
+
+This snapshot supersedes the 2026-12-24 status below. The protected default branch is main at 18594ef90362c74cbe6c98a80132cab88706c54b.
+
+### Repository and automation state
+
+- Live branch inventory: only protected main; no non-default branches exist. Live open-PR inventory: empty. No branch deletion request is warranted.
+- Open Issues: 12 total — 11 project/acceptance Issues plus machine-maintained pending-work index #287. #287 reports complete branch/Issue/PR coverage, no active issue claims, no open PR heads, and no unlinked branches; it remains workflow-owned and read-only.
+- Latest observed pending-work refresh: [run #51808797613](https://github.com/mojtaba-arvin/ghif/actions/runs/51808797613), completed successfully on the exact current main SHA.
+- GitHub repository metadata confirms public visibility, administrator write access for the connected owner, and Auto Merge enabled.
+- The configured Gateway remains pinned to Skill 0.3.3 at 8b0b156156411db9cc4ba964e71cbe420a0dc75a. A fresh GH-022 qualification request for target-side Actions:write and Contents:read was submitted as Gateway Issue [#16478](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16478); it is queued for terminal execution/read-back. No privileged target mutation was performed.
+- No current GHif PR or non-default branch needs merge or cleanup.
+
+### Dependency-ordered acceptance backlog
+
+1. **Native product acceptance — #433, #306, #310.** GHif-side bounded OTP diagnostics, evidence-integrity correction, and exact-pin Linux GHif/VoxPipe E2E are merged and have passing evidence. The latest exact historical Linux acceptance is [run #51438726286](https://github.com/mojtaba-arvin/ghif/actions/runs/51438726286); its inspected artifact records matching runtime/image/VoxPipe source pins and a real 84-character transcript. Remaining acceptance is owned by the iOS consumer workflow: native Simulator assertions, GHif-only WAV upload, transcript projection, app-restart restoration, and sanitized evidence. The later exact-source iOS run [#50664753605](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50664753605) completed the OTP HTTP challenge but timed out while reading the disposable OTP fixture through Docker Desktop; subsequent Docker/Compose diagnostics also timed out. This is not new evidence of a GHif OTP handler or PostgreSQL defect. Keep these Issues open until the native iOS acceptance criteria pass; do not make another GHif runtime change without backend-specific evidence.
+2. **Optional Remote Vault adapter — #99 and #109.** The integration remains opt-in and disabled by default; the consumer pin is draft contract 1.0.0-draft.7, not stable v1. The remaining error.request_id / X-Request-Id shared Kotlin/Swift assertion gap belongs to the independently versioned contract/consumer acceptance path. Do not duplicate existing GHif behavior or invent contract fields.
+3. **Identity and receipt security — #192 and #193.** Merged implementation and vector evidence do not equal independent acceptance. Remaining items are trust-profile decision/conformance, measured rollout/cache/revocation/compromise bounds, key-custody and compromise/retirement drills, deployed edge-proxy redaction, and production alert delivery.
+4. **Durability — #194.** Disposable PostgreSQL/MinIO DUR-001..015 evidence is complete. Remaining acceptance is independent Remote Vault Contract #19 review and real production storage, RPO/RTO, provider-erasure, and off-host backup-expiry evidence.
+5. **Provider/operator acceptance — #68 and #91.** #68 requires authoritative provider-side erasure receipts, historical/off-host backup expiry, and legal-hold evidence. #91 requires an operator-controlled deployment, owner-managed least-privilege credentials, and a dedicated test-tenant mapping. Local/fake-provider CI cannot substitute for these external facts.
+6. **Umbrella and index — #1 and #287.** #1 remains the project umbrella. #287 is the machine-maintained read model and must not be edited manually.
+
+### Completion boundary
+
+The current GHif repository has no identified unmerged branch work or open PR work. The GHif-owned software and local backend acceptance described above are merged. Remaining open Issues are cross-repository native-consumer acceptance, optional independent Remote Vault/security/durability acceptance, and external provider/operator evidence; do not close them without their stated evidence or misrepresent those external facts as completed. This snapshot does not claim production deployment, provider-side deletion, off-host backup expiry, stable Remote Vault v1, native iOS acceptance, or a SemVer/GitHub Release.
+
+---
 ## Current live snapshot — 2026-12-24 (post-PR #499 and Gateway branch cleanup)
 
 This snapshot is anchored to protected `main` at `7485bcfd4175037b669ce3a66e079ed20101a7e1`, after the final README/Roadmap reconciliation PR #499. The runtime implementation baseline remains merged PR #489 at `c60ea70b342587c7c72af35298e26ef895652a1f`; PR #497 changes evidence generation and CI verification, and PR #499 changes documentation only. Neither changes the GHif API/worker runtime.
