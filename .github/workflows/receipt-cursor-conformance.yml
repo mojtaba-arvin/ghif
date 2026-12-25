@@ -19,6 +19,18 @@ on:
         description: Request ID injected by GitHub Agent Gateway for exact run correlation
         required: false
         type: string
+      gateway_source_issue_number:
+        description: Source Gateway Issue number injected for audit correlation
+        required: false
+        type: string
+      gateway_requester_id:
+        description: Requesting GitHub actor ID injected by Gateway
+        required: false
+        type: string
+      gateway_requester_login:
+        description: Requesting GitHub login injected by Gateway
+        required: false
+        type: string
 
 permissions:
   contents: read
