@@ -1,15 +1,14 @@
 # Ghif
 
-## Live repository snapshot — 2026-12-26 (post-PR #508)
+## Final verified repository snapshot — 2026-12-26 (after PR #510)
 
-Protected `main` is at `4308ebe025bc046ba9ae766121c9e1611997cbad`. PR #506 merged live Kotlin/Swift CRY adapter coverage; documentation PR #508 refreshed this README and the delivery roadmap. The only commit after #506 changes documentation.
+The CRY implementation baseline is PR #506 merge `5e82404f5ece864d9e1850f9721d0fecc5977792`. PR #508 advanced the documentation base to `4308ebe025bc046ba9ae766121c9e1611997cbad`; PR #510 merged the evidence reconciliation at `27fc21cbbd51e56d84006bb2b1620085e7068908`. PR #512 is a final docs-only correction; it changes no runtime code and its branch auto-deletes on merge.
 
-- **Pull requests:** PR #506 and #508 are merged; open-PR inventory is empty. Their replacement head branches were auto-deleted.
-- **Branches:** one superseded CRY adapter source ref remains. Its complete two-file change is preserved on main by PR #506. Gateway GH-005 request [#16628](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16628) is admitted and dispatching with exact ref/default-branch SHA guards; do not call cleanup complete until Gateway reports terminal success and a fresh lookup confirms the ref is absent.
-- **Issues:** 11 project/acceptance Issues remain plus the workflow-owned pending-work index #287. Documentation Issue #509 is the current documentation follow-up and will close after this PR merges. #287 must not be edited manually.
-- **Pending-work automation:** post-PR #508 refresh [#51854713342](https://github.com/mojtaba-arvin/ghif/actions/runs/51854713342) passed. Delete-triggered refresh [#51855486476](https://github.com/mojtaba-arvin/ghif/actions/runs/51855486476) passed and #287 now reports only the documentation branch for PR #510.
+- **Implementation branches:** none remain. Gateway [#16628](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16628) deleted the superseded CRY adapter source ref (HTTP 204); exact-ref readback returned HTTP 404. Its two changed files are preserved on main by PR #506.
+- **Merged PRs:** #506, #508 and #510. Their branches were auto-deleted. PR #512 is the sole temporary documentation PR; after it merges, the final branch inventory is `main` only and open PR inventory is zero.
+- **Pending-work index:** before PR #512 was opened, refresh [#51856144022](https://github.com/mojtaba-arvin/ghif/actions/runs/51856144022) passed with empty `active_issues`, `open_pull_requests` and `unlinked_branches`. After PR #512 merges and its Issue closes, the workflow refresh must again report an empty index. #287 is workflow-owned; do not edit it manually.
+- **Open acceptance:** after Issue #511 closes, 12 Issues remain: 11 project/acceptance Issues plus #287. Remaining work is native iOS E2E (#433/#306/#310), independent Remote Vault contract/trust-profile acceptance (#99/#109/#192), operational receipt-security/key/alert/edge-proxy evidence (#193), production durability/provider/backup evidence (#194/#68), and operator-controlled provider dispatch (#91).
 - **CRY and identity evidence:** Go CRY-001..016 passed 16/16 [#51845614627](https://github.com/mojtaba-arvin/ghif/actions/runs/51845614627); live Kotlin/Swift client-applicable CRY vectors and CRY-016 application-log canaries passed [#51848766828](https://github.com/mojtaba-arvin/ghif/actions/runs/51848766828); Go IDN-001..014 passed [#51848766782](https://github.com/mojtaba-arvin/ghif/actions/runs/51848766782); receipt/cursor integration passed [#51848766787](https://github.com/mojtaba-arvin/ghif/actions/runs/51848766787). These do not imply stable-v1 or production acceptance.
-- **Release boundary:** GHCR image publication is separate from product release; no SemVer release, GitHub Release, provider dispatch or production deployment is claimed.
 
 See [the delivery roadmap](docs/ROADMAP.md) for the dependency-ordered backlog and acceptance boundaries.
 
