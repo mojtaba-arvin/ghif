@@ -223,6 +223,19 @@ func TestRemoteVaultSecurityAlertOutboxRetriesAndAcknowledges(t *testing.T) {
 	if len(first) != 1 || first[0].Attempts != 1 || first[0].EventID == "" {
 		t.Fatalf("first claim = %+v, want one event on attempt 1", first)
 	}
+	var persistedLease time.Time
+	var outboxRows int
+	if err := service.repository.pool.QueryRow(ctx, `SELECT lease_until FROM remote_vault_security_alert_outbox
+		WHERE request_id='alert-outbox-request'`).Scan(&persistedLease); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repository.pool.QueryRow(ctx, `SELECT count(*) FROM remote_vault_security_alert_outbox
+		WHERE request_id='alert-outbox-request'`).Scan(&outboxRows); err != nil {
+		t.Fatal(err)
+	}
+	if outboxRows != 1 || !persistedLease.Equal(first[0].LeaseUntil) || !persistedLease.After(now) {
+		t.Fatalf("claim was not persisted: rows=%d persisted_lease=%s returned_lease=%s", outboxRows, persistedLease, first[0].LeaseUntil)
+	}
 	claimedAgain, err := service.repository.ClaimRemoteVaultSecurityAlerts(ctx, now.Add(time.Second), 10, remoteVaultSecurityAlertLeaseDuration)
 	if err != nil {
 		t.Fatal(err)
