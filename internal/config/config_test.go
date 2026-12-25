@@ -300,7 +300,6 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 				t.Fatal("invalid Remote Vault alert webhook configuration must be rejected")
 			}
 		})
-		}
 	}
 
 	delete(values, "GHIF_REMOTE_VAULT_CURSOR_KEYS")
