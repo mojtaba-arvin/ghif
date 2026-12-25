@@ -16,7 +16,7 @@ import (
 
 func TestRemoteVaultSecurityAlertWebhookSignsSanitizedPayload(t *testing.T) {
 	secret := bytes.Repeat([]byte{0x42}, 32)
-	var received remoteVaultSecurityAlertPayload
+	received := make(chan remoteVaultSecurityAlertPayload, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Helper()
 		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
@@ -34,12 +34,14 @@ func TestRemoteVaultSecurityAlertWebhookSignsSanitizedPayload(t *testing.T) {
 		if got := r.Header.Get("X-Ghif-Signature"); got != wantSignature {
 			t.Errorf("signature = %q, want HMAC signature", got)
 		}
-		if err := json.Unmarshal(body, &received); err != nil {
+		var payload remoteVaultSecurityAlertPayload
+		if err := json.Unmarshal(body, &payload); err != nil {
 			t.Errorf("decode webhook payload: %v", err)
 		}
-		if r.Header.Get("X-Ghif-Event-ID") != received.EventID {
+		if r.Header.Get("X-Ghif-Event-ID") != payload.EventID {
 			t.Errorf("event ID header does not match payload")
 		}
+		received <- payload
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer server.Close()
@@ -57,12 +59,13 @@ func TestRemoteVaultSecurityAlertWebhookSignsSanitizedPayload(t *testing.T) {
 	if err := webhook.Send(context.Background(), alert); err != nil {
 		t.Fatalf("send signed alert: %v", err)
 	}
-	if received.EventID != alert.EventID || received.RequestID != alert.RequestID ||
-		received.EventType != alert.EventType || received.Outcome != alert.Outcome ||
-		received.AbuseSignal != alert.AbuseSignal || !received.OccurredAt.Equal(alert.OccurredAt) {
-		t.Fatalf("unexpected delivered payload: %+v", received)
+	got := <-received
+	if got.EventID != alert.EventID || got.RequestID != alert.RequestID ||
+		got.EventType != alert.EventType || got.Outcome != alert.Outcome ||
+		got.AbuseSignal != alert.AbuseSignal || !got.OccurredAt.Equal(alert.OccurredAt) {
+		t.Fatalf("unexpected delivered payload: %+v", got)
 	}
-	encoded, err := json.Marshal(received)
+	encoded, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)
 	}
