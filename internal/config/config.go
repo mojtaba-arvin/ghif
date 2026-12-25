@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,6 +39,8 @@ type Config struct {
 	RemoteVaultReceiptActiveKeyID string
 	RemoteVaultReceiptHMACKey     []byte
 	RemoteVaultReceiptKeys        map[string][]byte
+	RemoteVaultAlertWebhookURL    string
+	RemoteVaultAlertWebhookSecret []byte
 	OTPProvider                   string
 	OTPPepper                     []byte
 	RefreshTokenPepper            []byte
@@ -477,6 +480,25 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.RemoteVaultReceiptHMACKey = append([]byte(nil), activeKey...)
 	}
 
+	alertWebhookURL := strings.TrimSpace(getenv("GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL"))
+	alertWebhookSecret := strings.TrimSpace(getenv("GHIF_REMOTE_VAULT_ALERT_WEBHOOK_SECRET"))
+	if alertWebhookURL != "" || alertWebhookSecret != "" {
+		if !cfg.RemoteVaultAPIEnabled {
+			return Config{}, fmt.Errorf("Remote Vault security alert delivery requires GHIF_REMOTE_VAULT_API_ENABLED=true")
+		}
+		if alertWebhookURL == "" || alertWebhookSecret == "" {
+			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL and GHIF_REMOTE_VAULT_ALERT_WEBHOOK_SECRET must be configured together")
+		}
+		if err := validateRemoteVaultAlertWebhookURL(alertWebhookURL); err != nil {
+			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL: %w", err)
+		}
+		cfg.RemoteVaultAlertWebhookSecret, err = decodeSecret(alertWebhookSecret, 32)
+		if err != nil {
+			return Config{}, fmt.Errorf("GHIF_REMOTE_VAULT_ALERT_WEBHOOK_SECRET: %w", err)
+		}
+		cfg.RemoteVaultAlertWebhookURL = alertWebhookURL
+	}
+
 	cfg.TombstoneRegisterPath = strings.TrimSpace(getenv("GHIF_TOMBSTONE_REGISTER_PATH"))
 	tombstoneSigningKey := strings.TrimSpace(getenv("GHIF_TOMBSTONE_SIGNING_PRIVATE_KEY"))
 	tombstoneIdentifierKey := strings.TrimSpace(getenv("GHIF_TOMBSTONE_IDENTIFIER_HMAC_KEY"))
@@ -763,4 +785,13 @@ func validRemoteVaultCursorKeyID(value string) bool {
 		}
 	}
 	return true
+}
+
+func validateRemoteVaultAlertWebhookURL(value string) error {
+	parsed, err := url.ParseRequestURI(value)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil ||
+		parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Opaque != "" {
+		return fmt.Errorf("must be an HTTPS URL without user info, query parameters, or fragment")
+	}
+	return nil
 }
