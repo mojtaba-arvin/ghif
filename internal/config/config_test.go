@@ -282,11 +282,15 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 		t.Fatalf("Remote Vault receipt HMAC keyring was not loaded: active=%q keys=%d", cfg.RemoteVaultReceiptActiveKeyID, len(cfg.RemoteVaultReceiptKeys))
 	}
 	invalidAlertConfigurations := map[string]func(map[string]string){
-		"insecure URL": func(v map[string]string) { v["GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL"] = "http://alerts.example.invalid/ghif" },
-		"URL query": func(v map[string]string) { v["GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL"] = "https://alerts.example.invalid/ghif?token=secret" },
-		"missing URL": func(v map[string]string) { delete(v, "GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL") },
-		"missing secret": func(v map[string]string) { delete(v, "GHIF_REMOTE_VAULT_ALERT_WEBHOOK_SECRET") },
-		"invalid secret": func(v map[string]string) { v["GHIF_REMOTE_VAULT_ALERT_WEBHOOK_SECRET"] = "not-base64" },
+		"insecure URL": func(v map[string]string) {
+			v["GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL"] = "http://alerts.example.invalid/ghif"
+		},
+		"URL query": func(v map[string]string) {
+			v["GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL"] = "https://alerts.example.invalid/ghif?token=secret"
+		},
+		"missing URL":      func(v map[string]string) { delete(v, "GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL") },
+		"missing secret":   func(v map[string]string) { delete(v, "GHIF_REMOTE_VAULT_ALERT_WEBHOOK_SECRET") },
+		"invalid secret":   func(v map[string]string) { v["GHIF_REMOTE_VAULT_ALERT_WEBHOOK_SECRET"] = "not-base64" },
 		"adapter disabled": func(v map[string]string) { v["GHIF_REMOTE_VAULT_API_ENABLED"] = "false" },
 	}
 	for name, mutate := range invalidAlertConfigurations {
