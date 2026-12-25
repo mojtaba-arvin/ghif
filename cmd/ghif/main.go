@@ -261,7 +261,7 @@ func main() {
 	}
 	if cfg.RemoteVaultAPIEnabled && identityService != nil && cfg.RemoteVaultAlertWebhookURL != "" {
 		alertWebhook, webhookErr := identity.NewRemoteVaultSecurityAlertWebhook(
-			cfg.RemoteVaultAlertWebhookURL, cfg.RemoteVaultAlertWebhookSecret, nil,
+			cfg.RemoteVaultAlertWebhookURL, cfg.RemoteVaultAlertWebhookSecret,
 		)
 		if webhookErr != nil {
 			logger.Error("remote vault security alert webhook initialization failed", "error", webhookErr)
