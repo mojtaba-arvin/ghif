@@ -1,17 +1,17 @@
 ## Final verified repository snapshot — 2026-12-26 (after PR #510)
 
-The CRY implementation baseline is PR #506 merge `5e82404f5ece864d9e1850f9721d0fecc5977792`. The post-PR #508 documentation base was `4308ebe025bc046ba9ae766121c9e1611997cbad`; PR #510 merged the final evidence reconciliation at `27fc21cbbd51e56d84006bb2b1620085e7068908`. PR #514 is a final docs-only correction; it does not change runtime code and its branch is auto-deleted on merge.
+The CRY implementation baseline is PR #506 merge `5e82404f5ece864d9e1850f9721d0fecc5977792`. The post-PR #508 documentation base was `4308ebe025bc046ba9ae766121c9e1611997cbad`; PR #510 merged the final evidence reconciliation at `27fc21cbbd51e56d84006bb2b1620085e7068908`. PR #512 is a final docs-only correction; it does not change runtime code and its branch is auto-deleted on merge.
 
 ### Verified branch and PR lifecycle
 
 - The superseded CRY adapter source ref was deleted through Gateway GH-005 [#16628](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16628): DELETE returned HTTP 204 and exact-ref readback returned HTTP 404. Gateway recorded `preserved_on_default_branch=true`, `changed_paths_preserved=true`, `unique_content_discarded=false`; the two changed files were independently verified to match the merged PR #506 contents.
 - PR #506, #508 and #510 are merged. Their branches were auto-deleted. No implementation branch or implementation PR remains.
-- At the time of this final documentation correction, only the temporary docs branch/PR #514 is open. It is the only non-default ref and is deleted automatically after merge. The verified final state after this merge is `main` only and zero open PRs.
+- At the time of this final documentation correction, only the temporary docs branch/PR #512 is open. It is the only non-default ref and is deleted automatically after merge. The verified final state after this merge is `main` only and zero open PRs.
 - Before creating this final docs correction, the pending-work index [#51856144022](https://github.com/mojtaba-arvin/ghif/actions/runs/51856144022) passed and reported `active_issues=[]`, `open_pull_requests=[]`, `unlinked_branches=[]` with full branch/issue/PR coverage. The #511 branch/issue are transient; after this PR merges and #511 closes, the workflow refresh must again report an empty index. Do not edit #287 manually.
 
 ### Open acceptance backlog
 
-After PR #514 merges and its Issue closes, 12 Issues remain: 11 project/acceptance Issues plus workflow-owned #287.
+After PR #512 merges and its Issue closes, 12 Issues remain: 11 project/acceptance Issues plus workflow-owned #287.
 
 1. **Native product acceptance — #433, #306, #310.** GHif-side bounded OTP diagnostics, evidence-integrity correction, exact-pin Linux GHif/VoxPipe E2E and Android native acceptance are complete. Remaining acceptance is owned by the iOS consumer workflow: native Simulator assertions, OTP fixture staging, GHif-only WAV upload, transcript projection, app-restart restoration, and sanitized evidence. Latest exact-source iOS run [#50591806656](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50591806656) reached service readiness and built the Simulator app/UI-test bundle but timed out during the OTP challenge request; sanitized diagnostics [#17365564387](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50591806656/artifacts/17365564387) show Docker service-snapshot/storage-summary timeouts. This does not establish a GHif handler or database defect. Do not change GHif runtime without backend-specific evidence.
 2. **Optional Remote Vault adapter — #99 and #109.** Integration remains opt-in and disabled by default; consumer pin is draft contract 1.0.0-draft.7, not stable v1. The remaining `error.request_id` / `X-Request-Id` shared Kotlin/Swift assertion gap belongs to the independently versioned contract/consumer acceptance path.
