@@ -39,8 +39,8 @@ func (r *Repository) ClaimRemoteVaultSecurityAlerts(
 		  AND next_attempt_at <= $1
 		  AND (lease_until IS NULL OR lease_until <= $1)
 		ORDER BY occurred_at,request_id,event_type,abuse_signal
-		FOR UPDATE SKIP LOCKED
 		LIMIT $2
+		FOR UPDATE SKIP LOCKED
 	)
 	UPDATE remote_vault_security_alert_outbox AS outbox
 	SET attempts=outbox.attempts+1,
