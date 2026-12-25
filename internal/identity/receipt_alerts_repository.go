@@ -28,6 +28,10 @@ func (r *Repository) ClaimRemoteVaultSecurityAlerts(
 	if limit < 1 || limit > 100 || leaseDuration <= 0 {
 		return nil, ErrInvalidInput
 	}
+	leaseSeconds := int64(leaseDuration / time.Second)
+	if leaseSeconds < 1 {
+		leaseSeconds = 1
+	}
 	rows, err := r.pool.Query(ctx, `WITH candidates AS (
 		SELECT request_id,event_type,abuse_signal
 		FROM remote_vault_security_alert_outbox
@@ -40,7 +44,7 @@ func (r *Repository) ClaimRemoteVaultSecurityAlerts(
 	)
 	UPDATE remote_vault_security_alert_outbox AS outbox
 	SET attempts=outbox.attempts+1,
-	    lease_until=$1 + ($3 * interval '1 second'),
+	    lease_until=$1 + ($3::double precision * interval '1 second'),
 	    updated_at=$1
 	FROM candidates
 	WHERE outbox.request_id=candidates.request_id
@@ -48,7 +52,7 @@ func (r *Repository) ClaimRemoteVaultSecurityAlerts(
 	  AND outbox.abuse_signal=candidates.abuse_signal
 	RETURNING outbox.request_id,outbox.event_type,'alert',outbox.abuse_signal,
 	          outbox.occurred_at,outbox.attempts,outbox.lease_until`,
-		now, limit, int64(leaseDuration.Seconds()))
+		now, limit, leaseSeconds)
 	if err != nil {
 		return nil, fmt.Errorf("claim Remote Vault security alerts: %w", err)
 	}
