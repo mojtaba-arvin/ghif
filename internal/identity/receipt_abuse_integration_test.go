@@ -207,7 +207,6 @@ func TestRemoteVaultSecurityRetentionPrunesOnlyExpiredData(t *testing.T) {
 	}
 }
 
-
 func TestRemoteVaultSecurityAlertOutboxRetriesAndAcknowledges(t *testing.T) {
 	service, _, ctx := newIntegrationIdentity(t)
 	now := time.Now().UTC()
@@ -300,7 +299,6 @@ func TestRemoteVaultSecurityRetentionPreservesUndeliveredAlerts(t *testing.T) {
 		t.Fatalf("retention deleted pending alert data: events=%d pending=%d", events, pending)
 	}
 }
-
 
 func TestRemoteVaultSecurityAlertDeliveryWorkerSendsAndAcknowledges(t *testing.T) {
 	service, _, dbCtx := newIntegrationIdentity(t)
