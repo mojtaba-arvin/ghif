@@ -6,7 +6,7 @@ This matrix maps the receipt/cursor security profile to automated Ghif tests. It
 
 - Normative vector manifest: `mojtaba-arvin/remote-vault-contract` commit `f5b780e1542ae781812fc6e2b9c456aecd7fc825`, `fixtures/receipt-cursor-vectors.json`.
 - The contract fixture identifies itself as `synthetic-test-vector-manifest` with `execution_status: specification-only`; it defines scenarios but is not itself an executable test runner.
-- Ghif's live conformance workflow runs the Kotlin and Swift adapters against a disposable Ghif/PostgreSQL/MinIO stack. Those adapters exercise the account-deletion and pagination flows, but do not emit CRY vector IDs or claim CRY-001..016 acceptance.
+- Ghif's live conformance workflow runs the Kotlin and Swift adapters against a disposable Ghif/PostgreSQL/MinIO stack. The adapters emit explicit IDs for client-applicable CRY-002/003/004/005/006/009/011/012/014/015 cases and export receipt/cursor canaries for CRY-016 application-log inspection. The adapter source is pinned to Remote Vault Contract commit `bcb7104f5fbdfa8847418cbb7a284bf3f0d7e119`. The Go suite remains authoritative for server-side cryptographic and key-operations cases.
 - The targeted Go integration tests below use disposable PostgreSQL and the real Ghif service/repository code. The live workflow records the exact Ghif SHA, contract SHA and immutable image digests in its run summary.
 
 ## Vector mapping
@@ -46,7 +46,6 @@ The PR/Actions run is the evidence record for actual pass/fail results. The work
 
 - CRY-008: operator-owned key custody, compromise response, auditable retirement and tested incident/alert runbooks.
 - CRY-016: edge proxy/load-balancer redaction proof in the actual deployment configuration.
-- CRY-001/007/008/010/013 remain server-side or key-operations cases; Go implementation tests remain authoritative for digest-at-rest, key rotation/retirement and cursor expiry. Adapters do not inspect database internals or manage cryptographic key custody.
 - Exact-current-main and contract/image provenance must be recorded for each accepted live run.
 
 Keep Ghif #193 and Remote Vault Contract #20 open until these remaining gates are evidenced. This matrix does not authorize receipt-key rotation in a production environment and does not imply stable-v1 approval.
