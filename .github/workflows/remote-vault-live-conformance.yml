@@ -92,7 +92,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: mojtaba-arvin/remote-vault-contract
-          ref: f5b780e1542ae781812fc6e2b9c456aecd7fc825
+          ref: bcb7104f5fbdfa8847418cbb7a284bf3f0d7e119
           path: remote-vault-contract
 
       - name: Set up Go
@@ -217,11 +217,30 @@ jobs:
 
       - name: Run Kotlin live conformance
         working-directory: remote-vault-contract
+        env:
+          GHIF_CONFORMANCE_LOG_CANARY_PATH: /tmp/ghif-conformance/cry-canaries-kotlin.txt
         run: |
           set -euo pipefail
           export REMOTE_VAULT_TOKEN_A="$REMOTE_VAULT_TOKEN_A_KOTLIN"
           export REMOTE_VAULT_TOKEN_B="$REMOTE_VAULT_TOKEN_B_KOTLIN"
           java -jar /tmp/remote-vault-kotlin.jar
+
+      - name: Verify Kotlin CRY-016 application log redaction
+        shell: bash
+        run: |
+          set -euo pipefail
+          canaries=/tmp/ghif-conformance/cry-canaries-kotlin.txt
+          log=/tmp/ghif-conformance/server.log
+          test -s "$canaries"
+          if grep -F -f "$canaries" "$log"; then
+            echo "::error::CRY-016 Kotlin adapter receipt/cursor canary found in Ghif application logs"
+            exit 1
+          fi
+          if grep -Fq "127.0.0.1" "$log"; then
+            echo "::error::CRY-016 Kotlin adapter client address found in Ghif application logs"
+            exit 1
+          fi
+          echo "CRY-016 Kotlin application log redaction: PASS"
 
       - name: Reset disposable database between language adapters
         shell: bash
@@ -258,6 +277,7 @@ jobs:
           set -euo pipefail
           docker run --rm --network host \
             -v "$GITHUB_WORKSPACE/remote-vault-contract:/work" \
+            -v /tmp/ghif-conformance:/conformance \
             -w /work \
             -e REMOTE_VAULT_BASE_URL="$REMOTE_VAULT_BASE_URL" \
             -e REMOTE_VAULT_LIVE_SERVER="$REMOTE_VAULT_LIVE_SERVER" \
@@ -265,8 +285,26 @@ jobs:
             -e REMOTE_VAULT_DISPOSABLE_IDENTITIES="$REMOTE_VAULT_DISPOSABLE_IDENTITIES" \
             -e REMOTE_VAULT_TOKEN_A="$REMOTE_VAULT_TOKEN_A_SWIFT" \
             -e REMOTE_VAULT_TOKEN_B="$REMOTE_VAULT_TOKEN_B_SWIFT" \
+            -e GHIF_CONFORMANCE_LOG_CANARY_PATH=/conformance/cry-canaries-swift.txt \
             swift:6.0.3-jammy@sha256:ae8eacc602559b7060d5aabdfcdf69f79a9fcaac778162ec1be291b71c018331 \
             bash -lc 'swiftc -parse-as-library adapters/swift/Conformance.swift -o /tmp/remote-vault-swift && /tmp/remote-vault-swift'
+
+      - name: Verify Swift CRY-016 application log redaction
+        shell: bash
+        run: |
+          set -euo pipefail
+          canaries=/tmp/ghif-conformance/cry-canaries-swift.txt
+          log=/tmp/ghif-conformance/server.log
+          test -s "$canaries"
+          if grep -F -f "$canaries" "$log"; then
+            echo "::error::CRY-016 Swift adapter receipt/cursor canary found in Ghif application logs"
+            exit 1
+          fi
+          if grep -Fq "127.0.0.1" "$log"; then
+            echo "::error::CRY-016 Swift adapter client address found in Ghif application logs"
+            exit 1
+          fi
+          echo "CRY-016 Swift application log redaction: PASS"
 
       - name: Print sanitized Ghif diagnostics on failure
         if: failure()
