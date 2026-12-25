@@ -19,8 +19,8 @@ import (
 
 const (
 	remoteVaultSecurityAlertBatchSize = 10
-	remoteVaultSecurityAlertInterval = 10 * time.Second
-	remoteVaultSecurityAlertTimeout = 10 * time.Second
+	remoteVaultSecurityAlertInterval  = 10 * time.Second
+	remoteVaultSecurityAlertTimeout   = 10 * time.Second
 )
 
 type RemoteVaultSecurityAlertSender interface {
