@@ -5,7 +5,7 @@ Verified against protected `main` at `4308ebe025bc046ba9ae766121c9e1611997cbad`.
 ### Repository and automation state
 
 - Open PR inventory: zero. PR #506 and documentation PR #508 are merged; both replacement head branches were auto-deleted.
-- Branch inventory: protected `main` plus one superseded CRY adapter source ref. Its complete two-file change is preserved on `main` by PR #506. Gateway GH-005 request [#16618](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16618) is admitted and dispatching with exact ref/default-branch SHA guards. It is not complete until Gateway reports terminal success and a fresh branch lookup confirms the ref is absent.
+- Branch inventory: protected `main` plus one superseded CRY adapter source ref. Its complete two-file change is preserved on `main` by PR #506. Gateway GH-005 request [#16628](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16628) is admitted and dispatching with exact ref/default-branch SHA guards. It is not complete until Gateway reports terminal success and a fresh branch lookup confirms the ref is absent.
 - Open Issues: 13 at the time of this documentation branch, comprising 12 project/acceptance Issues plus the new documentation Issue #509 and workflow-owned index #287. After this PR merges and #509 closes, the expected project snapshot is 12 open Issues: 11 project/acceptance Issues plus #287. #287 is workflow-owned and read-only.
 - Post-PR #508 pending-work refresh [#51854713342](https://github.com/mojtaba-arvin/ghif/actions/runs/51854713342) passed. Its index records the single superseded Issue #193 branch and no open PR heads. Do not edit #287 manually.
 - Repository metadata confirms public visibility, administrator write access for the connected owner, and Auto Merge enabled. PR #506 and #508 were merged only after exact-head policy checks passed; the connector's Auto Merge action returned an opaque error, so the checked PRs were merged with expected-head SHA guards.
@@ -28,7 +28,7 @@ Verified against protected `main` at `4308ebe025bc046ba9ae766121c9e1611997cbad`.
 
 ### Completion boundary
 
-All GHif implementation work currently identified for the live CRY adapter slice is merged and exact-head validated. The only known GHif branch cleanup is the superseded source ref tracked by Gateway #16618; do not claim a clean branch inventory until exact-ref absence is confirmed. Remaining open Issues are cross-repository native-consumer acceptance, optional independent Remote Vault/security/durability acceptance, and external provider/operator evidence. This snapshot does not claim production deployment, provider-side deletion, off-host backup expiry, stable Remote Vault v1, native iOS acceptance, or a SemVer/GitHub Release.
+All GHif implementation work currently identified for the live CRY adapter slice is merged and exact-head validated. The only known GHif branch cleanup is the superseded source ref tracked by Gateway #16628; do not claim a clean branch inventory until exact-ref absence is confirmed. Remaining open Issues are cross-repository native-consumer acceptance, optional independent Remote Vault/security/durability acceptance, and external provider/operator evidence. This snapshot does not claim production deployment, provider-side deletion, off-host backup expiry, stable Remote Vault v1, native iOS acceptance, or a SemVer/GitHub Release.
 
 ---
 ---
