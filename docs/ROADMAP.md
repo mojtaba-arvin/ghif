@@ -1,14 +1,14 @@
 ## Current live snapshot — 2026-12-26 (verified against GitHub)
 
-This snapshot supersedes the 2026-12-24 status below. The protected default branch is main at 18594ef90362c74cbe6c98a80132cab88706c54b.
+This post-merge update supersedes the 2026-12-24 status below. The live audit began from main 18594ef90362c74cbe6c98a80132cab88706c54b; documentation PR #501 merged at 14d0f1d9a98e4a7ba4608605e05f1fffbabce401.
 
 ### Repository and automation state
 
 - Live branch inventory: only protected main; no non-default branches exist. Live open-PR inventory: empty. No branch deletion request is warranted.
 - Open Issues: 12 total — 11 project/acceptance Issues plus machine-maintained pending-work index #287. #287 reports complete branch/Issue/PR coverage, no active issue claims, no open PR heads, and no unlinked branches; it remains workflow-owned and read-only.
-- Latest observed pending-work refresh: [run #51808797613](https://github.com/mojtaba-arvin/ghif/actions/runs/51808797613), completed successfully on the exact current main SHA.
+- Post-merge pending-work refreshes [#51841489950](https://github.com/mojtaba-arvin/ghif/actions/runs/51841489950) and [#51841493402](https://github.com/mojtaba-arvin/ghif/actions/runs/51841493402) both completed successfully on merge SHA 14d0f1d9a98e4a7ba4608605e05f1fffbabce401. Read-only index #287 reports complete issue/PR/branch coverage, no active claims, no open PR heads, and no unlinked branches.
 - GitHub repository metadata confirms public visibility, administrator write access for the connected owner, and Auto Merge enabled.
-- The configured Gateway remains pinned to Skill 0.3.3 at 8b0b156156411db9cc4ba964e71cbe420a0dc75a. A fresh GH-022 qualification request for target-side Actions:write and Contents:read was submitted as Gateway Issue [#16478](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16478); it is queued for terminal execution/read-back. No privileged target mutation was performed.
+- The configured Gateway remains pinned to Skill 0.3.3 at 8b0b156156411db9cc4ba964e71cbe420a0dc75a. GH-022 [#16478](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16478) completed `ok` with `GATEWAY_INSTANCE_QUALIFIED`; App 6081322 / installation 189590100 was verified with Actions:write, Contents:read and Metadata:read for this public target. GH-001 [#16480](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16480) dispatched Task-v1 `test`; target run [#51841680528](https://github.com/mojtaba-arvin/ghif/actions/runs/51841680528) completed successfully and ran `make test` (`go test -p 1 -race ./...`) on exact source 18594ef90362c74cbe6c98a80132cab88706c54b. All listed Go packages passed; the later main change was documentation-only.
 - No current GHif PR or non-default branch needs merge or cleanup.
 
 ### Dependency-ordered acceptance backlog
