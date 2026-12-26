@@ -130,6 +130,22 @@ func newTestJWKSResolver(t *testing.T, fixture *jwksTestServer, now *time.Time) 
 	return resolver
 }
 
+func TestNewJWKSResolverRejectsUntrustedEndpointURLs(t *testing.T) {
+	for _, endpoint := range []string{
+		"http://issuer.example.test/jwks.json",
+		"/.well-known/jwks.json",
+		"https://user:password@issuer.example.test/jwks.json",
+		"https://issuer.example.test/jwks.json?token=secret",
+		"https://issuer.example.test/jwks.json#fragment",
+	} {
+		t.Run(endpoint, func(t *testing.T) {
+			if _, err := NewJWKSResolver(JWKSConfig{Issuer: "https://issuer.example.test", URL: endpoint}); err == nil {
+				t.Fatal("untrusted JWKS endpoint URL must be rejected")
+			}
+		})
+	}
+}
+
 func TestJWKSResolverFetchesAndCachesTrustedEd25519Key(t *testing.T) {
 	publicKey, _, jwk := newTestJWKSKey(t, "key-current")
 	fixture := newJWKSTestServer(t, nil)
