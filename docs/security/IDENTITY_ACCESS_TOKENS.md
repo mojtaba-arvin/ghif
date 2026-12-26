@@ -30,7 +30,7 @@ Defaults are intentionally bounded and can be overridden only through deployment
 - If refresh fails, a previously known key may be used only until the configured maximum stale deadline. After that deadline, verification fails closed.
 - An unknown `kid` triggers a rate-limited refresh from the configured trusted URL. If the key is still absent, the token is rejected. Unknown IDs never cause arbitrary URL fetches.
 - A JWKS outage with no acceptable cached key fails closed. A 304 response may extend the bounded freshness window only when a previously cached representation exists.
-- The API readiness check requires a fresh or still-acceptable trusted key set. An empty cache plus JWKS outage is not ready.
+- The API readiness check requires a fresh or still-acceptable trusted key set and verifies that the active signer public key exactly matches the key published by the configured issuer. An empty cache, mismatched signer key or JWKS outage without an acceptable cached key is not ready.
 - To invalidate trust during a compromise response, first remove the compromised key from the issuer's JWKS set, then send `SIGHUP` to every Ghif API replica. The signal clears each in-memory JWKS cache. Each replica remains unready and rejects authenticated requests until it obtains the new trusted key set. Record convergence and rejection evidence; do not claim invalidation after signalling only one replica.
 
 ## Configuration
