@@ -234,6 +234,16 @@ func TestJWKSResolverFailsClosedOnOutageWithoutCachedKeys(t *testing.T) {
 	}
 }
 
+func TestJWKSResolverRejectsUnsolicitedNotModifiedResponse(t *testing.T) {
+	fixture := newJWKSTestServer(t, nil)
+	fixture.setStatus(http.StatusNotModified)
+	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	resolver := newTestJWKSResolver(t, fixture, &now)
+	if _, err := resolver.Resolve(context.Background(), "key-untrusted"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("304 without a prior conditional cache must fail closed, got %v", err)
+	}
+}
+
 func TestJWKSResolverRejectsUnknownKIDAfterTrustedRefresh(t *testing.T) {
 	_, _, current := newTestJWKSKey(t, "key-current")
 	fixture := newJWKSTestServer(t, nil)
