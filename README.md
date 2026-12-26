@@ -133,3 +133,8 @@ The repository remains MIT. Issue #3 is an owner decision; no license change is 
 - [Commit message policy](docs/governance/commit-messages.md)
 
 Kubernetes, microservices, mandatory cloud services, paid model execution and a dashboard are not part of this implementation phase.
+
+
+### Native iOS downstream acceptance — 2026-12-26
+
+The current downstream consumer target is iOS PR [#363](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/363), exact head `d6ef70168612b402ecacc1b93fe05b395aeac1ac`. Gateway GH-001 qualification was admitted ([request #17403](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17403)). Release Preflight [#51964121037](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/51964121037) passed classification but its matrix was still queued; Product E2E [#51964255822](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/51964255822) was still packaging pinned VoxPipe images at last read-back. The change builds/boots Simulator before Docker, reuses the validated UUID fail-closed, and disables automatic Swift package resolution during destination discovery. Native OTP/upload/transcript/restart assertions and sanitized evidence are **not yet accepted**. GHif #306/#310 remain open; independent human security review #313 remains separate.
