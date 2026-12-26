@@ -1,32 +1,34 @@
-## Final verified repository snapshot — 2026-12-26 (after PR #510)
+## Final verified repository snapshot — 2026-12-26 (post-PR #516)
 
-The CRY implementation baseline is PR #506 merge `5e82404f5ece864d9e1850f9721d0fecc5977792`. The post-PR #508 documentation base was `4308ebe025bc046ba9ae766121c9e1611997cbad`; PR #510 merged the final evidence reconciliation at `27fc21cbbd51e56d84006bb2b1620085e7068908`. PR #514 is a final docs-only correction; it does not change runtime code and its branch is auto-deleted on merge.
+The runtime baseline is protected `main` at `224795149d0060589a349f6dd71ac70b2dca842d`, the merge commit for PR #516. PRs #506, #508, #510, #514 and #516 are merged. PR #516 adds the durable security-alert outbox, lease-based delivery worker, bounded retries, idempotent event IDs, sanitized HMAC-SHA-256 signed HTTPS webhook delivery, configuration validation and an operator delivery runbook.
 
-### Verified branch and PR lifecycle
+### Verified repository and automation state
 
-- The superseded CRY adapter source ref was deleted through Gateway GH-005 [#16628](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16628): DELETE returned HTTP 204 and exact-ref readback returned HTTP 404. Gateway recorded `preserved_on_default_branch=true`, `changed_paths_preserved=true`, `unique_content_discarded=false`; the two changed files were independently verified to match the merged PR #506 contents.
-- PR #506, #508 and #510 are merged. Their branches were auto-deleted. No implementation branch or implementation PR remains.
-- At the time of this final documentation correction, only the temporary docs branch/PR #514 is open. It is the only non-default ref and is deleted automatically after merge. The verified final state after this merge is `main` only and zero open PRs.
-- Before creating this final docs correction, the pending-work index [#51856144022](https://github.com/mojtaba-arvin/ghif/actions/runs/51856144022) passed and reported `active_issues=[]`, `open_pull_requests=[]`, `unlinked_branches=[]` with full branch/issue/PR coverage. The #511 branch/issue are transient; after this PR merges and #511 closes, the workflow refresh must again report an empty index. Do not edit #287 manually.
+- **Branches:** the exact paginated branch inventory contains only protected `main`. PR #516's feature branch was automatically deleted on merge; exact-ref readback returned HTTP 404. The superseded CRY adapter source ref was deleted through Gateway GH-005 [#16628](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16628) (DELETE HTTP 204; exact-ref GET HTTP 404), with both changed files preserved by merged PR #506.
+- **Open PRs:** zero after this documentation reconciliation PR merges and its branch is auto-deleted.
+- **Open Issues:** after Issue #517 closes, 11 remain: 10 project/acceptance Issues plus workflow-owned #287. Issue #433 is closed/completed; optional operator-controlled provider dispatch #91 is `status:deferred`.
+- **Pending-work index:** the latest successful pre-documentation refresh [#51869795116](https://github.com/mojtaba-arvin/ghif/actions/runs/51869795116) reported full branch/issue/PR coverage, `active_issues=[]`, `open_pull_requests=[]` and `unlinked_branches=[]`. #287 is a workflow-owned read model and must never be edited manually. The post-merge refresh is verified in umbrella Issue #1.
+- **Exact PR #516 evidence:** [Pull request policy #51868996492](https://github.com/mojtaba-arvin/ghif/actions/runs/51868996492) passed full Go/race/integration, backup/restore and tombstone pre-replay fixture, static analysis, Compose E2E, multi-architecture API/worker images and runtime profile validation. [Receipt/cursor #51868996505](https://github.com/mojtaba-arvin/ghif/actions/runs/51868996505), [identity #51868996484](https://github.com/mojtaba-arvin/ghif/actions/runs/51868996484), [live Kotlin/Swift adapters #51868996482](https://github.com/mojtaba-arvin/ghif/actions/runs/51868996482), and [Local Product E2E #51868996705](https://github.com/mojtaba-arvin/ghif/actions/runs/51868996705) passed. Local Product E2E uploaded its evidence artifact and confirmed disposable-resource cleanup.
 
-### Open acceptance backlog
+### Dependency-ordered remaining acceptance
 
-After PR #514 merges and its Issue closes, 12 Issues remain: 11 project/acceptance Issues plus workflow-owned #287.
-
-1. **Native product acceptance — #433, #306, #310.** GHif-side bounded OTP diagnostics, evidence-integrity correction, exact-pin Linux GHif/VoxPipe E2E and Android native acceptance are complete. Remaining acceptance is owned by the iOS consumer workflow: native Simulator assertions, OTP fixture staging, GHif-only WAV upload, transcript projection, app-restart restoration, and sanitized evidence. Latest exact-source iOS run [#50591806656](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50591806656) reached service readiness and built the Simulator app/UI-test bundle but timed out during the OTP challenge request; sanitized diagnostics [#17365564387](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50591806656/artifacts/17365564387) show Docker service-snapshot/storage-summary timeouts. This does not establish a GHif handler or database defect. Do not change GHif runtime without backend-specific evidence.
-2. **Optional Remote Vault adapter — #99 and #109.** Integration remains opt-in and disabled by default; consumer pin is draft contract 1.0.0-draft.7, not stable v1. The remaining `error.request_id` / `X-Request-Id` shared Kotlin/Swift assertion gap belongs to the independently versioned contract/consumer acceptance path.
-3. **Identity and receipt security — #192 and #193.** Go identity and CRY implementation matrices are green; live Kotlin/Swift client-applicable CRY vectors and application-log canaries are green. Remaining gates are independent trust-profile/rollout acceptance, operational key ownership/overlap/retirement/compromise drills, an actual alert-delivery integration and incident runbook, and deployed edge-proxy/load-balancer redaction.
-4. **Durability — #194.** Disposable PostgreSQL/MinIO DUR-001..015 evidence is complete. Remaining acceptance is independent Remote Vault Contract #19 review and real production storage guarantees, measured RPO/RTO, provider-erasure, and off-host backup-expiry evidence.
-5. **Provider/operator acceptance — #68 and #91.** #68 requires authoritative provider-side erasure receipts, historical/off-host backup expiry, and legal-hold evidence. #91 requires an operator-controlled deployment, owner-managed least-privilege credentials, and a dedicated test-tenant mapping. Local/fake-provider CI cannot substitute for these external facts.
-6. **Umbrella and index — #1 and #287.** #1 remains the project umbrella. #287 is the machine-maintained read model and must not be edited manually.
+1. **Shared Remote Vault adapter contract — #99 and #109.** Resolve the shared contract/consumer assertions for request-ID/error-envelope projection and PAGE/DEL/ERR semantics. Keep the opt-in adapter disabled by default; draft.7 is not stable v1.
+2. **Identity trust profile — #192 (contract gate #18).** The Go IDN-001..014 implementation matrix and live adapter checks pass. Remaining work is independent acceptance of the out-of-band local-key-set trust profile and measured rollout/cache freshness, revocation propagation, overlap/retirement and emergency-compromise timing.
+3. **Receipt security operations — #193 (contract gate #20).** Implementation is merged: dedicated-key receipt digests, abuse controls, durable security-alert outbox, lease-based delivery, bounded retry/idempotency, sanitized signed HTTPS webhook and operator runbook. Remaining evidence is production key ownership/overlap/retirement/compromise drills, a configured external alert destination with receiver receipt and incident drill, and deployed edge-proxy/load-balancer redaction. Do not equate application-log canaries with deployed-proxy evidence.
+4. **Durability — #194 (contract gate #19).** Disposable PostgreSQL/MinIO DUR-001..015 implementation and CI evidence are complete. Remaining acceptance is independent contract review and real production storage guarantees, measured RPO/RTO, provider-erasure and off-host backup-expiry evidence.
+5. **Provider retention and erasure — #68 (contract gate #21).** Requires authoritative provider-side deletion receipts, historical/off-host backup expiry and legal-hold evidence. Local deletion, opt-out requests and disposable CI are not provider deletion receipts.
+6. **Native iOS product acceptance — #306 and #310.** GHif backend/product composition, exact-pin Linux E2E and Android native acceptance are complete. Remaining acceptance belongs to the iOS consumer repository: Simulator OTP fixture staging, GHif-only WAV upload, transcript projection, app-restart restoration and sanitized exact-head evidence. Latest iOS run [#50591806656](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50591806656) timed out in Docker Compose service-snapshot/storage diagnostics after service readiness and Simulator build; it does not demonstrate a GHif handler/database defect. Do not change GHif runtime without new backend-specific evidence.
+7. **Optional credentialed provider dispatch — #91.** Remains `status:deferred`; requires an operator-controlled deployment, owner-managed least-privilege credentials and dedicated test-tenant mapping. It is not a prerequisite for local self-hosted use or public CI.
+8. **Tracking — #1 and #287.** #1 remains the umbrella. #287 is workflow-maintained and must not be edited manually.
 
 ### Completion boundary
 
-All GHif implementation work currently identified for the live CRY adapter slice is merged and exact-head validated. All implementation branches are gone; only this transient docs branch remains. This repository state does not claim production deployment, provider-side deletion, off-host backup expiry, stable Remote Vault v1, native iOS acceptance, or a SemVer/GitHub Release.
+All GHif implementation work currently identified for the CRY adapter and security-alert delivery slice is merged and exact-head validated. The default-branch inventory is clean; no open PRs or non-default branches remain after this documentation PR merges. The remaining issues are independent contract, production-operations, provider-evidence or downstream native-iOS acceptance gates. No production deployment, provider-side deletion, off-host backup expiry, stable Remote Vault v1 or native iOS acceptance is claimed.
+
 
 ---
----
-## Current live snapshot — 2026-12-24 (post-PR #499 and Gateway branch cleanup)
+
+## Historical live snapshot — 2026-12-24 (superseded by the 2026-12-26 snapshot above)
 
 This snapshot is anchored to protected `main` at `7485bcfd4175037b669ce3a66e079ed20101a7e1`, after the final README/Roadmap reconciliation PR #499. The runtime implementation baseline remains merged PR #489 at `c60ea70b342587c7c72af35298e26ef895652a1f`; PR #497 changes evidence generation and CI verification, and PR #499 changes documentation only. Neither changes the GHif API/worker runtime.
 
@@ -56,7 +58,7 @@ After PR #499 merged and Gateway GH-005 request #14291 completed, the live branc
 - Real local speech processing, transcript projection, tenant/account isolation, deletion/erasure reconciliation, sanitized artifact upload and disposable-resource cleanup all passed. The first run's artifact had a hard-coded stale VoxPipe SHA; PR #497 fixed the evidence generator and the exact-pin rerun above is the corrected acceptance evidence.
 - This proves the historical Linux backend path; it does not prove native iOS Simulator behavior or replace the iOS-owned test harness.
 
-### Current dependency-ordered acceptance backlog
+### Historical dependency-ordered acceptance backlog — 2026-12-24
 
 1. **Native product acceptance — #433, #306, #310.** GHif-side exact-pin Linux evidence is complete. The remaining vertical slice is cross-repository native iOS acceptance: OTP fixture staging, native Simulator assertions, GHif-only WAV upload, transcript projection, app-restart restoration and sanitized evidence. The later exact-source iOS Product E2E [run #50664753605](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50664753605) completed the OTP HTTP challenge, then timed out on the separate `docker compose exec ... /ghif local-otp-read` fixture-read operation (20-second bound); subsequent Docker/Compose diagnostics also timed out. This supports a macOS Docker Desktop control-plane failure, not a GHif handler/PostgreSQL failure. The iOS-owned PR #315 remains dirty at head `4b4d3d230bc966164e375d1b299d7fbbfacd1403` with no exact-head checks. Do not treat Linux success as native acceptance or change GHif OTP runtime without new backend-specific evidence.
 2. **Remote Vault adapter — #99 and #109.** The adapter remains opt-in and disabled by default; the pinned public contract is draft `1.0.0-draft.7`, not stable v1. #109's remaining gap is shared Kotlin/Swift assertions for `error.request_id` and `X-Request-Id`; reconcile that contract-test gap with the contract owner. Do not duplicate merged Go behavior or invent contract fields.
@@ -103,7 +105,7 @@ At that earlier snapshot, the execution authority was protected `main` SHA `3dd8
 
 ---
 
-## Current live snapshot — 2026-12-22 (post-PR #459)
+## Historical live snapshot — 2026-12-22 (superseded by the 2026-12-26 snapshot above)
 
 This snapshot records the live repository state observed on 2026-12-22 against protected `main` at `52e7132bc34f8321edf17e627653a0e27dcdcced`. Earlier snapshots remain historical and must not be interpreted as current state.
 
@@ -115,7 +117,7 @@ This snapshot records the live repository state observed on 2026-12-22 against p
 - **Live backlog:** the current open project Issues are #1, #68, #91, #99, #109, #192, #193, #194, #306, #310, and #433. Issue #287 is the machine-maintained state index, not project work. Preserve each independent acceptance boundary; do not close an Issue solely because a related implementation PR merged.
 
 
-## Current live snapshot — 2026-12-21 (after PR #447 merge)
+## Historical live snapshot — 2026-12-21 (superseded by the 2026-12-26 snapshot above)
 
 Protected `main` is at `9b5fcfad397629ef8f5fe4bf066d4399bab62b19`. This section supersedes the earlier 2026-12-21 pre-merge snapshot below; older entries remain historical.
 
@@ -128,7 +130,7 @@ Protected `main` is at `9b5fcfad397629ef8f5fe4bf066d4399bab62b19`. This section 
 
 # Ghif roadmap (2026-12)
 
-## Current live snapshot — 2026-12-21 (post-OTP native retest)
+## Historical live snapshot — 2026-12-21 (post-OTP native retest; superseded by the 2026-12-26 snapshot above)
 
 This is the current execution authority as of protected `main` at `8597e18e558ec60aef4a26c1747f3805a7923da5`. Earlier snapshots below are historical.
 
@@ -143,7 +145,7 @@ This is the current execution authority as of protected `main` at `8597e18e558ec
 
 ---
 
-## Current live snapshot — 2026-12-20 (post-PR #439 and branch cleanup)
+## Historical live snapshot — 2026-12-20 (superseded by the 2026-12-26 snapshot above)
 
 This is the current execution authority as of protected `main` at `1555db2c6f7b5f84bbbe47e81e5cd4491aba202f`. Older snapshots below are retained as history and must not be used as current state.
 
@@ -155,7 +157,7 @@ This is the current execution authority as of protected `main` at `1555db2c6f7b5
 - **Independent gates:** #68 provider erasure/backup-expiry and #91 credentialed operator deployment require authoritative external/operator evidence. Optional Remote Vault work remains separately gated: #99/#109 contract adapter and deletion/status acceptance; #192 trust-profile/JWKS and key lifecycle acceptance; #193 remaining operational CRY acceptance (external alert delivery, key custody/incident drill and edge-proxy redaction); #194 independent Contract #19 and production RPO/RTO/retention evidence. These do not block the local self-hosted core and must not be inferred complete from disposable CI.
 - **Release boundary:** GHCR immutable image snapshots remain the distribution mechanism. No SemVer release, GitHub Release, production deployment, provider deletion receipt, off-host backup expiry, or store publication is claimed by this snapshot.
 
-### Current execution priority
+### Historical execution priority — 2026-12-20
 
 | Priority | Issue(s) | Next verifiable outcome | Ownership / boundary |
 |---|---|---|---|
@@ -171,7 +173,7 @@ Protected `main` is the sole integration target. PRs #435 and #439 are merged; a
 ---
 
 
-## Current live snapshot — 2026-12-20 (post-cleanup, verified against GitHub)
+## Historical live snapshot — 2026-12-20 (superseded by the 2026-12-26 snapshot above)
 
 This section supersedes the earlier 2026-12-19 pre-cleanup inventory and the 2026-12-18 snapshot below. Historical sections remain audit history.
 
@@ -188,7 +190,7 @@ This section supersedes the earlier 2026-12-19 pre-cleanup inventory and the 202
 - Remaining product priorities are unchanged: exact-source native iOS acceptance (#306/#310/#376/#383), provider-side erasure and backup-expiry evidence (#68), operator-controlled credentialed provider acceptance (#91), and optional independent Remote Vault/security/durability acceptance (#99/#109/#192/#193/#194). Ghif #208 is complete; store-account registration, signing and submission are separate release-owner activities, not unfinished Ghif implementation. Do not misrepresent local CI as external or production acceptance.
 - Latest native iOS consumer evidence: iOS PR #315 exact head `cda9c4f70f56751a40c256f03b839d25c01cb5d5` passed Release Preflight [#50515409615](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50515409615), but Product E2E [#50515409625](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50515409625) failed before the failure step could be established from available logs. A subsequent consumer run [#50520176952](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50520176952), job [live-ios-product-e2e](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/50520176952/job/155884235376), proves GHif API, GHif worker, both PostgreSQL services and VoxPipe workflow worker healthy; real speech WAV generation succeeded; OTP challenge creation and fixture staging succeeded. Its failing step is native iOS Simulator product E2E, with simulator log reporting `com.apple.coreaudio.HAENDataMigrator` data migration failure. Sanitized diagnostics were uploaded as artifact `ghif-local-product-ios-e2e` (ID `17324967721`). GHif issue #383 is closed as completed because the database/API diagnostic scope passed; the remaining simulator/XCTest, upload, transcript and restart acceptance gates remain open under #306/#310/#376 and the iOS-owned workflow. Do not attribute the Simulator/CoreAudio failure to GHif.
 
-## Current live snapshot — 2026-12-18 (verified against GitHub)
+## Historical live snapshot — 2026-12-18 (superseded by the 2026-12-26 snapshot above)
 
 This section is the current execution authority and supersedes older status snapshots and historical checkpoints below. Historical sections are retained as audit history, not as current task state.
 
@@ -463,7 +465,7 @@ Cross-platform consumer progress: Android PR #290 merged at `0c9efb01484438e93ab
 
 Audit snapshot: protected `main` is `46ae769c1adc4989aa5a2ab1fc2166f219ce3b06` after JWT algorithm-rejection PR #278. PR #276 merged the configured-key-set identity authorization matrix and PR #278 added missing-kid, HS256, alg=none and duplicate Authorization-header rejection; runtime implementation remains from PR #264. Exact-head policy runs [#49140356349](https://github.com/mojtaba-arvin/ghif/actions/runs/49140356349) and [#49142399048](https://github.com/mojtaba-arvin/ghif/actions/runs/49142399048), plus live Kotlin/Swift adapter runs [#49140356365](https://github.com/mojtaba-arvin/ghif/actions/runs/49140356365) and [#49142399039](https://github.com/mojtaba-arvin/ghif/actions/runs/49142399039), passed; the live runs used four disposable identities and the pinned Remote Vault Contract adapter suite. Latest multi-architecture API/worker publication run [#49142765316](https://github.com/mojtaba-arvin/ghif/actions/runs/49142765316) passed. API digest: `sha256:f62605c33814dc0ac039a26ecf33e15c50657b25b98d19206fe3a3ad42d695cc`; worker digest: `sha256:02e192a69d56086c7794fa7db283b3b70a74db19c08d035507cc322d08150454`. GitHub attestations: [API #80622793](https://github.com/mojtaba-arvin/ghif/attestations/80622793), [worker #80622845](https://github.com/mojtaba-arvin/ghif/attestations/80622845). No GitHub Release or SemVer product tag is published; archive tags for superseded branches are provenance only, not releases. [The release policy](operations/RELEASE_POLICY.md) records the unreleased GHCR `main`/full-SHA channel; SemVer OCI tags are available only after an explicit `v*` tag and reviewed version decision.
 
-## Current Remote Vault gate progress — 2026-12-13
+## Historical Remote Vault gate progress — 2026-12-13
 
 - **Source and contract pin:** Ghif protected `main` is `46ae769c1adc4989aa5a2ab1fc2166f219ce3b06`. The normative Remote Vault Contract pin used by runs #49142399048 and #49142399039 is `0196238a28618921baedaaf25dca95603cdf7b7f` (`1.0.0-draft.7`). Current Remote Vault Contract `main` is `d343e035ced757316ab7543bd8615744d4e16d6a` after evidence-only PR #138; that documentation update does not change the pinned normative API, vectors or adapter sources. The current Ghif main tree is the exact tested tree for the evidence runs below.
 - **Identity (#192 / Contract #18):** PRs #276/#278 merged the HTTP identity and JWT rejection matrices. Go/race/Compose run [#49142399048](https://github.com/mojtaba-arvin/ghif/actions/runs/49142399048) passed; live Kotlin/Swift adapter run [#49142399039](https://github.com/mojtaba-arvin/ghif/actions/runs/49142399039) passed 50/50 each. Local-keyset trust-model acceptance, full IDN-001..014 evidence and production issuer/key-retirement acceptance remain open.
