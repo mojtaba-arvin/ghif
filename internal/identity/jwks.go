@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	defaultJWKSCacheTTL        = 2 * time.Minute
+	defaultJWKSCacheTTL         = 2 * time.Minute
 	defaultJWKSMaxStale         = 10 * time.Minute
 	defaultJWKSFetchTimeout     = 3 * time.Second
-	defaultJWKSRefreshCooldown = 5 * time.Second
+	defaultJWKSRefreshCooldown  = 5 * time.Second
 	defaultJWKSMaxResponseBytes = int64(64 << 10)
 	maxJWKSResponseBytes        = int64(256 << 10)
 	maxJWKSKeys                 = 4
@@ -32,15 +32,15 @@ var errTrustedJWKSUnavailable = errors.New("trusted JWKS unavailable")
 // JWKSConfig describes one out-of-band trusted issuer key source. The URL is
 // configuration only: no JWT header or claim can change the issuer or URL.
 type JWKSConfig struct {
-	Issuer            string
-	URL               string
-	CacheTTL          time.Duration
-	MaxStale          time.Duration
-	FetchTimeout      time.Duration
-	RefreshCooldown   time.Duration
-	MaxResponseBytes  int64
-	HTTPClient        *http.Client
-	Clock             func() time.Time
+	Issuer           string
+	URL              string
+	CacheTTL         time.Duration
+	MaxStale         time.Duration
+	FetchTimeout     time.Duration
+	RefreshCooldown  time.Duration
+	MaxResponseBytes int64
+	HTTPClient       *http.Client
+	Clock            func() time.Time
 }
 
 // JWKSResolver fetches and caches public Ed25519 verification keys for exactly
