@@ -331,9 +331,17 @@ func TestRemoteVaultSecurityAlertDeliveryWorkerSendsAndAcknowledges(t *testing.T
 		t.Fatal(err)
 	}
 
+	expectedEventID := remoteVaultSecurityAlertEventID(RemoteVaultSecurityAlert{
+		RequestID: "alert-worker-request", EventType: "invalid_receipt", AbuseSignal: "distributed_guessing",
+	})
 	received := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		received <- r.Header.Get("X-Ghif-Event-ID")
+		if r.Header.Get("X-Ghif-Event-ID") == expectedEventID {
+			select {
+			case received <- expectedEventID:
+			default:
+			}
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
@@ -349,8 +357,8 @@ func TestRemoteVaultSecurityAlertDeliveryWorkerSendsAndAcknowledges(t *testing.T
 	}()
 	select {
 	case eventID := <-received:
-		if eventID == "" {
-			t.Fatal("webhook did not receive an event ID")
+		if eventID != expectedEventID {
+			t.Fatalf("webhook event ID = %q, want %q", eventID, expectedEventID)
 		}
 	case <-time.After(5 * time.Second):
 		cancel()
