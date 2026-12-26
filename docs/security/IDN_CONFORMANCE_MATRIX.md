@@ -4,10 +4,10 @@ This matrix maps the normative identity vectors in Remote Vault Contract
 `1.0.0-draft.7` to Ghif's implementation. It is an implementation/test
 ledger, not independent acceptance of production identity-provider operation.
 
-**Contract profile revision:** `f5b780e1542ae781812fc6e2b9c456aecd7fc825`  
-**Protected main baseline:** `a062fbe9cd2a27cfb3f2a280f3a8545753ad47af`  
-**Runtime-code baseline:** `338e923a25a8cacd281a23bb6708964d921cbede`  
-**Current implementation branch:** `feat/issue-192-trusted-jwks-cache` (issue #192; exact-head CI pending)
+**Contract profile revision:** `f5b780e1542ae781812fc6e2b9c456aecd7fc825`
+**Protected main baseline:** `a062fbe9cd2a27cfb3f2a280f3a8545753ad47af`
+**Runtime-code baseline:** `338e923a25a8cacd281a23bb6708964d921cbede`
+**Current implementation branch:** `feat/issue-192-trusted-jwks-resolver` (issue #192; exact-head CI pending)
 
 The latest main-branch identity matrix [#51904356811](https://github.com/mojtaba-arvin/ghif/actions/runs/51904356811) passed IDN-001..014 under the local-key-set implementation. That result is historical implementation evidence only: it did not exercise a trusted remote JWKS resolver and therefore cannot close IDN-007, IDN-012 or IDN-013 under the normative profile.
 
