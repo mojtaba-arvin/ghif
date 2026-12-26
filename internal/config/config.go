@@ -445,7 +445,7 @@ func Load(getenv func(string) string) (Config, error) {
 		if cfg.AuthJWKSURL != "" {
 			jwksURL, parseErr := url.Parse(cfg.AuthJWKSURL)
 			if parseErr != nil || jwksURL == nil || jwksURL.Scheme != "https" || jwksURL.Host == "" ||
-				jwksURL.User != nil || jwksURL.RawQuery != "" || jwksURL.Fragment != "" {
+				jwksURL.User != nil || jwksURL.RawQuery != "" || jwksURL.ForceQuery || jwksURL.Fragment != "" || strings.Contains(cfg.AuthJWKSURL, "#") {
 				return Config{}, fmt.Errorf("GHIF_AUTH_JWKS_URL must be an absolute HTTPS URL without userinfo, query or fragment")
 			}
 		}
