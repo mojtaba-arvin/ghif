@@ -146,3 +146,6 @@ A stale downstream pin was discovered in iOS PR #363's Product E2E workflow: it 
 
 
 The follow-up guardrail-test update is also part of iOS PR #363: its static workflow assertions now require the current `ca3bac746fd28566b8c4ec94a9407994fe6f8423` source pin, publish run #51936963810 and the current API/Worker digests, preventing the old GHif pin from silently returning. Latest iOS PR head after this test alignment: `1fa273d302b3923452fb92b185d45fc7be6c3b91`.
+
+
+PR #363 is intentionally stacked on PR #354, which is stacked on #352, which is stacked on #349. Preserve that merge order; do not merge #363 directly to `main` ahead of its parents. PR #349 remains gated by the independent human review tracked in iOS #313.
