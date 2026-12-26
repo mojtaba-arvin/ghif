@@ -371,6 +371,9 @@ func TestJWKSResolverTwoReplicasObserveRotationRetirementAndEmergencyInvalidatio
 		if _, err := resolver.Resolve(context.Background(), newJWK.Kid); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("emergency invalidation must discard cached trust during outage: %v", err)
 		}
+		if err := resolver.Check(context.Background()); !errors.Is(err, errTrustedJWKSUnavailable) {
+			t.Fatalf("readiness must remain blocked after invalidation until a fresh key set is fetched: %v", err)
+		}
 	}
 }
 
