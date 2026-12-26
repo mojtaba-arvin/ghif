@@ -1,7 +1,7 @@
 # Remote Vault Contract integration
 
-**Status:** opt-in GHIF adapter; full contract conformance is not claimed.  
-**Current protected Ghif main:** `d15d4a4dc21cde2db852b2766e47a1d35f718764`; runtime baseline after PR #516 is `224795149d0060589a349f6dd71ac70b2dca842d`.  
+**Status:** opt-in GHIF adapter; full contract conformance is not claimed.
+**Current protected Ghif main:** `d15d4a4dc21cde2db852b2766e47a1d35f718764`; runtime baseline after PR #516 is `224795149d0060589a349f6dd71ac70b2dca842d`.
 **Current contract version and live pin:** `1.0.0-draft.7`, exact upstream main/PR #180 merge `bc292a9d0633d8869b6d96b454bb371d8b5c0e2c`. PR #180 adds ERR-001 and live Kotlin/Swift assertions for HTTP 409 `IDEMPOTENCY_CONFLICT`, `retryable=false`, opaque `error.request_id` and parity with `X-Request-Id` when present. GHIF's live workflow now pins this exact commit; its exact-main consumer run is tracked by Issues #99/#109.
 **Historical vendored snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.7`, exact merge commit `a38ebb1007091a7406fea547dfaa8468f66e6d89`. The copies retained under this GHIF proposal directory are historical proposal material and must not silently override the pinned upstream source.
 
