@@ -112,7 +112,30 @@ func main() {
 	var telemetryRepository *telemetry.Repository
 	var identityService *identity.Service
 	if cfg.AuthEnabled {
-		tokenManager, tokenErr := identity.NewTokenManagerWithKeySet(cfg.AccessTokenPrivateKey, cfg.AccessTokenKeyID, cfg.AccessTokenVerifyPublicKeys, cfg.AuthIssuer, cfg.AuthAudience)
+		var tokenManager *identity.TokenManager
+		var tokenErr error
+		if cfg.AuthJWKSURL != "" {
+			jwksResolver, resolverErr := identity.NewJWKSResolver(identity.JWKSConfig{
+				Issuer: cfg.AuthIssuer, URL: cfg.AuthJWKSURL,
+				CacheTTL: cfg.AuthJWKSCacheTTL, MaxStale: cfg.AuthJWKSMaxStale,
+				FetchTimeout: cfg.AuthJWKSFetchTimeout, RefreshCooldown: cfg.AuthJWKSRefreshCooldown,
+				MaxResponseBytes: cfg.AuthJWKSMaxResponseBytes,
+			})
+			if resolverErr != nil {
+				logger.Error("trusted JWKS configuration failed", "error", resolverErr)
+				os.Exit(2)
+			}
+			readiness.AddCheck(jwksResolver.Check)
+			tokenManager, tokenErr = identity.NewTokenManagerWithJWKSResolver(
+				cfg.AccessTokenPrivateKey, cfg.AccessTokenKeyID, cfg.AccessTokenVerifyPublicKeys,
+				cfg.AuthIssuer, cfg.AuthAudience, jwksResolver,
+			)
+		} else {
+			tokenManager, tokenErr = identity.NewTokenManagerWithKeySet(
+				cfg.AccessTokenPrivateKey, cfg.AccessTokenKeyID, cfg.AccessTokenVerifyPublicKeys,
+				cfg.AuthIssuer, cfg.AuthAudience,
+			)
+		}
 		if tokenErr != nil {
 			logger.Error("identity token configuration failed", "error", tokenErr)
 			os.Exit(2)
