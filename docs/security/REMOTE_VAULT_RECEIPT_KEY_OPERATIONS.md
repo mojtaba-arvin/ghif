@@ -66,6 +66,12 @@ The adapter remains disabled by default. Supplying either webhook variable witho
 - Undelivered outbox rows and their event records are retained until delivery; delivered outbox rows are retained for 90 days. The ordinary security-event retention remains 30 days after delivery. Operators must monitor the pending outbox backlog and delivery-failure logs.
 - The worker does not make the destination reachable or provision credentials. The deployment operator must configure an approved alert-management endpoint and verify delivery there.
 
+### CI incident-drill evidence
+
+The Go integration suite includes `TestRemoteVaultSecurityAlertDeliveryEndToEndIncidentDrill`. It uses a disposable PostgreSQL database and a loopback HTTPS-policy-compatible test receiver to exercise the durable outbox and delivery worker together. The receiver verifies the HMAC over the exact request body, checks the event ID/timestamp headers and sanitized payload, records the event, deliberately returns HTTP 503 after first receipt, then accepts the replay. The test verifies the retry preserves the event ID and signature, the receiver deduplicates the replay, and the outbox is acknowledged only after the 2xx response.
+
+This CI rehearsal proves the GHif-owned delivery path and retry semantics. It does **not** prove that a production alert destination is configured/reachable, that the production signing secret is correctly held, that an operator received/responded to a real incident, or that a deployed edge proxy/load balancer redacts logs. Those remain separate production acceptance evidence.
+
 ### Monitoring and alert triage
 
 The application records pseudonymous security events and structured log signals for:
