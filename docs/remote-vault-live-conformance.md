@@ -2,13 +2,13 @@
 
 The `remote-vault-live-conformance` workflow runs the pinned Kotlin and Swift contract adapters against a disposable Ghif API, PostgreSQL and MinIO instance.
 
-## Current source and contract pins — 2026-12-26
+## Current runtime source and contract pins — 2026-12-26
 
-- **Exact Ghif protected-main source:** `338e923a25a8cacd281a23bb6708964d921cbede` (PR #524 merge commit; PR #525 is documentation-only).
+- **Last runtime-source baseline:** protected-main runtime tree `338e923a25a8cacd281a23bb6708964d921cbede`. Documentation-only PR #526 merged on top as `6381023ff2233567c72f0bdf5a2efd7cdfa8a65e`; it did not change runtime code.
 - **Workflow contract checkout:** `.github/workflows/remote-vault-live-conformance.yml` pins `mojtaba-arvin/remote-vault-contract@f9fc659463fcb74f7b961c25001e2af9cd2acf93`, contract version `1.0.0-draft.7`. This immutable commit includes PR #180's shared ERR-001 assertions plus PR #181's Swift nested-error decoder correction. The earlier `bc292a9d0633d8869b6d96b454bb371d8b5c0e2c` pin predates PR #181 and is not the workflow's current pin.
-- **Latest exact-current-main evidence:** [run #51904531503](https://github.com/mojtaba-arvin/ghif/actions/runs/51904531503) completed successfully against exact Ghif source SHA `338e923a25a8cacd281a23bb6708964d921cbede`. Its single job, “Kotlin and Swift adapters against disposable Ghif”, concluded `success`.
+- **Latest exact-runtime-baseline evidence:** [run #51904531503](https://github.com/mojtaba-arvin/ghif/actions/runs/51904531503) completed successfully against exact Ghif source SHA `338e923a25a8cacd281a23bb6708964d921cbede`. Its single job, “Kotlin and Swift adapters against disposable Ghif”, concluded `success`. Subsequent PR #526 and documentation follow-ups changed only documentation, not the runtime tree.
 - **Adapter results:** both Kotlin and Swift passed AUTH-001..003, SESS-001..002, DEV-001..010, IDEM-001/002, PAGE-001/002, ERR-001, DEL-001/002, UP-001..011, COMP-001/002, DL-001..010, SIZE-001 and ACCDEL-001..005. Both CRY-016 application-log canaries passed. ERR-001 is asserted during the IDEM-002 conflict flow and does not increase the 50-case count.
-- **Separate exact-current-main security profiles:** IDN-001..014 passed in [run #51904356811](https://github.com/mojtaba-arvin/ghif/actions/runs/51904356811); DUR-001..015 passed 15/15 in [run #51904317620](https://github.com/mojtaba-arvin/ghif/actions/runs/51904317620); CRY-001..016 passed 16/16 in [run #51904440405](https://github.com/mojtaba-arvin/ghif/actions/runs/51904440405). All three use exact source SHA `338e923a25a8cacd281a23bb6708964d921cbede`.
+- **Separate exact-runtime-baseline security profiles:** IDN-001..014 passed in [run #51904356811](https://github.com/mojtaba-arvin/ghif/actions/runs/51904356811); DUR-001..015 passed 15/15 in [run #51904317620](https://github.com/mojtaba-arvin/ghif/actions/runs/51904317620); CRY-001..016 passed 16/16 in [run #51904440405](https://github.com/mojtaba-arvin/ghif/actions/runs/51904440405). All three use exact source SHA `338e923a25a8cacd281a23bb6708964d921cbede`.
 - Disposable adapter success does not establish stable-v1 approval, provider-side erasure, off-host backup expiry, Object Lock, production RPO/RTO, production alert delivery, key custody/compromise operations, or operator evidence.
 
 ## Safety model
