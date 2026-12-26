@@ -49,6 +49,12 @@ type Config struct {
 	AccessTokenVerifyPublicKeys   map[string]ed25519.PublicKey
 	AuthIssuer                    string
 	AuthAudience                  string
+	AuthJWKSURL                   string
+	AuthJWKSCacheTTL              time.Duration
+	AuthJWKSMaxStale              time.Duration
+	AuthJWKSFetchTimeout          time.Duration
+	AuthJWKSRefreshCooldown       time.Duration
+	AuthJWKSMaxResponseBytes      int64
 	KavenegarAPIKey               string
 	KavenegarTemplate             string
 
@@ -117,6 +123,11 @@ func Load(getenv func(string) string) (Config, error) {
 		VoxPipeTokenTimeout:            10 * time.Second,
 		VoxPipeRequestTimeout:          5 * time.Minute,
 		VoxPipeMaxResponseBytes:        1 << 20,
+		AuthJWKSCacheTTL:               2 * time.Minute,
+		AuthJWKSMaxStale:               10 * time.Minute,
+		AuthJWKSFetchTimeout:           3 * time.Second,
+		AuthJWKSRefreshCooldown:        5 * time.Second,
+		AuthJWKSMaxResponseBytes:       64 << 10,
 	}
 	var err error
 	cfg.RuntimeMode = strings.ToLower(strings.TrimSpace(getenv("GHIF_RUNTIME_MODE")))
@@ -426,6 +437,52 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.AuthAudience = strings.TrimSpace(getenv("GHIF_AUTH_AUDIENCE"))
 		if cfg.AuthIssuer == "" || cfg.AuthAudience == "" {
 			return Config{}, fmt.Errorf("GHIF_AUTH_ISSUER and GHIF_AUTH_AUDIENCE are required when auth is enabled")
+		}
+		cfg.AuthJWKSURL = strings.TrimSpace(getenv("GHIF_AUTH_JWKS_URL"))
+		if cfg.RuntimeMode == "production" && cfg.AuthJWKSURL == "" {
+			return Config{}, fmt.Errorf("GHIF_AUTH_JWKS_URL is required when production auth is enabled")
+		}
+		if cfg.AuthJWKSURL != "" {
+			jwksURL, parseErr := url.Parse(cfg.AuthJWKSURL)
+			if parseErr != nil || jwksURL == nil || jwksURL.Scheme != "https" || jwksURL.Host == "" ||
+				jwksURL.User != nil || jwksURL.RawQuery != "" || jwksURL.ForceQuery || jwksURL.Fragment != "" || strings.Contains(cfg.AuthJWKSURL, "#") {
+				return Config{}, fmt.Errorf("GHIF_AUTH_JWKS_URL must be an absolute HTTPS URL without userinfo, query or fragment")
+			}
+		}
+		if raw := strings.TrimSpace(getenv("GHIF_AUTH_JWKS_CACHE_TTL")); raw != "" {
+			d, parseErr := time.ParseDuration(raw)
+			if parseErr != nil || d <= 0 || d > 15*time.Minute {
+				return Config{}, fmt.Errorf("GHIF_AUTH_JWKS_CACHE_TTL must be a positive duration no greater than 15m")
+			}
+			cfg.AuthJWKSCacheTTL = d
+		}
+		if raw := strings.TrimSpace(getenv("GHIF_AUTH_JWKS_MAX_STALE")); raw != "" {
+			d, parseErr := time.ParseDuration(raw)
+			if parseErr != nil || d <= 0 || d > 15*time.Minute {
+				return Config{}, fmt.Errorf("GHIF_AUTH_JWKS_MAX_STALE must be a positive duration no greater than 15m")
+			}
+			cfg.AuthJWKSMaxStale = d
+		}
+		if cfg.AuthJWKSMaxStale < cfg.AuthJWKSCacheTTL {
+			return Config{}, fmt.Errorf("GHIF_AUTH_JWKS_MAX_STALE must be greater than or equal to GHIF_AUTH_JWKS_CACHE_TTL")
+		}
+		if raw := strings.TrimSpace(getenv("GHIF_AUTH_JWKS_FETCH_TIMEOUT")); raw != "" {
+			d, parseErr := time.ParseDuration(raw)
+			if parseErr != nil || d <= 0 || d > 15*time.Second {
+				return Config{}, fmt.Errorf("GHIF_AUTH_JWKS_FETCH_TIMEOUT must be a positive duration no greater than 15s")
+			}
+			cfg.AuthJWKSFetchTimeout = d
+		}
+		if raw := strings.TrimSpace(getenv("GHIF_AUTH_JWKS_REFRESH_COOLDOWN")); raw != "" {
+			d, parseErr := time.ParseDuration(raw)
+			if parseErr != nil || d <= 0 || d > time.Minute {
+				return Config{}, fmt.Errorf("GHIF_AUTH_JWKS_REFRESH_COOLDOWN must be a positive duration no greater than 1m")
+			}
+			cfg.AuthJWKSRefreshCooldown = d
+		}
+		cfg.AuthJWKSMaxResponseBytes, err = parseInt64(getenv("GHIF_AUTH_JWKS_MAX_RESPONSE_BYTES"), cfg.AuthJWKSMaxResponseBytes)
+		if err != nil || cfg.AuthJWKSMaxResponseBytes < 1024 || cfg.AuthJWKSMaxResponseBytes > 256<<10 {
+			return Config{}, fmt.Errorf("GHIF_AUTH_JWKS_MAX_RESPONSE_BYTES must be between 1024 and 262144")
 		}
 		if cfg.OTPProvider == "local" {
 			if cfg.RuntimeMode != "local" || cfg.LocalOTPFile != "/run/ghif-dev/otp.json" {

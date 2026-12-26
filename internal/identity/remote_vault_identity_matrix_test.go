@@ -1,9 +1,11 @@
 package identity
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -202,4 +204,38 @@ func TestRemoteVaultIdentityAuthorizationMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertError(call(http.MethodGet, "/v1/session", validToken, nil, ""), http.StatusUnauthorized, "UNAUTHENTICATED")
+
+	// A second service instance with an independent token manager but the same
+	// database must observe session revocation without process-local state.
+	replicaTokens, err := NewTokenManagerWithKeySet(
+		service.tokens.signingPrivateKey, service.tokens.activeKeyID, service.tokens.publicKeys,
+		service.tokens.issuer, service.tokens.audience,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replica, err := NewServiceWithRemoteVaultReceiptKey(
+		NewRepository(service.repository.pool), fake, replicaTokens,
+		[]byte("otp-pepper-for-integration-tests-32-bytes"),
+		[]byte("refresh-pepper-for-integration-tests-32"),
+		"receipt-test", bytes.Repeat([]byte{0x63}, 32),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := replica.Authenticate(ctx, secondTokens.AccessToken); err != nil {
+		t.Fatalf("independent replica rejected active session before logout: %v", err)
+	}
+	revocationStarted := time.Now()
+	if err := service.Logout(ctx, secondPrincipal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := replica.Authenticate(ctx, secondTokens.AccessToken); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("independent replica did not observe shared-database revocation: %v", err)
+	}
+	revocationPropagation := time.Since(revocationStarted)
+	t.Logf("IDN-008 cross-replica session revocation propagation: %s", revocationPropagation)
+	if revocationPropagation > time.Second {
+		t.Fatalf("cross-replica revocation propagation exceeded 1s: %s", revocationPropagation)
+	}
 }

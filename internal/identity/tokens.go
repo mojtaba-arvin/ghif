@@ -2,6 +2,7 @@ package identity
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -47,6 +48,7 @@ type TokenManager struct {
 	issuer            string
 	audience          string
 	ttl               time.Duration
+	jwksResolver      *JWKSResolver
 }
 
 func NewTokenManager(privateKey ed25519.PrivateKey, keyID, issuer, audience string) (*TokenManager, error) {
@@ -90,6 +92,21 @@ func NewTokenManagerWithKeySet(signingPrivateKey ed25519.PrivateKey, activeKeyID
 	}, nil
 }
 
+// NewTokenManagerWithJWKSResolver uses the configured trusted issuer JWKS for
+// verification while retaining the local public key set only for publishing
+// this service's own JWKS document.
+func NewTokenManagerWithJWKSResolver(signingPrivateKey ed25519.PrivateKey, activeKeyID string, verifyPublicKeys map[string]ed25519.PublicKey, issuer, audience string, resolver *JWKSResolver) (*TokenManager, error) {
+	if resolver == nil || resolver.Issuer() != issuer {
+		return nil, errors.New("trusted JWKS resolver must match the configured token issuer")
+	}
+	manager, err := NewTokenManagerWithKeySet(signingPrivateKey, activeKeyID, verifyPublicKeys, issuer, audience)
+	if err != nil {
+		return nil, err
+	}
+	manager.jwksResolver = resolver
+	return manager, nil
+}
+
 func (m *TokenManager) Issue(userID, sessionID string) (string, time.Time, error) {
 	return m.IssueWithScopes(userID, sessionID, []string{ScopeVaultRead, ScopeVaultWrite})
 }
@@ -128,6 +145,13 @@ func (m *TokenManager) IssueWithScopes(userID, sessionID string, scopes []string
 }
 
 func (m *TokenManager) Parse(raw string) (*AccessClaims, error) {
+	return m.ParseContext(context.Background(), raw)
+}
+
+func (m *TokenManager) ParseContext(ctx context.Context, raw string) (*AccessClaims, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := validateCompactAccessToken(raw); err != nil {
 		return nil, ErrUnauthorized
 	}
@@ -136,6 +160,9 @@ func (m *TokenManager) Parse(raw string) (*AccessClaims, error) {
 		keyID, ok := token.Header["kid"].(string)
 		if !ok || token.Method != jwt.SigningMethodEdDSA || token.Header["typ"] != "at+jwt" {
 			return nil, ErrUnauthorized
+		}
+		if m.jwksResolver != nil {
+			return m.jwksResolver.Resolve(ctx, keyID)
 		}
 		publicKey, ok := m.publicKeys[keyID]
 		if !ok {
@@ -185,6 +212,28 @@ func (m *TokenManager) JWKS() JSONWebKeySet {
 		})
 	}
 	return JSONWebKeySet{Keys: keys}
+}
+
+// CheckTrustedKeySet ensures the configured issuer JWKS contains the exact
+// public key corresponding to this process's active signer before the API is
+// marked ready. This prevents a healthy but unrelated JWKS endpoint from
+// making locally issued tokens unverifiable.
+func (m *TokenManager) CheckTrustedKeySet(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if m.jwksResolver == nil {
+		return nil
+	}
+	trustedKey, err := m.jwksResolver.Resolve(ctx, m.activeKeyID)
+	if err != nil {
+		return errTrustedJWKSUnavailable
+	}
+	localKey, ok := m.publicKeys[m.activeKeyID]
+	if !ok || !bytes.Equal(trustedKey, localKey) {
+		return errors.New("trusted JWKS active signing key does not match the configured issuer key")
+	}
+	return nil
 }
 
 func normalizeAccessScopes(scopes []string) ([]string, error) {

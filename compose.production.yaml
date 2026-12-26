@@ -7,6 +7,15 @@ services:
     image: ${GHIF_API_IMAGE:?set GHIF_API_IMAGE to an immutable GHCR digest}
     pull_policy: always
     build: null
+    environment:
+      GHIF_RUNTIME_MODE: production
+      GHIF_AUTH_ENABLED: "true"
+      GHIF_AUTH_JWKS_URL: ${GHIF_AUTH_JWKS_URL:?set GHIF_AUTH_JWKS_URL to the trusted issuer JWKS endpoint}
+      GHIF_AUTH_JWKS_CACHE_TTL: ${GHIF_AUTH_JWKS_CACHE_TTL:-2m}
+      GHIF_AUTH_JWKS_MAX_STALE: ${GHIF_AUTH_JWKS_MAX_STALE:-10m}
+      GHIF_AUTH_JWKS_FETCH_TIMEOUT: ${GHIF_AUTH_JWKS_FETCH_TIMEOUT:-3s}
+      GHIF_AUTH_JWKS_REFRESH_COOLDOWN: ${GHIF_AUTH_JWKS_REFRESH_COOLDOWN:-5s}
+      GHIF_AUTH_JWKS_MAX_RESPONSE_BYTES: ${GHIF_AUTH_JWKS_MAX_RESPONSE_BYTES:-65536}
 
   worker:
     image: ${GHIF_WORKER_IMAGE:?set GHIF_WORKER_IMAGE to an immutable GHCR digest}
