@@ -3,9 +3,9 @@ package identity
 import (
 	"bytes"
 	"crypto/ed25519"
-	"errors"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
