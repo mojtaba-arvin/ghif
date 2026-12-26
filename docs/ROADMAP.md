@@ -1,3 +1,18 @@
+
+
+### Downstream iOS live reconciliation — 2026-12-27
+
+This is a read-only status reconciliation; no GHif runtime change or external acceptance is claimed.
+
+- GHif protected `main` is `d20bec124a6540be9ba9916d6149711f6746f4c4`. The complete branch inventory (including the terminal search cursor and direct REST branch list) contains only protected `main`; the open-PR inventory is empty.
+- The current pending-work refresh [run #51992601667](https://github.com/mojtaba-arvin/ghif/actions/runs/51992601667) completed successfully on this exact GHif main SHA. Machine index #287 reports complete branch/Issue/PR coverage and empty `active_issues`, `open_pull_requests`, and `unlinked_branches`; it remains workflow-owned and must not be edited manually.
+- The downstream iOS stack has advanced beyond the previously recorded PR #363 head. Current open PR heads are: #349 `170473ed6179e1e6ac386faa6340f3082533577b`; #352 `2d9aeb6ff12804d5cc161104a72141953bfa5029`; #354 `4e2709ba9491756c4d68620672a2d27ba0072a39`; #363 `65fcf906b2794661b15770ff2ca40adbf4462ee7`; #370 `0512c59af22647abb05cd834b34bfc0066ccfd69`; and #372 `cea31bf30de9bb1a0f07e3eb40eb7b55b1c9a84f`. Preserve the dependency order documented in iOS #313; do not merge a child out of order.
+- Exact-head Release Preflight for PR #372 [run #51996954183](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/51996954183) passed. Exact-head Product E2E [run #51997000930](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/51997000930) remains `in_progress`: pinned VoxPipe image build passed, while the live iOS product job had not reached a terminal result at this read-back. OTP, upload, transcript, restart-restoration, sanitized evidence and cleanup therefore remain unaccepted.
+- iOS independent security review #313 remains open. Its latest record says there are zero submitted reviews/review threads and no different authorized human reviewer configured or recorded; the final review must be performed by an authorized human other than the PR author. Do not self-approve or bypass this gate.
+- Keep GHif #306/#310 open until the exact-current-head native iOS acceptance and independent review are complete. No GHif-owned software implementation task is currently identified in the pending-work index. Production identity/key custody (#534), alert receiver/key custody (#193), off-host durability/provider erasure (#194/#68), independent Remote Vault contract acceptance (#99), and optional credentialed dispatch (#91) remain distinct operational or external acceptance gates.
+
+---
+
 ## Final verified repository snapshot — 2026-12-26 (runtime baseline)
 
 The merged GHif runtime source baseline is protected-main commit `ca3bac746fd28566b8c4ec94a9407994fe6f8423`. This reconciliation changes documentation only.
