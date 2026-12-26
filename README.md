@@ -18,10 +18,10 @@ The merged runtime source baseline is protected-main commit `ca3bac746fd28566b8c
 
 ### Repository inventory and issue state
 
-- After the implementation merges and branch cleanup, the full branch inventory contains only protected `main`; the open-PR inventory is empty. This documentation-only reconciliation branch is temporary and will be removed after its PR merges.
+- After implementation cleanup, the full branch inventory contained only protected `main`; the open-PR inventory was empty. Documentation reconciliation PR #535 merged at `942a50f9c319b9f603f8941a7b75e3a71f211c64`, and its temporary branch was deleted. The post-merge refresh [#51939043910](https://github.com/mojtaba-arvin/ghif/actions/runs/51939043910) confirms `active_issues=[]`, `open_pull_requests=[]` and `unlinked_branches=[]` on that docs commit.
 - The superseded 36-commit branch from PR #531 was deleted through Gateway GH-005 after its exact original tree was preserved in annotated archive tag `archive/branches/feat-issue-192-trusted-jwks-cache-de7568225ce1-20261226-v2`. The Gateway result records `archive_tag_used=true`, `unique_content_discarded=false`, an exact-SHA guard and post-delete HTTP 404. The two temporary invalid archive tags were subsequently deleted through Gateway GH-007; only the canonical archive tag remains.
 - **Open Issues:** 10 total — 9 project/acceptance Issues (#1, #68, #91, #99, #193, #194, #306, #310 and #534) plus workflow-owned #287. #192 is closed as completed software implementation; production identity acceptance is tracked separately in #534. #91 remains `status:deferred`.
-- **Pending-work index:** [refresh #51938493763](https://github.com/mojtaba-arvin/ghif/actions/runs/51938493763) passed on runtime baseline `ca3bac746fd28566b8c4ec94a9407994fe6f8423`. Read-back confirmed `active_issues=[]`, `open_pull_requests=[]` and `unlinked_branches=[]`. #287 is workflow-maintained and must never be edited manually.
+- **Pending-work index:** the post-docs-merge [refresh #51939043910](https://github.com/mojtaba-arvin/ghif/actions/runs/51939043910) passed on docs commit `942a50f9c319b9f603f8941a7b75e3a71f211c64`. Read-back confirmed `active_issues=[]`, `open_pull_requests=[]` and `unlinked_branches=[]`. #287 is workflow-maintained and must never be edited manually.
 
 ### Remaining acceptance gates
 
