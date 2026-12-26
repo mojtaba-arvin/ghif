@@ -315,11 +315,15 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	}
 
 	invalidJWKSConfigurations := map[string]func(map[string]string){
-		"missing trusted URL":        func(v map[string]string) { delete(v, "GHIF_AUTH_JWKS_URL") },
-		"non-HTTPS trusted URL":    func(v map[string]string) { v["GHIF_AUTH_JWKS_URL"] = "http://issuer.example.invalid/jwks.json" },
-		"trusted URL query":        func(v map[string]string) { v["GHIF_AUTH_JWKS_URL"] = "https://issuer.example.invalid/jwks.json?token=secret" },
-		"trusted URL userinfo":     func(v map[string]string) { v["GHIF_AUTH_JWKS_URL"] = "https://user:secret@issuer.example.invalid/jwks.json" },
-		"invalid cache TTL":        func(v map[string]string) { v["GHIF_AUTH_JWKS_CACHE_TTL"] = "0s" },
+		"missing trusted URL":   func(v map[string]string) { delete(v, "GHIF_AUTH_JWKS_URL") },
+		"non-HTTPS trusted URL": func(v map[string]string) { v["GHIF_AUTH_JWKS_URL"] = "http://issuer.example.invalid/jwks.json" },
+		"trusted URL query": func(v map[string]string) {
+			v["GHIF_AUTH_JWKS_URL"] = "https://issuer.example.invalid/jwks.json?token=secret"
+		},
+		"trusted URL userinfo": func(v map[string]string) {
+			v["GHIF_AUTH_JWKS_URL"] = "https://user:secret@issuer.example.invalid/jwks.json"
+		},
+		"invalid cache TTL":            func(v map[string]string) { v["GHIF_AUTH_JWKS_CACHE_TTL"] = "0s" },
 		"stale window below cache TTL": func(v map[string]string) { v["GHIF_AUTH_JWKS_MAX_STALE"] = "1m" },
 		"fetch timeout above bound":    func(v map[string]string) { v["GHIF_AUTH_JWKS_FETCH_TIMEOUT"] = "20s" },
 		"response limit below bound":   func(v map[string]string) { v["GHIF_AUTH_JWKS_MAX_RESPONSE_BYTES"] = "512" },
