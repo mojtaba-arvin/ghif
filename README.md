@@ -149,3 +149,13 @@ The follow-up guardrail-test update is also part of iOS PR #363: its static work
 
 
 PR #363 is intentionally stacked on PR #354, which is stacked on #352, which is stacked on #349. Preserve that merge order; do not merge #363 directly to `main` ahead of its parents. PR #349 remains gated by the independent human review tracked in iOS #313.
+
+
+### Post-PR #538 and GH-005 cleanup status — 2026-12-26
+
+- GHif's protected branch inventory is now `main` only and the open-PR inventory is empty. The superseded docs branch from PR #537 was retired through Gateway GH-005 [request #17440](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17440). Gateway verified the expected branch SHA, preserved both changed paths on `main`, deleted the ref (HTTP 204), and verified read-after-delete HTTP 404; no unique content was discarded.
+- The post-delete pending-work refresh [#51967946443](https://github.com/mojtaba-arvin/ghif/actions/runs/51967946443) succeeded. Machine index #287 reports `active_issues=[]`, `open_pull_requests=[]`, and `unlinked_branches=[]`, with complete collection coverage.
+- Downstream iOS PR #363 is at exact head `70646f90b23ea951f62db52e5813d8e7eac4c8a4`. Its Product E2E workflow and both static guardrail test suites pin current GHif runtime source `ca3bac746fd28566b8c4ec94a9407994fe6f8423`, API image `ghcr.io/mojtaba-arvin/ghif-api@sha256:da1457d6de044ed457279a40997b77db1864dc07364ffdf592e2d9d5aa16d906`, Worker image `ghcr.io/mojtaba-arvin/ghif-worker@sha256:bb6e8472fd51e30ff37ecf267bb935ce8768634dc0a5366cfe4f0b4a12f0bea7`, and publish run #51936963810. Old `c760a82...` source and image pins have been removed.
+- Exact-head Release Preflight [#51967258097](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/51967258097): repository policy, Terraform, PostgreSQL 16/17 and audio-analyzer passed; iPhone 16 Simulator boot was in progress, while iPhone 16 Pro and Swift Core were queued at last read-back.
+- Exact-head Product E2E [#51967338042](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/51967338042): all pinned VoxPipe image builds and source-attestation packaging passed; live Intel macOS iOS product job was queued at last read-back. Native OTP/upload/transcript/restart assertions and final evidence are not yet accepted.
+- Keep GHif #306/#310 open until current-head native iOS acceptance and independent review #313 are complete. Preserve the stacked iOS PR order #349 → #352 → #354 → #363. No GHif-owned software implementation work remains in the pending-work index.
