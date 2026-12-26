@@ -207,16 +207,19 @@ func TestRemoteVaultSecurityRetentionPrunesOnlyExpiredData(t *testing.T) {
 	}
 }
 
-func clearRemoteVaultSecurityAlertOutbox(t *testing.T, service *Service, ctx context.Context) {
+func clearRemoteVaultSecurityAlertOutbox(t *testing.T, service *Service, ctx context.Context, requestID string) {
 	t.Helper()
 	if _, err := service.repository.pool.Exec(ctx, "DELETE FROM remote_vault_security_alert_outbox"); err != nil {
 		t.Fatalf("clear alert outbox test fixture: %v", err)
+	}
+	if _, err := service.repository.pool.Exec(ctx, "DELETE FROM remote_vault_security_events WHERE request_id=$1", requestID); err != nil {
+		t.Fatalf("clear security event test fixture %q: %v", requestID, err)
 	}
 }
 
 func TestRemoteVaultSecurityAlertOutboxRetriesAndAcknowledges(t *testing.T) {
 	service, _, ctx := newIntegrationIdentity(t)
-	clearRemoteVaultSecurityAlertOutbox(t, service, ctx)
+	clearRemoteVaultSecurityAlertOutbox(t, service, ctx, "alert-outbox-request")
 	now := time.Now().UTC()
 	if err := service.repository.RecordRemoteVaultSecurityEvent(
 		ctx, "alert-outbox-request", "invalid_receipt", "alert", "distributed_guessing", now,
@@ -323,7 +326,7 @@ func TestRemoteVaultSecurityRetentionPreservesUndeliveredAlerts(t *testing.T) {
 
 func TestRemoteVaultSecurityAlertDeliveryWorkerSendsAndAcknowledges(t *testing.T) {
 	service, _, dbCtx := newIntegrationIdentity(t)
-	clearRemoteVaultSecurityAlertOutbox(t, service, dbCtx)
+	clearRemoteVaultSecurityAlertOutbox(t, service, dbCtx, "alert-worker-request")
 	now := time.Now().UTC()
 	if err := service.repository.RecordRemoteVaultSecurityEvent(
 		dbCtx, "alert-worker-request", "invalid_receipt", "alert", "distributed_guessing", now,
