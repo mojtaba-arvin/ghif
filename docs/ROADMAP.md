@@ -693,3 +693,24 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - #99/#109 — optional Remote Vault adapter and deletion/status semantics; PR #187 adds Gateway-correlated workflow dispatch and is merged, with the exact-main live dispatch queued for evidence. Keep #99/#109 open until the pinned contract's full live conformance, cursor/deletion edge cases and lifecycle evidence are verified. PR #179 adds live Kotlin/Swift conformance and media/deletion projection fixes but does not close the external provider/backup gate #68.
 - #174 — versioned mobile auth/device API contract; PR #237 merged route/schema conformance and deterministic fixtures. Draft PR #269 is the stable-v1 promotion candidate; keep open until Android/iOS consumer acceptance passes. The published `1.0.0-draft.1` contract is not stable-v1.
 - #175 — PRs #240/#249/#253/#261/#264 merged the event contract, bounded authenticated ingestion, idempotency, rate limits, HTTP coverage, account-linked KPI projection/retention, operator-only KPI query and failure-injected analytics-outage isolation proof. Draft PR #273 is the stable-v1 telemetry candidate; Android/iOS bounded offline queue adapters, stable-contract promotion and consumer acceptance remain open. Store-reported installs and APNs/FCM delivery receipts remain distinct external sources.
+
+
+### Native iOS exact-head rerun — 2026-12-26 (latest downstream acceptance)
+
+- iOS-owned PR [#363](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/363) currently targets exact head `1fa273d302b3923452fb92b185d45fc7be6c3b91`.
+- Gateway GH-001 qualification for `mojtaba-arvin/ios-sim-call-recorder` was admitted (`dispatch_authorized=true`; Gateway request [#17403](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17403)).
+- Exact-head Release Preflight [#51964121037](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/51964121037): change classification passed; all remaining matrix jobs were queued at the latest read-back.
+- Exact-head Product E2E [#51964255822](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/51964255822): pinned VoxPipe image build/manifest packaging was still running at the latest read-back. Native OTP/XCTest/upload/transcript/restart assertions, sanitized acceptance artifact and cleanup have not yet been verified on this run.
+- PR #363 moves Simulator build/boot before Docker startup, disables automatic Swift package resolution/updates during Xcode destination discovery, persists and reuses the same validated Simulator UUID, and fails closed if CoreSimulator no longer exposes it. Its regression test asserts build-before-Docker-before-backend-before-product-E2E ordering.
+- Keep GHif #306/#310 open until the exact-head native flow passes OTP, WAV upload, transcript projection, app-restart restoration, sanitized evidence upload and cleanup. Independent human security review #313 is separate and cannot be replaced by CI. Do not change GHif OTP/backend code without new backend-specific failure evidence.
+
+
+### Exact GHif runtime pin reconciliation — 2026-12-26
+
+A stale downstream pin was discovered in iOS PR #363's Product E2E workflow: it referenced GHif `c760a82...` and superseded image digests. The iOS branch now pins current GHif runtime source `ca3bac746fd28566b8c4ec94a9407994fe6f8423`, successful multi-architecture publish [#51936963810](https://github.com/mojtaba-arvin/ghif/actions/runs/51936963810), API image `ghcr.io/mojtaba-arvin/ghif-api@sha256:da1457d6de044ed457279a40997b77db1864dc07364ffdf592e2d9d5aa16d906`, and Worker image `ghcr.io/mojtaba-arvin/ghif-worker@sha256:bb6e8472fd51e30ff37ecf267bb935ce8768634dc0a5366cfe4f0b4a12f0bea7`. The corrected iOS PR #363 head is `1fa273d302b3923452fb92b185d45fc7be6c3b91`. Fresh exact-head Release Preflight and Product E2E have been requested through Gateway [#17409](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17416) and [#17410](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17417). Earlier runs #51964121037/#51964255822 were for the superseded head and are not acceptance evidence for this corrected pin.
+
+
+The follow-up guardrail-test update is also part of iOS PR #363: its static workflow assertions now require the current `ca3bac746fd28566b8c4ec94a9407994fe6f8423` source pin, publish run #51936963810 and the current API/Worker digests, preventing the old GHif pin from silently returning. Latest iOS PR head after this test alignment: `1fa273d302b3923452fb92b185d45fc7be6c3b91`.
+
+
+PR #363 is intentionally stacked on PR #354, which is stacked on #352, which is stacked on #349. Preserve that merge order; do not merge #363 directly to `main` ahead of its parents. PR #349 remains gated by the independent human review tracked in iOS #313.
