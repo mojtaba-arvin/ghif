@@ -1,35 +1,38 @@
-## Final verified repository snapshot — 2026-12-26 (post-PR #529 and current image publish)
+## Final verified repository snapshot — 2026-12-26 (runtime baseline)
 
-Protected `main` is `c760a82edcdefe3d987cf49c8f54d68e1960cfc6`. The last runtime-code baseline is `338e923a25a8cacd281a23bb6708964d921cbede`; the only commits after that baseline (#526, #528 and #529) changed documentation only. Current API/worker images were republished from the exact current protected-main SHA in [GHif publish run #51929525039](https://github.com/mojtaba-arvin/ghif/actions/runs/51929525039).
+The merged GHif runtime source baseline is protected-main commit `ca3bac746fd28566b8c4ec94a9407994fe6f8423`. This reconciliation changes documentation only.
 
-### Current image and provenance baseline
+### Delivered implementation and exact-head evidence
 
-- API: `ghcr.io/mojtaba-arvin/ghif-api@sha256:985d88a212e432cc6c030e6bd7e8191c24f32dd3ef3ed06ff5d7ecb1e4018ca1`.
-- Worker: `ghcr.io/mojtaba-arvin/ghif-worker@sha256:361a12812d600bf284ae41cb5157622045f8be5c449e4cb7e9e6d39a2ffc4d95`.
-- Both images target `linux/amd64` and `linux/arm64`. SBOM and BuildKit provenance are attached to both manifests; GitHub build-provenance attestations were successfully published for both immutable digests.
-- Both OCI `org.opencontainers.image.revision` labels identify `c760a82edcdefe3d987cf49c8f54d68e1960cfc6`. The runtime code tree is unchanged from the `338e923` baseline; the current publish uses the exact protected-main snapshot so downstream clients can pin one source revision and matching image digests.
+- **PR #532** merged alert-delivery incident-drill integration coverage. Exact tested head `91bc9e2419e848cd98efe561c5421504df5f886e); required policy gate [#51935297924](https://github.com/mojtaba-arvin/ghif/actions/runs/51935297924) and real local GHif+VoxPipe product E2E [#51935297991](https://github.com/mojtaba-arvin/ghif/actions/runs/51935297991) passed, alongside Go/race, Compose, containers, IDN, CRY and Kotlin/Swift adapters.
+- **PR #533** implemented trusted issuer-scoped JWKS verification and merged at runtime baseline `ca3bac746fd28566b8c4ec94a9407994fe6f8423`. Exact tested updated head `8d8de3183a07ed2e02e05fcbdaa2e76819d9ce3a`.
+- Exact PR #533 checks passed: aggregate Go/race/static/Compose/container/docs/policy [#51936395784](https://github.com/mojtaba-arvin/ghif/actions/runs/51936395784), IDN-001..014 [#51936395739](https://github.com/mojtaba-arvin/ghif/actions/runs/51936395739), CRY receipt/cursor [#51936395724](https://github.com/mojtaba-arvin/ghif/actions/runs/51936395724), Kotlin/Swift adapters [#51936395730](https://github.com/mojtaba-arvin/ghif/actions/runs/51936395730), and real local GHif+VoxPipe product E2E [#51936395740](https://github.com/mojtaba-arvin/ghif/actions/runs/51936395740).
+- The old local-key-set-only trust-profile decision was not left as an owner blocker. GHif now implements the normative trusted-JWKS path: out-of-band issuer/JWKS configuration, strict Ed25519 key validation, bounded cache/fetch/refresh, unknown-`kid` refresh, fail-closed outage behavior, readiness gating and cache invalidation.
 
-### Repository and automation state
+### Published images
 
-- **Branch/PR inventory:** immediately before this documentation reconciliation branch, protected `main` was the only branch and there were zero open PRs. This temporary documentation branch is the only additional branch and will be removed after its PR merges.
-- **Open Issues:** 10 total — 9 project/acceptance Issues (#1, #68, #91, #99, #192, #193, #194, #306 and #310) plus workflow-owned #287. #91 remains `status:deferred`; #109 and #525 are closed as completed; #287 is a workflow-maintained read model and must never be edited manually.
-- **Pending-work index:** the last verified refresh before this documentation branch, [#51915901702](https://github.com/mojtaba-arvin/ghif/actions/runs/51915901702), passed on exact main SHA `c760a82edcdefe3d987cf49c8f54d68e1960cfc6`. Read-back confirmed `active_issues=[]`, `open_pull_requests=[]` and `unlinked_branches=[]`. The post-merge refresh must verify this branch is retired; #287 remains read-only to agents.
+- API: `ghcr.io/mojtaba-arvin/ghif-api@sha256:da1457d6de044ed457279a40997b77db1864dc07364ffdf592e2d9d5aa16d906`.
+- Worker: `ghcr.io/mojtaba-arvin/ghif-worker@sha256:bb6e8472fd51e30ff37ecf267bb935ce8768634dc0a5366cfe4f0b4a12f0bea7`.
+- [Publish run #51936963810](https://github.com/mojtaba-arvin/ghif/actions/runs/51936963810) published multi-architecture linux/amd64 and linux/arm64 manifests with SBOM and provenance evidence from the exact merged runtime source.
 
-### Runtime conformance evidence
+### Branch, PR and workflow inventory
 
-- **Remote Vault live conformance:** [run #51904531503](https://github.com/mojtaba-arvin/ghif/actions/runs/51904531503) passed on runtime source SHA `338e923a25a8cacd281a23bb6708964d921cbede`, using immutable Remote Vault Contract draft.7 pin `f9fc659463fcb74f7b961c25001e2af9cd2acf93`. Both Kotlin and Swift adapters passed all 50 client-applicable cases, including PAGE-001/002, DEL-001/002, ERR-001 request-ID/error-envelope assertions, and the CRY-016 application-log canary. This is disposable PostgreSQL/MinIO evidence, not stable-v1 or production acceptance.
-- **Security matrices:** Identity [#51904356811](https://github.com/mojtaba-arvin/ghif/actions/runs/51904356811) passed IDN-001..014; durability [#51904317620](https://github.com/mojtaba-arvin/ghif/actions/runs/51904317620) passed DUR-001..015 (15 PASS, 0 FAIL, 0 SKIP); receipt/cursor [#51904440405](https://github.com/mojtaba-arvin/ghif/actions/runs/51904440405) passed CRY-001..016 (16 PASS, 0 FAIL, 0 SKIP). All three ran on runtime source SHA `338e923a25a8cacd281a23bb6708964d921cbede`.
+- After PR #532/#533 merged and obsolete work was retired, the full branch inventory contained only protected `main`; the open-PR inventory was empty. This docs-only reconciliation branch is temporary and must be auto-deleted on merge.
+- PR #531's 36-commit branch was not rewritten. Its exact old tip `de7568225ce1f669a993af4bf3394c7f467c3d4b` was preserved in annotated archive tag `archive/branches/feat-issue-192-trusted-jwks-cache-de7568225ce1-20261226-v2`, then deleted through Gateway GH-005 request [#17290](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17290). The terminal result confirms DELETE HTTP 204, exact-ref GET HTTP 404, `expected_sha_guard=true`, `archive_tag_used=true` and `unique_content_discarded=false`. The two malformed temporary archive tags were removed through Gateway GH-007 requests [#17293](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17293) and [#17294](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17294); the canonical archive tag is the only retained archive tag.
+- The post-cleanup pending-work refresh [#51938493763](https://github.com/mojtaba-arvin/ghif/actions/runs/51938493763) passed on runtime source `ca3bac746fd28566b8c4ec94a9407994fe6f8423`. Read-back of machine-maintained Issue #287 confirmed `active_issues=[]`, `open_pull_requests=[]` and `unlinked_branches=[]`. Do not edit #287 manually.
 
-### Remaining acceptance and dependency order
+### Open Issues and dependency-ordered acceptance
 
-1. **Native iOS downstream acceptance (#306/#310):** iOS [PR #363](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/363), head `7c7d2b73064109fc2617fd5a9e9542cf8adde013`, is stacked on parent PR #354. It repairs Xcode-valid Simulator destination selection and pins GHif source plus both OCI images to current source `c760a82edcdefe3d987cf49c8f54d68e1960cfc6`. Product E2E request [Gateway #17184](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17184) is admitted and queued; Release Preflight request [#17185](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17185) is awaiting queue admission. Earlier runs on stale source/image pins are not acceptance evidence. The final chain must pass OTP, upload, transcript projection, app-restart restoration, sanitized evidence upload and cleanup. Keep #306/#310 open until the exact-head runs pass and the separate human security review #313 is complete.
-2. **Remote Vault contract/consumer acceptance (#99):** GHif client implementation and the 50-case local conformance run are complete; the remaining acceptance is the independent contract/consumer gate. Do not claim stable-v1 acceptance from the local draft.7 test.
-3. **Identity trust profile and production rollout/revocation evidence (#192):** local client conformance is complete; the out-of-band trust-profile acceptance and production rotation/revocation evidence remain separate.
-4. **Production security operations (#193):** production key custody, external alert receiver/incident drill and deployed edge-proxy redaction remain operational acceptance, not missing local adapter code.
-5. **Production durability and provider evidence (#194/#68):** production RPO/RTO, off-host backup expiry and provider erasure evidence remain outstanding. Local CI rehearsal does not substitute for production or provider evidence.
-6. **Optional credentialed provider dispatch (#91):** remains deferred and is not a prerequisite for the local GHif + VoxPipe product path.
+There are 10 open Issues: 9 project/acceptance Issues (#1, #68, #91, #99, #193, #194, #306, #310 and #534) plus machine-maintained #287.
 
-No stable-v1, production, provider-erasure, off-host backup-expiry or native iOS acceptance claim is made until the corresponding gates above have evidence.
+1. **Identity production acceptance — #534 / Remote Vault #18.** The software implementation is complete; production issuer/key custody, rollout across replicas, cache freshness, revocation propagation, tenant-membership source, key overlap/retirement and emergency-compromise timing require a dedicated issuer and deployment evidence. GHif #192 is closed as completed software implementation.
+2. **Alert delivery operations — #193.** CI incident-drill coverage is merged. Production receiver configuration, key custody/rotation, operator incident drill and deployed edge-proxy redaction remain.
+3. **Production durability and provider guarantees — #194 / #68.** RPO/RTO, off-host backup expiry and provider-side retention/deletion evidence remain real operational acceptance gates.
+4. **Native iOS downstream acceptance — #306 / #310.** Keep open until the exact-source Simulator workflow, OTP/upload/transcript/restart assertions, sanitized evidence upload/cleanup and separate human security review pass.
+5. **Stable-v1 umbrella and contract acceptance — #1 / #99.** Keep release acceptance distinct from local CI completion; the contract repository owns independent consumer acceptance.
+6. **Optional credentialed provider dispatch — #91.** Remains deferred and is not a prerequisite for the local GHif+VoxPipe product workflow.
+
+No known GHif-owned software implementation task remains in the generated pending-work index. The open Issues above represent production, provider, contract or downstream native-client acceptance; disposable CI success is not a substitute for those gates.
 
 ---
 
