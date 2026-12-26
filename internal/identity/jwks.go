@@ -154,6 +154,9 @@ func (r *JWKSResolver) Issuer() string {
 // cause a rate-limited refresh from the configured URL and are never resolved
 // from token-controlled headers or claims.
 func (r *JWKSResolver) Resolve(ctx context.Context, kid string) (ed25519.PublicKey, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if !validTokenKeyID(kid) {
 		return nil, ErrUnauthorized
 	}
@@ -216,6 +219,9 @@ func (r *JWKSResolver) Resolve(ctx context.Context, kid string) (ed25519.PublicK
 // it has a trusted key set that is fresh or still inside the declared stale
 // grace period.
 func (r *JWKSResolver) Check(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	now := r.now().UTC()
 	r.mu.Lock()
 	if len(r.keys) > 0 && now.Before(r.expiresAt) {
@@ -276,6 +282,9 @@ func (r *JWKSResolver) cacheKey(kid string) string {
 }
 
 func (r *JWKSResolver) refresh(parent context.Context) error {
+	if parent == nil {
+		parent = context.Background()
+	}
 	ctx, cancel := context.WithTimeout(parent, r.client.Timeout)
 	defer cancel()
 	r.mu.Lock()
