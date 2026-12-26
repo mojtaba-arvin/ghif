@@ -1,17 +1,16 @@
 # Live Remote Vault conformance against Ghif
 
-The `remote-vault-live-conformance` workflow runs the pinned Kotlin and Swift Contract adapters against a disposable Ghif API, PostgreSQL and MinIO instance.
+The `remote-vault-live-conformance` workflow runs the pinned Kotlin and Swift contract adapters against a disposable Ghif API, PostgreSQL and MinIO instance.
 
 ## Current source and contract pins — 2026-12-26
 
-- **Protected Ghif main:** documentation commit `d15d4a4dc21cde2db852b2766e47a1d35f718764`; the runtime baseline after PR #516 is `224795149d0060589a349f6dd71ac70b2dca842d`. PR #518 only reconciles README/roadmap documentation.
-- **Live workflow contract checkout:** `.github/workflows/remote-vault-live-conformance.yml` now pins `mojtaba-arvin/remote-vault-contract@bc292a9d0633d8869b6d96b454bb371d8b5c0e2c`, contract version `1.0.0-draft.7`. This is the exact merged main commit for upstream PR #180, which adds shared ERR-001 and Kotlin/Swift assertions.
-- **Prior live run:** [#51868996482](https://github.com/mojtaba-arvin/ghif/actions/runs/51868996482) passed 50/50 applicable cases per adapter on Ghif runtime baseline `563800a43ee444e0824048236b57d682ed8320eb`, but used the previous contract pin `bcb7104f5fbdfa8847418cbb7a284bf3f0d7e119`; it does **not** prove ERR-001. The post-pin exact-main run is tracked in GHIF Issues #99/#109 and will be recorded here after Gateway dispatch.
+- **Exact Ghif audit source:** `b71fdaa30412bf0d91060aea73b379dd92a482bb` (PR #522 merge commit).
+- **Workflow contract checkout:** `.github/workflows/remote-vault-live-conformance.yml` pins `mojtaba-arvin/remote-vault-contract@f9fc659463fcb74f7b961c25001e2af9cd2acf93`, contract version `1.0.0-draft.7`. This is the current upstream contract `main` commit at the time of this audit and includes PR #180's shared ERR-001 assertions plus PR #181's Swift nested-error decoder correction. The earlier `bc292a9d0633d8869b6d96b454bb371d8b5c0e2c` pin predates PR #181 and is not the workflow's current pin.
+- **Latest exact-main evidence:** [run #51874794823](https://github.com/mojtaba-arvin/ghif/actions/runs/51874794823) was dispatched against exact Ghif source SHA `b71fdaa30412bf0d91060aea73b379dd92a482bb` and completed successfully. Its job, “Kotlin and Swift adapters against disposable Ghif”, concluded `success`.
+- **Previous exact-main evidence:** [run #51874128413](https://github.com/mojtaba-arvin/ghif/actions/runs/51874128413) passed on the preceding main SHA `92d5eae070adaa0dca77310676aa305cfb54d34d`; it is superseded by #51874794823 for current-source status.
 - The 50 applicable draft.7 adapter cases are AUTH-001..003, SESS-001..002, DEV-001..010, IDEM-001..002 (with live-only ERR-001 assertion), PAGE-001..002, DEL-001..002, UP-001..011, COMP-001..002, DL-001..010, SIZE-001 and ACCDEL-001..005. ERR-001 is asserted during the IDEM-002 conflict flow and does not increase the 50-case count.
-- This workflow does not execute the full IDN-001..014, DUR-001..015 or CRY-001..016 security profiles. These remain separate acceptance gates.
+- This workflow does not execute the full IDN-001..014, DUR-001..015 or CRY-001..016 security profiles. Those are separate acceptance gates.
 - Disposable adapter success does not establish stable-v1 approval, provider-side erasure, off-host backup expiry, Object Lock, production RPO/RTO, production alert delivery or operator evidence.
-
-
 
 ## Safety model
 
