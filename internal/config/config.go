@@ -442,6 +442,13 @@ func Load(getenv func(string) string) (Config, error) {
 		if cfg.RuntimeMode == "production" && cfg.AuthJWKSURL == "" {
 			return Config{}, fmt.Errorf("GHIF_AUTH_JWKS_URL is required when production auth is enabled")
 		}
+		if cfg.AuthJWKSURL != "" {
+			jwksURL, parseErr := url.Parse(cfg.AuthJWKSURL)
+			if parseErr != nil || jwksURL == nil || jwksURL.Scheme != "https" || jwksURL.Host == "" ||
+				jwksURL.User != nil || jwksURL.RawQuery != "" || jwksURL.Fragment != "" {
+				return Config{}, fmt.Errorf("GHIF_AUTH_JWKS_URL must be an absolute HTTPS URL without userinfo, query or fragment")
+			}
+		}
 		if raw := strings.TrimSpace(getenv("GHIF_AUTH_JWKS_CACHE_TTL")); raw != "" {
 			d, parseErr := time.ParseDuration(raw)
 			if parseErr != nil || d <= 0 || d > 15*time.Minute {
