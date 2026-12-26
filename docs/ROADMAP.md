@@ -697,9 +697,14 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 
 ### Native iOS exact-head rerun — 2026-12-26 (latest downstream acceptance)
 
-- iOS-owned PR [#363](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/363) currently targets exact head `d6ef70168612b402ecacc1b93fe05b395aeac1ac`.
+- iOS-owned PR [#363](https://github.com/mojtaba-arvin/ios-sim-call-recorder/pull/363) currently targets exact head `9e899da439f0c5541b165f0ca2c94b166f8255b9`.
 - Gateway GH-001 qualification for `mojtaba-arvin/ios-sim-call-recorder` was admitted (`dispatch_authorized=true`; Gateway request [#17403](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17403)).
 - Exact-head Release Preflight [#51964121037](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/51964121037): change classification passed; all remaining matrix jobs were queued at the latest read-back.
 - Exact-head Product E2E [#51964255822](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/51964255822): pinned VoxPipe image build/manifest packaging was still running at the latest read-back. Native OTP/XCTest/upload/transcript/restart assertions, sanitized acceptance artifact and cleanup have not yet been verified on this run.
 - PR #363 moves Simulator build/boot before Docker startup, disables automatic Swift package resolution/updates during Xcode destination discovery, persists and reuses the same validated Simulator UUID, and fails closed if CoreSimulator no longer exposes it. Its regression test asserts build-before-Docker-before-backend-before-product-E2E ordering.
 - Keep GHif #306/#310 open until the exact-head native flow passes OTP, WAV upload, transcript projection, app-restart restoration, sanitized evidence upload and cleanup. Independent human security review #313 is separate and cannot be replaced by CI. Do not change GHif OTP/backend code without new backend-specific failure evidence.
+
+
+### Exact GHif runtime pin reconciliation — 2026-12-26
+
+A stale downstream pin was discovered in iOS PR #363's Product E2E workflow: it referenced GHif `c760a82...` and superseded image digests. The iOS branch now pins current GHif runtime source `ca3bac746fd28566b8c4ec94a9407994fe6f8423`, successful multi-architecture publish [#51936963810](https://github.com/mojtaba-arvin/ghif/actions/runs/51936963810), API image `ghcr.io/mojtaba-arvin/ghif-api@sha256:da1457d6de044ed457279a40997b77db1864dc07364ffdf592e2d9d5aa16d906`, and Worker image `ghcr.io/mojtaba-arvin/ghif-worker@sha256:bb6e8472fd51e30ff37ecf267bb935ce8768634dc0a5366cfe4f0b4a12f0bea7`. The corrected iOS PR #363 head is `9e899da439f0c5541b165f0ca2c94b166f8255b9`. Fresh exact-head Release Preflight and Product E2E have been requested through Gateway [#17409](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17409) and [#17410](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17410). Earlier runs #51964121037/#51964255822 were for the superseded head and are not acceptance evidence for this corrected pin.
