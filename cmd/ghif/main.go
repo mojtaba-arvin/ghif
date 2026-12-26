@@ -111,11 +111,38 @@ func main() {
 	var recordingService *recordings.Service
 	var telemetryRepository *telemetry.Repository
 	var identityService *identity.Service
+	var jwksResolver *identity.JWKSResolver
 	if cfg.AuthEnabled {
-		tokenManager, tokenErr := identity.NewTokenManagerWithKeySet(cfg.AccessTokenPrivateKey, cfg.AccessTokenKeyID, cfg.AccessTokenVerifyPublicKeys, cfg.AuthIssuer, cfg.AuthAudience)
+		var tokenManager *identity.TokenManager
+		var tokenErr error
+		if cfg.AuthJWKSURL != "" {
+			var resolverErr error
+			jwksResolver, resolverErr = identity.NewJWKSResolver(identity.JWKSConfig{
+				Issuer: cfg.AuthIssuer, URL: cfg.AuthJWKSURL,
+				CacheTTL: cfg.AuthJWKSCacheTTL, MaxStale: cfg.AuthJWKSMaxStale,
+				FetchTimeout: cfg.AuthJWKSFetchTimeout, RefreshCooldown: cfg.AuthJWKSRefreshCooldown,
+				MaxResponseBytes: cfg.AuthJWKSMaxResponseBytes,
+			})
+			if resolverErr != nil {
+				logger.Error("trusted JWKS configuration failed", "error", resolverErr)
+				os.Exit(2)
+			}
+			tokenManager, tokenErr = identity.NewTokenManagerWithJWKSResolver(
+				cfg.AccessTokenPrivateKey, cfg.AccessTokenKeyID, cfg.AccessTokenVerifyPublicKeys,
+				cfg.AuthIssuer, cfg.AuthAudience, jwksResolver,
+			)
+		} else {
+			tokenManager, tokenErr = identity.NewTokenManagerWithKeySet(
+				cfg.AccessTokenPrivateKey, cfg.AccessTokenKeyID, cfg.AccessTokenVerifyPublicKeys,
+				cfg.AuthIssuer, cfg.AuthAudience,
+			)
+		}
 		if tokenErr != nil {
 			logger.Error("identity token configuration failed", "error", tokenErr)
 			os.Exit(2)
+		}
+		if jwksResolver != nil {
+			readiness.AddCheck(tokenManager.CheckTrustedKeySet)
 		}
 		var delivery identity.OTPDelivery
 		var deliveryErr error
@@ -236,6 +263,27 @@ func main() {
 		}
 		applicationRoutes = v1Routes
 		logger.Info("identity api enabled")
+	}
+
+	if jwksResolver != nil {
+		invalidationSignals := make(chan os.Signal, 1)
+		stopInvalidation := make(chan struct{})
+		signal.Notify(invalidationSignals, syscall.SIGHUP)
+		go func() {
+			for {
+				select {
+				case <-stopInvalidation:
+					return
+				case <-invalidationSignals:
+					jwksResolver.Invalidate()
+					logger.Warn("trusted JWKS cache invalidated by SIGHUP; readiness requires a fresh trusted key set")
+				}
+			}
+		}()
+		defer func() {
+			signal.Stop(invalidationSignals)
+			close(stopInvalidation)
+		}()
 	}
 
 	readiness.SetReady(true)

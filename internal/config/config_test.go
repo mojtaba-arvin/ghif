@@ -237,7 +237,9 @@ func TestAuthRequiresOwnerConfiguration(t *testing.T) {
 
 func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	values := map[string]string{
+		"GHIF_RUNTIME_MODE":                       "production",
 		"GHIF_AUTH_ENABLED":                       "true",
+		"GHIF_AUTH_JWKS_URL":                      "https://issuer.example.invalid/.well-known/jwks.json",
 		"GHIF_REMOTE_VAULT_API_ENABLED":           "true",
 		"GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL":     "https://alerts.example.invalid/ghif/security",
 		"GHIF_REMOTE_VAULT_ALERT_WEBHOOK_SECRET":  base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x71}, 32)),
@@ -264,6 +266,12 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 	}
 	if !cfg.AuthEnabled || !cfg.RemoteVaultAPIEnabled || !cfg.MobileTelemetryEnabled || len(cfg.TelemetryOperatorKey) != 32 || len(cfg.OTPPepper) != 32 || len(cfg.RefreshTokenPepper) != 32 || len(cfg.AccessTokenPrivateKey) != 64 {
 		t.Fatalf("identity configuration was not loaded: %+v", cfg)
+	}
+	if cfg.RuntimeMode != "production" || cfg.AuthJWKSURL != values["GHIF_AUTH_JWKS_URL"] ||
+		cfg.AuthJWKSCacheTTL != 2*time.Minute || cfg.AuthJWKSMaxStale != 10*time.Minute ||
+		cfg.AuthJWKSFetchTimeout != 3*time.Second || cfg.AuthJWKSRefreshCooldown != 5*time.Second ||
+		cfg.AuthJWKSMaxResponseBytes != 64<<10 {
+		t.Fatalf("trusted JWKS production configuration was not loaded with bounded defaults: %+v", cfg)
 	}
 	activePublicKey := cfg.AccessTokenPrivateKey.Public().(ed25519.PublicKey)
 	if cfg.AccessTokenKeyID != "key-test" || len(cfg.AccessTokenVerifyPublicKeys) != 1 ||
@@ -302,6 +310,33 @@ func TestAuthLoadsOwnerProvidedConfiguration(t *testing.T) {
 			mutate(candidate)
 			if _, loadErr := Load(func(key string) string { return candidate[key] }); loadErr == nil {
 				t.Fatal("invalid Remote Vault alert webhook configuration must be rejected")
+			}
+		})
+	}
+
+	invalidJWKSConfigurations := map[string]func(map[string]string){
+		"missing trusted URL":   func(v map[string]string) { delete(v, "GHIF_AUTH_JWKS_URL") },
+		"non-HTTPS trusted URL": func(v map[string]string) { v["GHIF_AUTH_JWKS_URL"] = "http://issuer.example.invalid/jwks.json" },
+		"trusted URL query": func(v map[string]string) {
+			v["GHIF_AUTH_JWKS_URL"] = "https://issuer.example.invalid/jwks.json?token=secret"
+		},
+		"trusted URL userinfo": func(v map[string]string) {
+			v["GHIF_AUTH_JWKS_URL"] = "https://user:secret@issuer.example.invalid/jwks.json"
+		},
+		"invalid cache TTL":            func(v map[string]string) { v["GHIF_AUTH_JWKS_CACHE_TTL"] = "0s" },
+		"stale window below cache TTL": func(v map[string]string) { v["GHIF_AUTH_JWKS_MAX_STALE"] = "1m" },
+		"fetch timeout above bound":    func(v map[string]string) { v["GHIF_AUTH_JWKS_FETCH_TIMEOUT"] = "20s" },
+		"response limit below bound":   func(v map[string]string) { v["GHIF_AUTH_JWKS_MAX_RESPONSE_BYTES"] = "512" },
+	}
+	for name, mutate := range invalidJWKSConfigurations {
+		t.Run("trusted JWKS "+name, func(t *testing.T) {
+			candidate := make(map[string]string, len(values))
+			for key, value := range values {
+				candidate[key] = value
+			}
+			mutate(candidate)
+			if _, loadErr := Load(func(key string) string { return candidate[key] }); loadErr == nil {
+				t.Fatal("invalid production trusted JWKS configuration must be rejected")
 			}
 		})
 	}
