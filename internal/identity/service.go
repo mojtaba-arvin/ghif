@@ -256,7 +256,7 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken string) (IssuedTo
 }
 
 func (s *Service) Authenticate(ctx context.Context, rawAccessToken string) (Principal, error) {
-	claims, err := s.tokens.Parse(rawAccessToken)
+	claims, err := s.tokens.ParseContext(ctx, rawAccessToken)
 	if err != nil {
 		return Principal{}, ErrUnauthorized
 	}
