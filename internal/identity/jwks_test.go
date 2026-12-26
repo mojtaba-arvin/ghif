@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -137,12 +138,12 @@ func TestJWKSResolverFetchesAndCachesTrustedEd25519Key(t *testing.T) {
 	resolver := newTestJWKSResolver(t, fixture, &now)
 
 	resolved, err := resolver.Resolve(context.Background(), jwk.Kid)
-	if err != nil || !ed25519.PublicKeyEqual(resolved, publicKey) {
+	if err != nil || !bytes.Equal(resolved, publicKey) {
 		t.Fatalf("trusted key was not resolved: err=%v", err)
 	}
 	fixture.setStatus(http.StatusServiceUnavailable)
 	resolved, err = resolver.Resolve(context.Background(), jwk.Kid)
-	if err != nil || !ed25519.PublicKeyEqual(resolved, publicKey) {
+	if err != nil || !bytes.Equal(resolved, publicKey) {
 		t.Fatalf("fresh cached key should not require another fetch: err=%v", err)
 	}
 	if fixture.callCount() != 1 {
@@ -163,7 +164,7 @@ func TestJWKSResolverUnknownKIDRefreshIsRateLimited(t *testing.T) {
 	fixture.setDocument(current, rotated)
 	now = now.Add(2 * time.Second)
 	resolved, err := resolver.Resolve(context.Background(), rotated.Kid)
-	if err != nil || !ed25519.PublicKeyEqual(resolved, newPublicKey) {
+	if err != nil || !bytes.Equal(resolved, newPublicKey) {
 		t.Fatalf("unknown kid did not refresh from trusted JWKS: err=%v", err)
 	}
 	if fixture.callCount() != 2 {
@@ -189,7 +190,7 @@ func TestJWKSResolverUsesKnownStaleKeyOnlyWithinMaximumStaleWindow(t *testing.T)
 	now = now.Add(2 * time.Minute)
 	fixture.setStatus(http.StatusServiceUnavailable)
 	resolved, err := resolver.Resolve(context.Background(), jwk.Kid)
-	if err != nil || !ed25519.PublicKeyEqual(resolved, publicKey) {
+	if err != nil || !bytes.Equal(resolved, publicKey) {
 		t.Fatalf("known key should be usable within stale grace after refresh failure: err=%v", err)
 	}
 	now = now.Add(4 * time.Minute)
@@ -316,7 +317,7 @@ func TestJWKSResolverTwoReplicasObserveRotationRetirementAndEmergencyInvalidatio
 	replicaB := newTestJWKSResolver(t, fixture, &now)
 	for _, resolver := range []*JWKSResolver{replicaA, replicaB} {
 		key, err := resolver.Resolve(context.Background(), oldJWK.Kid)
-		if err != nil || !ed25519.PublicKeyEqual(key, oldPublicKey) {
+		if err != nil || !bytes.Equal(key, oldPublicKey) {
 			t.Fatalf("initial key unavailable on replica: err=%v", err)
 		}
 	}
@@ -326,7 +327,7 @@ func TestJWKSResolverTwoReplicasObserveRotationRetirementAndEmergencyInvalidatio
 	for _, resolver := range []*JWKSResolver{replicaA, replicaB} {
 		oldKey, oldErr := resolver.Resolve(context.Background(), oldJWK.Kid)
 		newKey, newErr := resolver.Resolve(context.Background(), newJWK.Kid)
-		if oldErr != nil || newErr != nil || !ed25519.PublicKeyEqual(oldKey, oldPublicKey) || !ed25519.PublicKeyEqual(newKey, newPublicKey) {
+		if oldErr != nil || newErr != nil || !bytes.Equal(oldKey, oldPublicKey) || !bytes.Equal(newKey, newPublicKey) {
 			t.Fatalf("rotation overlap was not observed on both replicas: old=%v new=%v", oldErr, newErr)
 		}
 	}
@@ -337,7 +338,7 @@ func TestJWKSResolverTwoReplicasObserveRotationRetirementAndEmergencyInvalidatio
 		if _, err := resolver.Resolve(context.Background(), oldJWK.Kid); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("retired key remained trusted after successful refresh: %v", err)
 		}
-		if key, err := resolver.Resolve(context.Background(), newJWK.Kid); err != nil || !ed25519.PublicKeyEqual(key, newPublicKey) {
+		if key, err := resolver.Resolve(context.Background(), newJWK.Kid); err != nil || !bytes.Equal(key, newPublicKey) {
 			t.Fatalf("current key was lost during retirement: err=%v", err)
 		}
 	}
