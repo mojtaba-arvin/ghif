@@ -299,7 +299,7 @@ func (r *JWKSResolver) refresh(parent context.Context) error {
 
 	now := r.now().UTC()
 	if response.StatusCode == http.StatusNotModified {
-		if !hasCachedKeys {
+		if !hasCachedKeys || etag == "" {
 			return errTrustedJWKSUnavailable
 		}
 		r.mu.Lock()
