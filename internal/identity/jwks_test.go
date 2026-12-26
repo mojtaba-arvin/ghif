@@ -17,12 +17,12 @@ import (
 )
 
 type jwksTestServer struct {
-	server *httptest.Server
-	mu     sync.Mutex
-	body   []byte
-	status int
-	etag   string
-	calls  int
+	server   *httptest.Server
+	mu       sync.Mutex
+	body     []byte
+	status   int
+	etag     string
+	calls    int
 	seenETag string
 	redirect string
 }
@@ -114,15 +114,15 @@ func newTestJWKSKey(t *testing.T, kid string) (ed25519.PublicKey, ed25519.Privat
 func newTestJWKSResolver(t *testing.T, fixture *jwksTestServer, now *time.Time) *JWKSResolver {
 	t.Helper()
 	resolver, err := NewJWKSResolver(JWKSConfig{
-		Issuer: "https://issuer.example.test",
-		URL: fixture.server.URL + "/.well-known/jwks.json",
-		CacheTTL: time.Minute,
-		MaxStale: 5 * time.Minute,
-		FetchTimeout: time.Second,
-		RefreshCooldown: time.Second,
+		Issuer:           "https://issuer.example.test",
+		URL:              fixture.server.URL + "/.well-known/jwks.json",
+		CacheTTL:         time.Minute,
+		MaxStale:         5 * time.Minute,
+		FetchTimeout:     time.Second,
+		RefreshCooldown:  time.Second,
 		MaxResponseBytes: 64 << 10,
-		HTTPClient: fixture.server.Client(),
-		Clock: func() time.Time { return *now },
+		HTTPClient:       fixture.server.Client(),
+		Clock:            func() time.Time { return *now },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -275,8 +275,8 @@ func TestJWKSResolverRejectsRedirectsAndOversizedResponses(t *testing.T) {
 
 	largeFixture := newJWKSTestServer(t, []byte(strings.Repeat("x", 1025)))
 	largeResolver, err := NewJWKSResolver(JWKSConfig{
-		Issuer: "https://issuer.example.test",
-		URL: largeFixture.server.URL + "/jwks.json",
+		Issuer:   "https://issuer.example.test",
+		URL:      largeFixture.server.URL + "/jwks.json",
 		CacheTTL: time.Minute, MaxStale: 5 * time.Minute,
 		FetchTimeout: time.Second, RefreshCooldown: time.Second,
 		MaxResponseBytes: 1024, HTTPClient: largeFixture.server.Client(),
@@ -301,13 +301,13 @@ func TestJWKSResolverRejectsMalformedAndPrivateJWKMaterial(t *testing.T) {
 	}
 	x := base64.RawURLEncoding.EncodeToString(validPublicKey)
 	cases := map[string]string{
-		"wrong key type": `{"keys":[{"kty":"RSA","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","x":"` + x + `"}]}`,
-		"wrong algorithm": `{"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"HS256","kid":"key-a","x":"` + x + `"}]}`,
-		"private key material": `{"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","x":"` + x + `","d":"private"}]}`,
-		"duplicate key ID": `{"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","x":"` + x + `"},{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","x":"` + x + `"}]}`,
-		"duplicate JSON member": `{"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","kid":"key-b","x":"` + x + `"}]}`,
-		"invalid public bytes": `{"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","x":"not-base64"}]}`,
-		"empty key set": `{"keys":[]}`,
+		"wrong key type":             `{"keys":[{"kty":"RSA","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","x":"` + x + `"}]}`,
+		"wrong algorithm":            `{"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"HS256","kid":"key-a","x":"` + x + `"}]}`,
+		"private key material":       `{"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","x":"` + x + `","d":"private"}]}`,
+		"duplicate key ID":           `{"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","x":"` + x + `"},{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","x":"` + x + `"}]}`,
+		"duplicate JSON member":      `{"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","kid":"key-b","x":"` + x + `"}]}`,
+		"invalid public bytes":       `{"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"key-a","x":"not-base64"}]}`,
+		"empty key set":              `{"keys":[]}`,
 		"duplicate top-level member": `{"keys":[],"keys":[]}`,
 	}
 	for name, document := range cases {
