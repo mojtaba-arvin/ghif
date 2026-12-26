@@ -207,8 +207,16 @@ func TestRemoteVaultSecurityRetentionPrunesOnlyExpiredData(t *testing.T) {
 	}
 }
 
+func clearRemoteVaultSecurityAlertOutbox(t *testing.T, service *Service, ctx context.Context) {
+	t.Helper()
+	if _, err := service.repository.pool.Exec(ctx, "DELETE FROM remote_vault_security_alert_outbox"); err != nil {
+		t.Fatalf("clear alert outbox test fixture: %v", err)
+	}
+}
+
 func TestRemoteVaultSecurityAlertOutboxRetriesAndAcknowledges(t *testing.T) {
 	service, _, ctx := newIntegrationIdentity(t)
+	clearRemoteVaultSecurityAlertOutbox(t, service, ctx)
 	now := time.Now().UTC()
 	if err := service.repository.RecordRemoteVaultSecurityEvent(
 		ctx, "alert-outbox-request", "invalid_receipt", "alert", "distributed_guessing", now,
@@ -220,7 +228,7 @@ func TestRemoteVaultSecurityAlertOutboxRetriesAndAcknowledges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first) != 1 || first[0].Attempts != 1 || first[0].EventID == "" {
+	if len(first) != 1 || first[0].RequestID != "alert-outbox-request" || first[0].Attempts != 1 || first[0].EventID == "" {
 		t.Fatalf("first claim = %+v, want one event on attempt 1", first)
 	}
 	var persistedLease time.Time
@@ -315,6 +323,7 @@ func TestRemoteVaultSecurityRetentionPreservesUndeliveredAlerts(t *testing.T) {
 
 func TestRemoteVaultSecurityAlertDeliveryWorkerSendsAndAcknowledges(t *testing.T) {
 	service, _, dbCtx := newIntegrationIdentity(t)
+	clearRemoteVaultSecurityAlertOutbox(t, service, dbCtx)
 	now := time.Now().UTC()
 	if err := service.repository.RecordRemoteVaultSecurityEvent(
 		dbCtx, "alert-worker-request", "invalid_receipt", "alert", "distributed_guessing", now,
