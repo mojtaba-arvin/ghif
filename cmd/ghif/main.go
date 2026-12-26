@@ -127,7 +127,6 @@ func main() {
 				logger.Error("trusted JWKS configuration failed", "error", resolverErr)
 				os.Exit(2)
 			}
-			readiness.AddCheck(jwksResolver.Check)
 			tokenManager, tokenErr = identity.NewTokenManagerWithJWKSResolver(
 				cfg.AccessTokenPrivateKey, cfg.AccessTokenKeyID, cfg.AccessTokenVerifyPublicKeys,
 				cfg.AuthIssuer, cfg.AuthAudience, jwksResolver,
@@ -141,6 +140,9 @@ func main() {
 		if tokenErr != nil {
 			logger.Error("identity token configuration failed", "error", tokenErr)
 			os.Exit(2)
+		}
+		if jwksResolver != nil {
+			readiness.AddCheck(tokenManager.CheckTrustedKeySet)
 		}
 		var delivery identity.OTPDelivery
 		var deliveryErr error
