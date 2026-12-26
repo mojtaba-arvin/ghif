@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"errors"
 	"crypto/rand"
@@ -217,7 +218,7 @@ func TestRemoteVaultIdentityAuthorizationMatrix(t *testing.T) {
 		NewRepository(service.repository.pool), fake, replicaTokens,
 		[]byte("otp-pepper-for-integration-tests-32-bytes"),
 		[]byte("refresh-pepper-for-integration-tests-32"),
-		"receipt-test", make([]byte, 32),
+		"receipt-test", bytes.Repeat([]byte{0x63}, 32),
 	)
 	if err != nil {
 		t.Fatal(err)
