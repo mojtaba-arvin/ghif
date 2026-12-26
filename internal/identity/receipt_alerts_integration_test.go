@@ -59,7 +59,13 @@ func TestRemoteVaultSecurityAlertDeliveryEndToEndIncidentDrill(t *testing.T) {
 		_, _ = mac.Write(body)
 		wantSignature := "sha256=" + hex.EncodeToString(mac.Sum(nil))
 		signature := r.Header.Get("X-Ghif-Signature")
+		expectedEventID := remoteVaultSecurityAlertEventID(RemoteVaultSecurityAlert{
+			RequestID: requestID, EventType: "invalid_receipt", AbuseSignal: "distributed_guessing",
+		})
 		valid := decodeErr == nil && hmac.Equal([]byte(signature), []byte(wantSignature)) &&
+			payload.EventID == expectedEventID && payload.RequestID == requestID &&
+			payload.EventType == "invalid_receipt" && payload.Outcome == "alert" &&
+			payload.AbuseSignal == "distributed_guessing" &&
 			r.Header.Get("X-Ghif-Event-ID") == payload.EventID &&
 			r.Header.Get("X-Ghif-Event-Timestamp") == payload.OccurredAt.UTC().Format(time.RFC3339Nano)
 
