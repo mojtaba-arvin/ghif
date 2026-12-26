@@ -50,12 +50,12 @@ Generate keys with a cryptographically secure Ed25519 implementation inside the 
 ## Planned rotation procedure
 
 1. Generate a new Ed25519 key pair in the operator's approved secret-management boundary and assign a new, never-reused key ID.
-2. Publish the new public key in the trusted issuer JWKS while retaining the previous public key. Configure the new private key as the sole active signer and ensure the service's published JWKS includes both public keys.
+2. Publish the new public key in the trusted issuer JWKS while retaining the previous public key. Configure the new private key as the sole active signer and update the local public-key publication set so the service's published JWKS includes both public keys.
 3. Roll out the new signer/configuration to every Ghif replica. Verify that every replica can fetch the same issuer JWKS and that newly issued tokens use the new `kid`.
 4. Allow the 2-minute default cache lifetime (or the configured value) for normal replica convergence. Confirm both old and new keys work during the overlap window.
 5. Retire the old key by removing it from the issuer JWKS. With a reachable JWKS endpoint, replicas stop accepting the old key after their next bounded refresh. If the endpoint is unavailable, the old key can remain usable only until the configured 10-minute maximum stale deadline.
 6. Verify the retired `kid` is rejected on every replica and the current `kid` remains accepted. Record the issuer revision, cache/refresh timestamps and exact test evidence.
-7. For suspected compromise, remove the key and send `SIGHUP` to all replicas immediately; do not wait for the normal cache TTL. Confirm readiness and token rejection on every replica.
+7. For suspected compromise, remove the key from the trusted issuer JWKS and the service's local public-key publication set, revoke affected sessions, and send `SIGHUP` to all replicas immediately; do not wait for the normal cache TTL. Confirm readiness and token rejection on every replica.
 
 Access tokens currently have a 15-minute maximum lifetime. The overlap and retirement plan must account for token lifetime, clock leeway, cache freshness and deployment propagation. The application does not automatically schedule retirement; the operator owns the key lifecycle and must verify actual replica convergence.
 
