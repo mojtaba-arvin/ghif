@@ -259,6 +259,8 @@ func (r *JWKSResolver) Check(ctx context.Context) error {
 // Invalidate immediately discards all cached trust. The next verification
 // must obtain a fresh key set; stale keys are never used after invalidation.
 func (r *JWKSResolver) Invalidate() {
+	r.refreshMu.Lock()
+	defer r.refreshMu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.keys = make(map[string]ed25519.PublicKey)
