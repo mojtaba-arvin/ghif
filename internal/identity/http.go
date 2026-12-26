@@ -366,10 +366,7 @@ func WriteRemoteVaultError(w http.ResponseWriter, status int, code string, retry
 }
 
 func writeRemoteVaultError(w http.ResponseWriter, status int, code string, retryable bool) {
-	requestID, err := newID()
-	if err != nil {
-		requestID = "request-id-unavailable"
-	}
+	requestID := newRemoteVaultRequestID(w)
 	message := "The request could not be completed."
 	switch code {
 	case "INVALID_REQUEST":
@@ -388,7 +385,6 @@ func writeRemoteVaultError(w http.ResponseWriter, status int, code string, retry
 	if status == http.StatusTooManyRequests && code == "RATE_LIMITED" {
 		w.Header().Set("Retry-After", "60")
 	}
-	w.Header().Set("X-Request-Id", requestID)
 	writeAuthJSON(w, status, struct {
 		Error struct {
 			Code      string `json:"code"`

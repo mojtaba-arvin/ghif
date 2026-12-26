@@ -1,19 +1,9 @@
 # Remote Vault Contract integration
 
-**Status:** opt-in GHIF adapter in progress; full contract conformance is not claimed.  
-**Current implementation baseline:** Ghif `main` at `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e` (2026-12-13); the adapter routes, identity, upload/finalize, deletion projections and security slices are merged. PR #254 is a documentation-only successor to source-tested SHA `e27d86066af6ee774d094bef44f69a72dec32880`.
-
-**Historical vendored snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.7`, exact merge commit `a38ebb1007091a7406fea547dfaa8468f66e6d89`.
-
-**Current live-conformance workflow pin:** `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` (`1.0.0-draft.7`); upstream contract main after evidence-sync PRs #134/#135 is `ac124c56a31a6602ec4c7db9b0ad9b2cee98f749`. The difference from the workflow pin is documentation only (gate ledger, adapter matrix, security review, version policy and changelog); normative OpenAPI/spec/fixtures/adapters are unchanged.
-
-## Contract source and versioning
-
-The standalone `remote-vault-contract` repository now exists. Its current main snapshot identifies itself as `1.0.0-draft.7`; it is still a draft, not a stable v1 contract.
-
-For implementation and conformance work, use the current workflow pin `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` rather than following upstream `main` implicitly. The `spec/v1.md`, `openapi/v1.yaml`, fixtures and conformance cases at that exact commit are the normative source for the live run. The copies retained under this GHIF proposal directory are historical proposal material at the vendored snapshot above; they may lag and must not silently override the pinned upstream source.
-
-Any contract-version change must be an explicit compatibility review: record the old and new exact commits, identify endpoint/schema/error changes, update the adapter and fixtures, and rerun the applicable conformance tests. Do not describe this draft as a stable public API or claim full conformance while required operations and vectors remain incomplete.
+**Status:** opt-in GHIF adapter; full contract conformance is not claimed.  
+**Current protected Ghif main:** `d15d4a4dc21cde2db852b2766e47a1d35f718764`; runtime baseline after PR #516 is `224795149d0060589a349f6dd71ac70b2dca842d`.  
+**Current contract version and live pin:** `1.0.0-draft.7`, exact upstream main/PR #180 merge `bc292a9d0633d8869b6d96b454bb371d8b5c0e2c`. PR #180 adds ERR-001 and live Kotlin/Swift assertions for HTTP 409 `IDEMPOTENCY_CONFLICT`, `retryable=false`, opaque `error.request_id` and parity with `X-Request-Id` when present. GHIF's live workflow now pins this exact commit; its exact-main consumer run is tracked by Issues #99/#109.
+**Historical vendored snapshot:** [mojtaba-arvin/remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract), version `1.0.0-draft.7`, exact merge commit `a38ebb1007091a7406fea547dfaa8468f66e6d89`. The copies retained under this GHIF proposal directory are historical proposal material and must not silently override the pinned upstream source.
 
 ## Optional GHIF mount
 
@@ -45,12 +35,12 @@ Account deletion responses expose the contract's aggregate local/provider/retent
 
 Upload and deletion routes are mounted on current `main` behind the default-off opt-in flag. The completion operation binds one upload session to a durable, hashed idempotency key; retries with that key resume the same operation and a different key is rejected. Recording deletion status is derived from the durable recording state, cleanup ledger, provider-job references and active retention-hold register. A provider job with an accepted/attempted external operation remains `pending` after local object cleanup until a provider erasure receipt can be verified; an active hold remains `retention_exception`. The `deletion_id` is the opaque recording ID; it reveals no storage identifiers.
 
-## Known conformance gaps
+## Remaining independent conformance and production acceptance gates
 
-1. **Shared conformance vectors:** exact-current-main run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed 50/50 applicable cases in each Kotlin and Swift adapter on Ghif `main` SHA `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`, using four disposable identities and disposable PostgreSQL/MinIO. The preceding source-equivalent parent run #49062202229 also passed 50/50 in each adapter. Neither run executes IDN-001..014, DUR-001..015 or CRY-001..016.
+1. **Shared conformance vectors:** exact-current-main run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed 50/50 applicable cases in each Kotlin and Swift adapter on Ghif `main` SHA `ac48c04f4c96938c9f1991873163dc6c5bdb3b2e`, using four disposable identities and disposable PostgreSQL/MinIO. The preceding source-equivalent parent run #49062202229 also passed 50/50 in each adapter. The pre-ERR-001 runs do not prove the new error-correlation assertion; use the current pinned workflow and exact-main run for that consumer evidence. Neither run executes IDN-001..014, DUR-001..015 or CRY-001..016.
 2. **Identity/security profile (#192):** strict `at+jwt`, issuer/audience/scopes and bounded local-key overlap are implemented. The complete IDN-001..014 matrix and independent acceptance of the out-of-band local-key-set trust model (or trusted JWKS discovery/cache/outage behavior) remain outstanding.
 3. **Durability profile (#194):** executable DUR-001..015 implementation slices exist, including hard process-exit/restart, idempotency, quota-race and bounded streaming tests on disposable PostgreSQL/MinIO. A complete shared DUR-001..015 vector report against the exact current main/contract/image provenance and production RPO/RTO remain outstanding.
-4. **Receipt/cursor cryptography (#193):** cursor AES-GCM rotation, HMAC receipt digests/keyring and per-IP/per-receipt/per-network/global abuse controls, adaptive throttling, distributed-guessing signals and pseudonymous bounded security events are implemented. CRY-001..016, canonical/cross-context receipt behavior, digest-at-rest, log redaction, external alert delivery/runbooks and operational key custody/retirement/compromise drills remain outstanding.
+4. **Receipt/cursor cryptography (#193):** cursor AES-GCM rotation, HMAC receipt digests/keyring and per-IP/per-receipt/per-network/global abuse controls, adaptive throttling, distributed-guessing signals and pseudonymous bounded security events are implemented. CRY-001..016, canonical/cross-context receipt behavior, digest-at-rest, log redaction, production alert destination/receiver receipt, incident drills and operational key custody/retirement/compromise evidence remain outstanding; the outbox, signed webhook worker and operator runbook are merged in PR #516.
 5. **Provider/backup boundary:** account and recording deletion remain pending while provider erasure or backup retention is outstanding. Backup-retention evidence is not represented by a fabricated zero; authoritative provider-side deletion receipts and elapsed off-host backup expiry remain tracked by Ghif #68 and VoxPipe #327/#362.
 6. **Cross-client parity:** the 50-case live suite proves only its listed applicable cases; the full identity/durability/cryptography profiles and remaining deletion/error cases must be mapped and executed before full draft.7 conformance can be claimed.
 
@@ -76,7 +66,7 @@ Ghif PR [#150](https://github.com/mojtaba-arvin/ghif/pull/150) merged AES-256-GC
 Ghif PR #147 merged as c96300b705e80df244ba75e17b2138f4c1badeff. The merged Compose integration tests now exercise PostgreSQL/MinIO upload-part restart recovery, final-object crash-window recovery, cleanup lease reclamation after object deletion, and cancellation/finalize serialization. This is local runtime evidence only; it does not establish off-host backup expiry or provider-side erasure.
 
 
-## Current exact-main evidence — 2026-12-13
+## Historical exact-main evidence — 2026-12-13 (superseded by docs/remote-vault-live-conformance.md)
 
 The workflow `remote-vault-live-conformance.yml` is pinned to contract commit `6b92b8f024851b3b2f21fc0b773b1a1f25ec6af6` (`1.0.0-draft.7`). Contract main after evidence-sync PRs #134/#135 is `ac124c56a31a6602ec4c7db9b0ad9b2cee98f749`; it differs from that pin only in documentation, not normative OpenAPI/spec/fixtures/adapters.
 
