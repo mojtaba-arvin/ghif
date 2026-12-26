@@ -226,8 +226,9 @@ func TestRemoteVaultSecurityAlertOutboxRetriesAndAcknowledges(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	claimNow := time.Now().UTC().Add(time.Second)
 
-	first, err := service.repository.ClaimRemoteVaultSecurityAlerts(ctx, now, 10, remoteVaultSecurityAlertLeaseDuration)
+	first, err := service.repository.ClaimRemoteVaultSecurityAlerts(ctx, claimNow, 10, remoteVaultSecurityAlertLeaseDuration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,10 +245,10 @@ func TestRemoteVaultSecurityAlertOutboxRetriesAndAcknowledges(t *testing.T) {
 		WHERE request_id='alert-outbox-request'`).Scan(&outboxRows); err != nil {
 		t.Fatal(err)
 	}
-	if outboxRows != 1 || !persistedLease.Equal(first[0].LeaseUntil) || !persistedLease.After(now) {
+	if outboxRows != 1 || !persistedLease.Equal(first[0].LeaseUntil) || !persistedLease.After(claimNow) {
 		t.Fatalf("claim was not persisted: rows=%d persisted_lease=%s returned_lease=%s", outboxRows, persistedLease, first[0].LeaseUntil)
 	}
-	claimedAgain, err := service.repository.ClaimRemoteVaultSecurityAlerts(ctx, now.Add(time.Second), 10, remoteVaultSecurityAlertLeaseDuration)
+	claimedAgain, err := service.repository.ClaimRemoteVaultSecurityAlerts(ctx, claimNow.Add(time.Second), 10, remoteVaultSecurityAlertLeaseDuration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,8 +256,8 @@ func TestRemoteVaultSecurityAlertOutboxRetriesAndAcknowledges(t *testing.T) {
 		t.Fatalf("leased alert was claimed twice: %+v", claimedAgain)
 	}
 
-	retryAt := now.Add(time.Minute)
-	updated, err := service.repository.RetryRemoteVaultSecurityAlert(ctx, first[0], retryAt, "http_5xx", now.Add(time.Second))
+	retryAt := claimNow.Add(time.Minute)
+	updated, err := service.repository.RetryRemoteVaultSecurityAlert(ctx, first[0], retryAt, "http_5xx", claimNow.Add(time.Second))
 	if err != nil || !updated {
 		t.Fatalf("schedule retry updated=%v err=%v", updated, err)
 	}
