@@ -11,6 +11,7 @@ A conforming implementation MUST pass these cases for every supported language a
 | DEV-002 | Revoke device | Device and all bound sessions become unusable |
 | IDEM-001 | Replay create request with same key and same body | Same resource and stable response semantics |
 | IDEM-002 | Replay create request with same key and changed body | 409 `IDEMPOTENCY_CONFLICT` |
+| ERR-001 | Idempotency conflict error envelope | 409 `IDEMPOTENCY_CONFLICT`, `retryable=false`, non-empty opaque `error.request_id`; when `X-Request-Id` is present it equals `error.request_id` (GHIF compatibility requires the header) |
 | UP-001 | Upload valid first and final parts | Durable receipts contain exact lengths and SHA-256 values |
 | UP-002 | Repeat identical part PUT | Idempotent success; no duplicate object |
 | UP-003 | Repeat part number with different bytes | 409 `PART_CONFLICT` |

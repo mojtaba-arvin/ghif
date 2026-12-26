@@ -64,3 +64,26 @@ func TestRemoteVaultVersionHandlerLeavesUnversionedPathsToMux(t *testing.T) {
 		t.Fatalf("unversioned path should be delegated: called=%t status=%d", called, response.Code)
 	}
 }
+
+func TestWriteRemoteVaultErrorRequestIDMatchesHeader(t *testing.T) {
+	response := httptest.NewRecorder()
+	writeRemoteVaultError(response, http.StatusConflict, "IDEMPOTENCY_CONFLICT", false)
+
+	var envelope struct {
+		Error struct {
+			Code      string `json:"code"`
+			Retryable bool   `json:"retryable"`
+			RequestID string `json:"request_id"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode error envelope: %v", err)
+	}
+	requestID := response.Header().Get("X-Request-Id")
+	if response.Code != http.StatusConflict || envelope.Error.Code != "IDEMPOTENCY_CONFLICT" || envelope.Error.Retryable {
+		t.Fatalf("unexpected idempotency error response: status=%d envelope=%+v", response.Code, envelope.Error)
+	}
+	if requestID == "" || envelope.Error.RequestID == "" || envelope.Error.RequestID != requestID {
+		t.Fatalf("request ID header/body mismatch: header=%q body=%q", requestID, envelope.Error.RequestID)
+	}
+}
