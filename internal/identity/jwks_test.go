@@ -209,9 +209,15 @@ func TestJWKSResolverUsesKnownStaleKeyOnlyWithinMaximumStaleWindow(t *testing.T)
 	if err != nil || !bytes.Equal(resolved, publicKey) {
 		t.Fatalf("known key should be usable within stale grace after refresh failure: err=%v", err)
 	}
+	if err := resolver.Check(context.Background()); err != nil {
+		t.Fatalf("readiness should remain healthy within the declared stale grace: %v", err)
+	}
 	now = now.Add(4 * time.Minute)
 	if _, err := resolver.Resolve(context.Background(), jwk.Kid); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("cached key beyond maximum stale window must fail closed, got %v", err)
+	}
+	if err := resolver.Check(context.Background()); !errors.Is(err, errTrustedJWKSUnavailable) {
+		t.Fatalf("readiness must fail after maximum stale window, got %v", err)
 	}
 }
 
