@@ -214,6 +214,25 @@ func (m *TokenManager) JWKS() JSONWebKeySet {
 	return JSONWebKeySet{Keys: keys}
 }
 
+// CheckTrustedKeySet ensures the configured issuer JWKS contains the exact
+// public key corresponding to this process's active signer before the API is
+// marked ready. This prevents a healthy but unrelated JWKS endpoint from
+// making locally issued tokens unverifiable.
+func (m *TokenManager) CheckTrustedKeySet(ctx context.Context) error {
+	if m.jwksResolver == nil {
+		return nil
+	}
+	trustedKey, err := m.jwksResolver.Resolve(ctx, m.activeKeyID)
+	if err != nil {
+		return errTrustedJWKSUnavailable
+	}
+	localKey, ok := m.publicKeys[m.activeKeyID]
+	if !ok || !bytes.Equal(trustedKey, localKey) {
+		return errors.New("trusted JWKS active signing key does not match the configured issuer key")
+	}
+	return nil
+}
+
 func normalizeAccessScopes(scopes []string) ([]string, error) {
 	if len(scopes) == 0 || len(scopes) > 2 {
 		return nil, errors.New("at least one supported access token scope is required")
