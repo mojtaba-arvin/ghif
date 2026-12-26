@@ -137,7 +137,7 @@ func parseTrustedJWKSURL(raw string) (*url.URL, error) {
 	value := strings.TrimSpace(raw)
 	parsed, err := url.Parse(value)
 	if err != nil || parsed == nil || parsed.Scheme != "https" || parsed.Host == "" ||
-		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || strings.Contains(value, "#") {
 		return nil, errors.New("GHIF_AUTH_JWKS_URL must be an absolute HTTPS URL without userinfo, query or fragment")
 	}
 	if parsed.Opaque != "" || parsed.Hostname() == "" {
