@@ -20,7 +20,7 @@ This matrix maps the receipt/cursor security profile to automated Ghif tests. It
 | CRY-005 | `TestRemoteVaultDeletionReceiptCannotBeReboundAcrossSubjects`; `TestRemoteVaultDeletionReceiptConcurrentReuseHasSingleOwner` | PASS | Cross-subject reuse does not mutate the second account; concurrent reuse has one owner. |
 | CRY-006 | `TestRemoteVaultReceiptRateLimitsUseHMACBuckets`; `TestRemoteVaultStatusRateLimitEnforcesNetworkBucket`; `TestRemoteVaultStatusRateLimitEnforcesGlobalBucket`; `TestRemoteVaultInvalidReceiptRateLimitEnforcesNetworkAndGlobalBuckets`; `TestRemoteVaultInvalidReceiptDetectsDistributedGuessing`; `TestRemoteVaultInvalidReceiptAdaptiveThrottleEscalates` | PASS | Covers receipt/IP/network/global buckets, distributed guessing and adaptive throttling. Signed HTTPS webhook delivery, transactional outbox, bounded retries and the operator runbook are implemented; production destination configuration and live delivery proof remain operational gates. |
 | CRY-007 | `TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts` | PASS | Existing receipts verify during configured overlap; newly issued receipts use the active key. |
-| CRY-008 | `TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts`; `TestRemoteVaultSecurityAlertWebhookSignsSanitizedPayload`; `TestRemoteVaultSecurityAlertOutboxRetriesAndAcknowledges`; `TestRemoteVaultSecurityAlertDeliveryWorkerSendsAndAcknowledges` | PARTIAL | Retired keys fail closed and signed webhook delivery is implemented. An end-to-end compromise incident, auditable retirement event, successful delivery to a configured production destination and operator drill remain unproven. |
+| CRY-008 | `TestRemoteVaultReceiptKeyRotationPreservesExistingReceipts`; `TestRemoteVaultSecurityAlertWebhookSignsSanitizedPayload`; `TestRemoteVaultSecurityAlertOutboxRetriesAndAcknowledges`; `TestRemoteVaultSecurityAlertDeliveryWorkerSendsAndAcknowledges`; `TestRemoteVaultSecurityAlertDeliveryEndToEndIncidentDrill` | PARTIAL | The new disposable-Postgres incident drill exercises the durable outbox, signed loopback receiver, accepted-but-503 response, stable event-ID/signature replay, receiver deduplication, retry and final outbox acknowledgement. Production key custody, actual destination delivery, auditable production retirement and the operator's real incident drill remain unproven. |
 | CRY-009 | `TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation` | PASS | Tampered authenticated cursor payloads are rejected before page data is returned. |
 | CRY-010 | `TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation`; `TestMetadataCursorRejectsImplausibleFutureIssuedAt` | PASS | Covers expiry and implausible future issue times. |
 | CRY-011 | `TestMetadataCursorAEADIntegrityScopeExpiryAndKeyRotation` | PASS | Cursor continuation is bound to the authenticated subject. |
@@ -44,7 +44,7 @@ The PR/Actions run is the evidence record for actual pass/fail results. The work
 
 ## Remaining production gates
 
-- CRY-008: operator-owned key custody, compromise response, auditable retirement and tested incident/alert runbooks.
+- CRY-008: operator-owned production key custody, compromise response, auditable retirement and a real production destination/incident drill. The CI incident-drill test is implementation evidence only.
 - CRY-016: edge proxy/load-balancer redaction proof in the actual deployment configuration.
 - Exact-current-main and contract/image provenance must be recorded for each accepted live run.
 
