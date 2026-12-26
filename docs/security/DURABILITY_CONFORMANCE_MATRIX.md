@@ -10,6 +10,17 @@
 
 The dedicated workflow runs the actual Ghif integration tests against disposable PostgreSQL and MinIO. It checks out the immutable contract revision, uses `go test -race`, records the exact source and contract SHAs, verifies the PostgreSQL image's repository digest, and emits one PASS/FAIL/SKIP result for every normative DUR vector. A skipped vector fails the workflow; a successful package-level compile or unrelated adapter regression run is not counted as a DUR vector pass.
 
+## Latest exact-main evidence — 2026-12-26
+
+[Gateway-dispatched run #51871365033](https://github.com/mojtaba-arvin/ghif/actions/runs/51871365033) executed this workflow on protected `main` at Ghif source SHA `d15d4a4dc21cde2db852b2766e47a1d35f718764`, with Remote Vault Contract profile SHA `16349836ffecf0a3c4af962d319d527879f52821`.
+
+- **Result:** 15 PASS, 0 FAIL, 0 SKIP.
+- **PostgreSQL:** `postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3`.
+- **MinIO:** `ghcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9`.
+- Gateway request: [#16723](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16723); dispatch and target-run readback succeeded.
+
+This is exact-main disposable integration evidence for all 15 vectors. It does not substitute for production RPO/RTO, off-host backup expiry, provider-side erasure, legal-hold operations or independent contract #19 acceptance.
+
 | Vector | Executable test | Persistence boundary exercised |
 |---|---|---|
 | DUR-001 | `TestComposeDurabilityDUR001LostPartResponseAndRetry` | Lost successful part response; retry returns the durable receipt. |
