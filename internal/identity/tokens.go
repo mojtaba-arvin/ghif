@@ -219,6 +219,9 @@ func (m *TokenManager) JWKS() JSONWebKeySet {
 // marked ready. This prevents a healthy but unrelated JWKS endpoint from
 // making locally issued tokens unverifiable.
 func (m *TokenManager) CheckTrustedKeySet(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if m.jwksResolver == nil {
 		return nil
 	}
