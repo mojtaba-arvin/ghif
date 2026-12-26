@@ -377,6 +377,30 @@ func TestJWKSResolverTwoReplicasObserveRotationRetirementAndEmergencyInvalidatio
 	}
 }
 
+func TestTokenManagerReadinessRequiresMatchingActiveIssuerKey(t *testing.T) {
+	localPublicKey, localPrivateKey, localJWK := newTestJWKSKey(t, "key-active")
+	_, _, unrelatedJWK := newTestJWKSKey(t, "key-active")
+	fixture := newJWKSTestServer(t, nil)
+	fixture.setDocument(unrelatedJWK)
+	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	resolver := newTestJWKSResolver(t, fixture, &now)
+	manager, err := NewTokenManagerWithJWKSResolver(
+		localPrivateKey, localJWK.Kid, map[string]ed25519.PublicKey{localJWK.Kid: localPublicKey},
+		"https://issuer.example.test", "ghif-api", resolver,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.CheckTrustedKeySet(context.Background()); err == nil {
+		t.Fatal("readiness must reject a JWKS key that does not match the active local signer")
+	}
+	fixture.setDocument(localJWK)
+	resolver.Invalidate()
+	if err := manager.CheckTrustedKeySet(context.Background()); err != nil {
+		t.Fatalf("readiness should pass when trusted JWKS contains the active signer key: %v", err)
+	}
+}
+
 func TestTokenManagerUsesConfiguredTrustedJWKSResolver(t *testing.T) {
 	publicKey, privateKey, jwk := newTestJWKSKey(t, "key-issuer")
 	fixture := newJWKSTestServer(t, nil)
