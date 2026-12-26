@@ -1,10 +1,13 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -118,6 +121,14 @@ func TestRemoteVaultInvalidReceiptDetectsDistributedGuessing(t *testing.T) {
 	if alerts != 1 {
 		t.Fatalf("distributed-guessing alerts = %d, want 1", alerts)
 	}
+	var queued int
+	if err := service.repository.pool.QueryRow(ctx, `SELECT count(*) FROM remote_vault_security_alert_outbox
+		WHERE request_id='distributed-4-9' AND event_type='invalid_receipt' AND abuse_signal='distributed_guessing'`).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 1 {
+		t.Fatalf("distributed-guessing outbox rows = %d, want 1", queued)
+	}
 }
 
 func TestRemoteVaultInvalidReceiptAdaptiveThrottleEscalates(t *testing.T) {
@@ -193,5 +204,200 @@ func TestRemoteVaultSecurityRetentionPrunesOnlyExpiredData(t *testing.T) {
 	}
 	if oldEvents != 0 || newEvents != 1 || oldBuckets != 0 || newBuckets != 1 {
 		t.Fatalf("retention results old_events=%d new_events=%d old_buckets=%d new_buckets=%d", oldEvents, newEvents, oldBuckets, newBuckets)
+	}
+}
+
+func clearRemoteVaultSecurityAlertOutbox(t *testing.T, service *Service, ctx context.Context, requestID string) {
+	t.Helper()
+	if _, err := service.repository.pool.Exec(ctx, "DELETE FROM remote_vault_security_alert_outbox"); err != nil {
+		t.Fatalf("clear alert outbox test fixture: %v", err)
+	}
+	if _, err := service.repository.pool.Exec(ctx, "DELETE FROM remote_vault_security_events WHERE request_id=$1", requestID); err != nil {
+		t.Fatalf("clear security event test fixture %q: %v", requestID, err)
+	}
+}
+
+func TestRemoteVaultSecurityAlertOutboxRetriesAndAcknowledges(t *testing.T) {
+	service, _, ctx := newIntegrationIdentity(t)
+	clearRemoteVaultSecurityAlertOutbox(t, service, ctx, "alert-outbox-request")
+	now := time.Now().UTC()
+	if err := service.repository.RecordRemoteVaultSecurityEvent(
+		ctx, "alert-outbox-request", "invalid_receipt", "alert", "distributed_guessing", now,
+	); err != nil {
+		t.Fatal(err)
+	}
+	claimNow := time.Now().UTC().Add(time.Second)
+
+	first, err := service.repository.ClaimRemoteVaultSecurityAlerts(ctx, claimNow, 10, remoteVaultSecurityAlertLeaseDuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 1 || first[0].RequestID != "alert-outbox-request" || first[0].Attempts != 1 || first[0].EventID == "" {
+		t.Fatalf("first claim = %+v, want one event on attempt 1", first)
+	}
+	var persistedLease time.Time
+	var outboxRows int
+	if err := service.repository.pool.QueryRow(ctx, `SELECT lease_until FROM remote_vault_security_alert_outbox
+		WHERE request_id='alert-outbox-request'`).Scan(&persistedLease); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repository.pool.QueryRow(ctx, `SELECT count(*) FROM remote_vault_security_alert_outbox
+		WHERE request_id='alert-outbox-request'`).Scan(&outboxRows); err != nil {
+		t.Fatal(err)
+	}
+	if outboxRows != 1 || !persistedLease.Equal(first[0].LeaseUntil) || !persistedLease.After(claimNow) {
+		t.Fatalf("claim was not persisted: rows=%d persisted_lease=%s returned_lease=%s", outboxRows, persistedLease, first[0].LeaseUntil)
+	}
+	claimedAgain, err := service.repository.ClaimRemoteVaultSecurityAlerts(ctx, claimNow.Add(time.Second), 10, remoteVaultSecurityAlertLeaseDuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(claimedAgain) != 0 {
+		t.Fatalf("leased alert was claimed twice: %+v", claimedAgain)
+	}
+
+	retryAt := claimNow.Add(time.Minute)
+	updated, err := service.repository.RetryRemoteVaultSecurityAlert(ctx, first[0], retryAt, "http_5xx", claimNow.Add(time.Second))
+	if err != nil || !updated {
+		t.Fatalf("schedule retry updated=%v err=%v", updated, err)
+	}
+	tooEarly, err := service.repository.ClaimRemoteVaultSecurityAlerts(ctx, retryAt.Add(-time.Second), 10, remoteVaultSecurityAlertLeaseDuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tooEarly) != 0 {
+		t.Fatalf("alert was claimed before retry deadline: %+v", tooEarly)
+	}
+
+	second, err := service.repository.ClaimRemoteVaultSecurityAlerts(ctx, retryAt, 10, remoteVaultSecurityAlertLeaseDuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second) != 1 || second[0].Attempts != 2 {
+		t.Fatalf("second claim = %+v, want one event on attempt 2", second)
+	}
+	updated, err = service.repository.MarkRemoteVaultSecurityAlertDelivered(ctx, second[0], retryAt.Add(time.Second))
+	if err != nil || !updated {
+		t.Fatalf("delivery acknowledgement updated=%v err=%v", updated, err)
+	}
+	remaining, err := service.repository.ClaimRemoteVaultSecurityAlerts(ctx, retryAt.Add(time.Hour), 10, remoteVaultSecurityAlertLeaseDuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("delivered alert was claimed again: %+v", remaining)
+	}
+
+	var attempts int
+	var delivered bool
+	if err := service.repository.pool.QueryRow(ctx, `SELECT attempts,delivered_at IS NOT NULL FROM remote_vault_security_alert_outbox
+		WHERE request_id='alert-outbox-request'`).Scan(&attempts, &delivered); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 2 || !delivered {
+		t.Fatalf("outbox attempts=%d delivered=%v, want 2 and a delivery timestamp", attempts, delivered)
+	}
+}
+
+func TestRemoteVaultSecurityRetentionPreservesUndeliveredAlerts(t *testing.T) {
+	service, _, ctx := newIntegrationIdentity(t)
+	now := time.Now().UTC()
+	old := now.Add(-31 * 24 * time.Hour)
+	if err := service.repository.RecordRemoteVaultSecurityEvent(
+		ctx, "old-pending-alert", "invalid_receipt", "alert", "distributed_guessing", old,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repository.PruneRemoteVaultSecurityData(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	var events, pending int
+	if err := service.repository.pool.QueryRow(ctx, `SELECT count(*) FROM remote_vault_security_events
+		WHERE request_id='old-pending-alert'`).Scan(&events); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repository.pool.QueryRow(ctx, `SELECT count(*) FROM remote_vault_security_alert_outbox
+		WHERE request_id='old-pending-alert' AND delivered_at IS NULL`).Scan(&pending); err != nil {
+		t.Fatal(err)
+	}
+	if events != 1 || pending != 1 {
+		t.Fatalf("retention deleted pending alert data: events=%d pending=%d", events, pending)
+	}
+}
+
+func TestRemoteVaultSecurityAlertDeliveryWorkerSendsAndAcknowledges(t *testing.T) {
+	service, _, dbCtx := newIntegrationIdentity(t)
+	clearRemoteVaultSecurityAlertOutbox(t, service, dbCtx, "alert-worker-request")
+	now := time.Now().UTC()
+	if err := service.repository.RecordRemoteVaultSecurityEvent(
+		dbCtx, "alert-worker-request", "invalid_receipt", "alert", "distributed_guessing", now,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	expectedEventID := remoteVaultSecurityAlertEventID(RemoteVaultSecurityAlert{
+		RequestID: "alert-worker-request", EventType: "invalid_receipt", AbuseSignal: "distributed_guessing",
+	})
+	received := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Ghif-Event-ID") == expectedEventID {
+			select {
+			case received <- expectedEventID:
+			default:
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	webhook, err := NewRemoteVaultSecurityAlertWebhook(server.URL, bytes.Repeat([]byte{0x61}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	workerCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- service.RunRemoteVaultSecurityAlertDelivery(workerCtx, webhook, time.Hour, nil)
+	}()
+	select {
+	case eventID := <-received:
+		if eventID != expectedEventID {
+			t.Fatalf("webhook event ID = %q, want %q", eventID, expectedEventID)
+		}
+	case <-time.After(5 * time.Second):
+		cancel()
+		t.Fatal("alert delivery worker did not call the webhook")
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var delivered bool
+		if err := service.repository.pool.QueryRow(dbCtx, `SELECT delivered_at IS NOT NULL FROM remote_vault_security_alert_outbox
+			WHERE request_id='alert-worker-request'`).Scan(&delivered); err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		if delivered {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	var delivered bool
+	if err := service.repository.pool.QueryRow(dbCtx, `SELECT delivered_at IS NOT NULL FROM remote_vault_security_alert_outbox
+		WHERE request_id='alert-worker-request'`).Scan(&delivered); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	cancel()
+	if !delivered {
+		t.Fatal("webhook accepted the event but the outbox was not acknowledged")
+	}
+	select {
+	case workerErr := <-done:
+		if !errors.Is(workerErr, context.Canceled) {
+			t.Fatalf("worker shutdown error = %v, want context cancellation", workerErr)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("alert delivery worker did not stop after cancellation")
 	}
 }

@@ -2,7 +2,7 @@
 
 This runbook applies only when the optional Remote Vault adapter is enabled. It covers the dedicated receipt HMAC keyring configured with `GHIF_REMOTE_VAULT_RECEIPT_ACTIVE_KEY_ID` and `GHIF_REMOTE_VAULT_RECEIPT_KEYS`.
 
-It is an operator procedure, not evidence that a production key ceremony, alert integration or incident drill has occurred. The deployment owner must record the actual secret-manager, approvers, deployment identifiers and timestamps in the organization's private operational system. Never put key material, encoded keys, raw receipts, bearer tokens or customer identifiers in GitHub issues, pull requests, logs or this runbook.
+It is an operator procedure, not evidence that production key custody, a configured alert destination or an incident drill has occurred. The deployment owner must record the actual secret-manager, approvers, deployment identifiers and timestamps in the organization's private operational system. Never put key material, encoded keys, raw receipts, bearer tokens or customer identifiers in GitHub issues, pull requests, logs or this runbook.
 
 ## Safety invariants
 
@@ -38,23 +38,52 @@ If the keyring would exceed four entries, stop. Do not remove a still-needed key
 7. **Recover affected accounts.** Use the documented account-recovery process for receipts that can no longer be verified. Do not bypass authorization or manually mark provider erasure complete.
 8. **Close the incident.** Record the key IDs affected, decision rationale, deployment/config revisions, recovery count, approvers and follow-up controls in the private incident system.
 
-## Monitoring and alert triage
+## External alert-delivery configuration
 
-The application emits pseudonymous security events and structured log signals for:
+The optional signed webhook is configured only when the Remote Vault adapter is enabled. Set both variables on every API replica from the deployment's secret manager:
+
+- `GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL`: an HTTPS endpoint controlled by the operator. Do not include URL credentials, query parameters or fragments.
+- `GHIF_REMOTE_VAULT_ALERT_WEBHOOK_SECRET`: standard Base64 encoding of at least 32 cryptographically random bytes. Generate and store it outside the repository and CI.
+
+Example shape (the value is illustrative, not a usable destination or secret):
+
+```dotenv
+GHIF_REMOTE_VAULT_API_ENABLED=true
+GHIF_REMOTE_VAULT_ALERT_WEBHOOK_URL=https://alerts.example.org/integrations/ghif
+GHIF_REMOTE_VAULT_ALERT_WEBHOOK_SECRET=<base64-encoded-random-secret>
+```
+
+The adapter remains disabled by default. Supplying either webhook variable without the other, configuring a non-HTTPS URL, or configuring the webhook while the adapter is disabled causes startup configuration validation to fail. The webhook secret is never logged or included in event payloads.
+
+### Delivery contract
+
+- Alert-level security events are written to a durable PostgreSQL outbox in the same transaction as the event. A committed event cannot be lost between recording and scheduling delivery.
+- The API process runs a cancellable delivery worker when the webhook is configured. Workers claim rows with short leases and PostgreSQL `SKIP LOCKED`, so multiple replicas can deliver concurrently without claiming the same active lease.
+- The worker sends a JSON payload containing only `event_id`, `occurred_at`, `request_id`, `event_type`, `outcome` and `abuse_signal`. It never sends account/user IDs, phone numbers, client IPs, raw receipts, cursor values, bearer tokens or key material.
+- `X-Ghif-Signature` is `sha256=<hex>`, an HMAC-SHA-256 over the exact request body. The request also carries `X-Ghif-Event-ID` and `X-Ghif-Event-Timestamp`. Receivers must verify the signature in constant time and deduplicate by event ID.
+- Any 2xx response acknowledges delivery. Transport failures and non-2xx responses are retried with bounded exponential delay (1, 2, 4, 8, then 15 minutes; capped at 15 minutes). Delivery is at-least-once: a receiver must be idempotent because a timeout can occur after it accepted an event but before Ghif received the response.
+- Only a coarse error code (`transport_error`, `http_4xx`, `http_5xx` or `delivery_error`) is persisted. Response bodies and transport error strings are not stored or logged.
+- Undelivered outbox rows and their event records are retained until delivery; delivered outbox rows are retained for 90 days. The ordinary security-event retention remains 30 days after delivery. Operators must monitor the pending outbox backlog and delivery-failure logs.
+- The worker does not make the destination reachable or provision credentials. The deployment operator must configure an approved alert-management endpoint and verify delivery there.
+
+### Monitoring and alert triage
+
+The application records pseudonymous security events and structured log signals for:
 - unusual global receipt-status polling volume;
 - per-IP, per-network and global status/invalid-receipt limits;
 - distributed invalid-receipt guessing;
 - adaptive throttling;
 - security-retention worker failures.
 
-The current implementation records these signals in the application/database and structured logs. It does **not** prove delivery to an external paging or alert-management system. Until an approved alert destination and delivery integration are deployed and tested, operators must not treat a stored event or log line as a delivered alert.
+When delivery is enabled, alert-level events are also sent to the configured webhook. When delivery is not configured, they remain in the durable outbox and are not considered delivered. A stored event or log line alone is not proof of external notification.
 
 For each event:
-1. Correlate by request ID and event type only. Do not log or copy raw receipt values, cursor strings, bearer tokens, account IDs or client IP addresses into an incident.
+1. Correlate by event ID, request ID and event type only. Do not log or copy raw receipt values, cursor strings, bearer tokens, account IDs or client IP addresses into an incident.
 2. Check whether the event is isolated or distributed across pseudonymous network buckets and whether adaptive blocks are escalating.
 3. Confirm that the event/counter retention worker is healthy and the expected 30-day/24-hour retention policies are in force.
-4. Preserve sanitized evidence and investigate upstream proxy behavior separately; application redaction does not prove edge-proxy/load-balancer redaction.
-5. Escalate repeated distributed guessing, unexpected global-limit activity, key-ID failures or retention-worker errors under the organization's security incident process.
+4. Inspect the outbox backlog and coarse failure codes; do not dump request bodies, secrets or receiver responses.
+5. Preserve sanitized evidence and investigate upstream proxy behavior separately; application redaction does not prove edge-proxy/load-balancer redaction.
+6. Escalate repeated distributed guessing, unexpected global-limit activity, key-ID failures or retention-worker errors under the organization's security incident process.
 
 ## Required drill evidence
 
@@ -70,4 +99,4 @@ Record the exact source SHA, configuration revision, non-secret key IDs, workflo
 
 ## Explicit non-claims
 
-This runbook does not establish production key custody, successful key rotation, compromise response, external alert delivery, edge-proxy redaction, provider-side erasure, off-host backup expiry or stable Remote Vault v1 conformance. Those require deployment-owned evidence and independent review.
+This runbook does not establish production key custody, successful key rotation, compromise response, successful delivery to a deployment-owned alert destination, edge-proxy redaction, provider-side erasure, off-host backup expiry or stable Remote Vault v1 conformance. Those require deployment-owned evidence and independent review.

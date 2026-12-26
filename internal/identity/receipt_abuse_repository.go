@@ -204,17 +204,35 @@ func (r *Repository) RecordRemoteVaultSecurityEvent(ctx context.Context, request
 	if requestID == "" || len(requestID) > 64 {
 		return ErrInvalidInput
 	}
-	_, err := r.pool.Exec(ctx, `INSERT INTO remote_vault_security_events(request_id,event_type,outcome,abuse_signal,created_at)
-		VALUES($1,$2,$3,$4,$5) ON CONFLICT(request_id,event_type,abuse_signal) DO NOTHING`,
-		requestID, eventType, outcome, abuseSignal, now)
-	return err
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin remote vault security event: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	if err = recordRemoteVaultSecurityEventTx(ctx, tx, requestID, eventType, outcome, abuseSignal, now); err != nil {
+		return fmt.Errorf("record remote vault security event: %w", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit remote vault security event: %w", err)
+	}
+	return nil
 }
 
 func (r *Repository) PruneRemoteVaultSecurityData(ctx context.Context, now time.Time) error {
 	if _, err := r.pool.Exec(ctx, "DELETE FROM remote_vault_receipt_rate_limits WHERE updated_at < $1", now.Add(-remoteVaultRateLimitRetention)); err != nil {
 		return err
 	}
-	_, err := r.pool.Exec(ctx, "DELETE FROM remote_vault_security_events WHERE created_at < $1", now.Add(-remoteVaultSecurityRetention))
+	if _, err := r.pool.Exec(ctx, `DELETE FROM remote_vault_security_alert_outbox
+		WHERE delivered_at IS NOT NULL AND delivered_at < $1`, now.Add(-90*24*time.Hour)); err != nil {
+		return err
+	}
+	_, err := r.pool.Exec(ctx, `DELETE FROM remote_vault_security_events e
+		WHERE e.created_at < $1
+		  AND NOT EXISTS (
+			SELECT 1 FROM remote_vault_security_alert_outbox o
+			WHERE o.request_id=e.request_id AND o.event_type=e.event_type
+			  AND o.abuse_signal=e.abuse_signal AND o.delivered_at IS NULL
+		  )`, now.Add(-remoteVaultSecurityRetention))
 	return err
 }
 
@@ -245,9 +263,17 @@ func recordRemoteVaultSecurityEventTx(ctx context.Context, tx pgx.Tx, requestID,
 	if requestID == "" {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO remote_vault_security_events(request_id,event_type,outcome,abuse_signal,created_at)
+	if _, err := tx.Exec(ctx, `INSERT INTO remote_vault_security_events(request_id,event_type,outcome,abuse_signal,created_at)
 		VALUES($1,$2,$3,$4,$5) ON CONFLICT(request_id,event_type,abuse_signal) DO NOTHING`,
-		requestID, eventType, outcome, abuseSignal, now)
+		requestID, eventType, outcome, abuseSignal, now); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO remote_vault_security_alert_outbox(request_id,event_type,abuse_signal,occurred_at)
+		SELECT request_id,event_type,abuse_signal,created_at
+		FROM remote_vault_security_events
+		WHERE request_id=$1 AND event_type=$2 AND abuse_signal=$3 AND outcome='alert'
+		ON CONFLICT(request_id,event_type,abuse_signal) DO NOTHING`,
+		requestID, eventType, abuseSignal)
 	return err
 }
 

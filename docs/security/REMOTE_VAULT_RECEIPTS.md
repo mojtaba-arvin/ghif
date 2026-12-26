@@ -80,7 +80,7 @@ The keyring is bounded to four entries (one active plus up to three verify-only 
 
 ## Operator runbook
 
-See [Remote Vault receipt-key operations](REMOTE_VAULT_RECEIPT_KEY_OPERATIONS.md) for the planned-rotation, emergency-compromise, recovery, verification and incident-triage procedures. The runbook is a procedural control; it does not claim that production key custody, external alert delivery or an incident drill has occurred.
+See [Remote Vault receipt-key operations](REMOTE_VAULT_RECEIPT_KEY_OPERATIONS.md) for the planned-rotation, emergency-compromise, recovery, verification and incident-triage procedures. The runbook documents the signed webhook integration; it does not claim production key custody, destination configuration, successful external delivery or an incident drill.
 
 ## Current implementation and remaining acceptance
 
@@ -96,7 +96,7 @@ passed.
 
 See [CRY_CONFORMANCE_MATRIX.md](CRY_CONFORMANCE_MATRIX.md) for the current vector-to-test mapping. Go integration coverage now exercises canonical receipt decoding, keyed digest persistence, cross-subject binding, per-IP/receipt/network/global abuse controls, adaptive throttling, receipt-key overlap/retirement, and cursor tamper/scope/expiry/rotation. The live Kotlin/Swift adapter workflow remains a separate evidence layer and does not yet execute the CRY vector IDs.
 
-Remaining: CRY-008 emergency-compromise audit/alert and operator drill; CRY-016 edge proxy/load-balancer redaction proof; explicit CRY vector execution through Kotlin and Swift adapters with per-vector counts; external alert delivery and tested operator runbooks; and operator-owned production key custody. Provider erasure and backup expiry require separate authoritative evidence. Keep contract gate #20 and Ghif issue #193 open; these implementation tests are not Production Acceptance or stable-v1 approval.
+Remaining: CRY-008 emergency-compromise audit and operator drill, production webhook destination configuration and successful delivery evidence, and operator-owned key custody; CRY-016 edge proxy/load-balancer redaction proof; explicit CRY vector execution through Kotlin and Swift adapters with per-vector counts. Provider erasure and backup expiry require separate authoritative evidence. Provider erasure and backup expiry require separate authoritative evidence. Keep contract gate #20 and Ghif issue #193 open; these implementation tests are not Production Acceptance or stable-v1 approval.
 
 
 Historical exact-main adapter run [#49063167533](https://github.com/mojtaba-arvin/ghif/actions/runs/49063167533) passed 50/50 applicable cases in Kotlin and 50/50 in Swift at the SHA recorded in that run. It did not execute CRY-001..016 and is not evidence for the current main SHA or receipt-cryptography Production Acceptance. Use the exact source SHA, contract SHA and immutable image digests recorded in each subsequent live-conformance run.

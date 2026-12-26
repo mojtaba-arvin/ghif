@@ -249,6 +249,7 @@ func main() {
 	var workerDone chan struct{}
 	var telemetryDone chan struct{}
 	var securityRetentionDone chan struct{}
+	var securityAlertsDone chan struct{}
 	if cfg.RemoteVaultAPIEnabled && identityService != nil {
 		securityRetentionDone = make(chan struct{})
 		go func() {
@@ -257,6 +258,23 @@ func main() {
 				logger.Error("remote vault security retention worker stopped", "error", retentionErr)
 			}
 		}()
+	}
+	if cfg.RemoteVaultAPIEnabled && identityService != nil && cfg.RemoteVaultAlertWebhookURL != "" {
+		alertWebhook, webhookErr := identity.NewRemoteVaultSecurityAlertWebhook(
+			cfg.RemoteVaultAlertWebhookURL, cfg.RemoteVaultAlertWebhookSecret,
+		)
+		if webhookErr != nil {
+			logger.Error("remote vault security alert webhook initialization failed", "error", webhookErr)
+			os.Exit(2)
+		}
+		securityAlertsDone = make(chan struct{})
+		go func() {
+			defer close(securityAlertsDone)
+			if alertErr := identityService.RunRemoteVaultSecurityAlertDelivery(signalCtx, alertWebhook, 10*time.Second, logger); alertErr != nil && !errors.Is(alertErr, context.Canceled) {
+				logger.Error("remote vault security alert delivery worker stopped", "error", alertErr)
+			}
+		}()
+		logger.Info("remote vault security alert delivery enabled")
 	}
 	if telemetryRepository != nil {
 		telemetryDone = make(chan struct{})
@@ -287,6 +305,9 @@ func main() {
 	}
 	if securityRetentionDone != nil {
 		<-securityRetentionDone
+	}
+	if securityAlertsDone != nil {
+		<-securityAlertsDone
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		logger.Error("ghif api stopped with error", "error", err)
