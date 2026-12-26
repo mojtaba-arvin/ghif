@@ -18,11 +18,11 @@ import (
 )
 
 type receivedSecurityAlertAttempt struct {
-	eventID  string
+	eventID   string
 	signature string
-	status   int
-	valid    bool
-	safe     bool
+	status    int
+	valid     bool
+	safe      bool
 	duplicate bool
 }
 
