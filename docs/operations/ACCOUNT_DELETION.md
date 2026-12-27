@@ -47,7 +47,7 @@ When configured, account deletion, direct recording deletion and scheduled reten
 
 A tombstone can remain in the independent register if a later database transaction fails. This is intentional: it preserves the user's deletion intent across a subsequent restore; retrying the same request reuses the same event. Protect and back up the register and signing/HMAC keys independently.
 
-The runtime writer is an opt-in write-before-delete primitive, not a completed restore replay service. Until Ghif #88 delivers and verifies the isolated plan/apply reconciliation command and signed receipt, operators must keep restored ingress and workers disabled and follow the manual reconciliation procedure in [BACKUP_RESTORE.md](BACKUP_RESTORE.md). Without these settings, the legacy local deletion workflow does not provide automatic protection against resurrection from an older backup.
+The restore-time reconciliation implementation is shipped and disposable-CI verified: the isolated snapshot exporter, deterministic plan, explicit apply, signed receipt, restore verification and API/worker startup fences are implemented. The six-event/nine-action drill passed, including partial-failure retry, repeated replay, tenant isolation and active/released/expired holds ([run #48817501877](https://github.com/mojtaba-arvin/ghif/actions/runs/48817501877)). Follow [RESTORE_RECONCILIATION.md](RESTORE_RECONCILIATION.md) for the mandatory procedure. For every restored deployment, configure the restore gate in both API and worker and keep ingress/workers stopped until replay and receipt verification succeed. This CI evidence does not establish production RPO/RTO, off-host durability or provider-side erasure.
 
 ## Provider boundary
 
@@ -60,7 +60,7 @@ VoxPipe Consumer API v1.5.0 provides tenant-scoped local erasure through `POST /
 - Transcript result revisions are local derived data. Ghif deletes them on recording deletion, scheduled retention and account deletion. Result-access audit rows contain no transcript text or audio.
 - OTP challenges and refresh/access sessions are removed/revoked in the deletion transaction. Device rows are revoked and anonymized to preserve referential integrity.
 - The phone number is nulled after non-exempt local cleanup. Minimal recording, cleanup, processing-job and provider-reference tombstones remain for recovery and idempotency; unresolved provider references have no automatic TTL and must not be purged before reconciliation.
-- Historical database/object-store backups are controlled by the operator's backup retention policy. Deleting live data does not retroactively rewrite an existing backup. Restoring a backup taken before deletion can restore older data; the current restore drill does not provide an independent external deletion-tombstone replay guarantee. Treat backup retention/replay as an operator privacy control and do not claim cryptographic erasure from the live cleanup receipt alone.
+- Historical database/object-store backups are controlled by the operator's backup retention policy. Deleting live data does not retroactively rewrite an existing backup, and restoring an older pair can reintroduce data unless the independent signed deletion register is replayed. GHif implements the isolated plan/apply replay, signed receipt verification and fail-closed API/worker startup gate; its disposable drill passed in [run #48817501877](https://github.com/mojtaba-arvin/ghif/actions/runs/48817501877). This is implementation/CI evidence, not proof of production RPO/RTO, off-host backup expiry or provider-side erasure. Never claim cryptographic erasure from a live cleanup receipt alone.
 
 ## Operator-managed legal holds
 
@@ -133,7 +133,7 @@ The command emits only aggregate event counts and the latest verified sequence. 
 
 **Crash and failure semantics:** the signed event is appended and fsynced before the database transaction commits. If the register is unavailable or invalid, the database mutation is not committed. If the database commit fails after the external append, the register intentionally retains the deletion/hold intent; retry the exact same command with the same IDs and values. Do not edit or remove the signed event. The database row and external event are therefore recoverable across the append/commit crash window, but the register is not a distributed transaction.
 
-This operator lifecycle is distinct from restore-time tombstone replay. The signed register and hold create/release integration do not by themselves prove that an older backup has been reconciled; keep restored ingress and workers disabled until the plan/apply replay and signed reconciliation receipt tracked by #88 are complete.
+This operator lifecycle is distinct from restore-time tombstone replay. The signed register and hold create/release integration do not by themselves reconcile an older backup. Use the shipped plan/apply workflow and verify that the signed receipt covers the current register head and selected backup ID. Both API and worker startup gates must be enabled and pass before restored ingress or processing is exposed; see [RESTORE_RECONCILIATION.md](RESTORE_RECONCILIATION.md). The disposable drill verifies the implementation only; production recovery and off-host durability still require operator evidence.
 
 ## Operator recovery
 
