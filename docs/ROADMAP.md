@@ -615,7 +615,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - [x] Add signed negative-token claim tests for issuer/time/lifetime rejection and receipt HMAC keyring overlap/retirement coverage (PR #222; merge SHA `c48d210d52915ef06d1775daa6ca4a5f67a00949`).
 - [x] Execute exact-current-main IDN-001..014 Go integration vectors and Kotlin/Swift adapter conformance against the pinned draft contract (runs #51307611960, #51301065119, #51321862822, #51321862752). [ ] Independent acceptance of the out-of-band local key-set trust profile, remote-JWKS gap/decision, measured rollout/revocation bounds and production issuer/key custody remain open under #192; no stable-v1 identity acceptance is implied.
 - [x] Merge Ghif PR #78: receipt-based account deletion, immediate session/device revocation, local cleanup scheduling and truthful provider-pending state.
-- [x] Merge Ghif PR #84 privacy follow-up: in-flight provider-reference fencing, operator-managed legal holds, explicit retention-exception state, held-result preservation and restart/retry/cross-tenant tests. Provider-side erasure remains tracked by #68 / VoxPipe #312; restore-time tombstone replay remains open in #88.
+- [x] Merge Ghif PR #84 privacy follow-up: in-flight provider-reference fencing, operator-managed legal holds, explicit retention-exception state, held-result preservation and restart/retry/cross-tenant tests. Provider-side erasure remains tracked by #68 / VoxPipe #312. Restore-time tombstone replay was completed through #116/#117/#118 and PRs #184/#188/#189; parent #88 closed on 2026-12-11. Production RPO/RTO, off-host backup expiry and provider-side erasure remain separate operational/provider evidence gates (#68/#194).
 
 ## G2 — Recording ingestion, validation and media delivery
 
@@ -693,7 +693,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - #18 — recording ingestion; merged.
 - #19 — durable processing and VoxPipe adapter; scaffold PR #44 merged, end-to-end completion tracked by #45.
 - #45 — verified media enqueue (#62), managed worker runtime (#73), result integration and Compose acceptance (#84) are merged. Real provider dispatch is separately gated by #91.
-- #46 — local revocation/cleanup (#78), operator legal holds and in-flight deletion fencing (#84) are merged. Provider erasure remains #68; local restore-time replay remains #88.
+- #46 — local revocation/cleanup (#78), operator legal holds and in-flight deletion fencing (#84) are merged. Provider erasure remains #68; local restore-time replay was completed and #88 closed after #116/#117/#118 and PRs #184/#188/#189.
 - #47 — operator backup/restore runbook; merged (PRs #56/#61).
 - #49 — disposable paired restore drill; merged; CI-only evidence, no production RPO/RTO claim.
 - #67 — VoxPipe Consumer API (#305) and Ghif result persistence/client integration (#84) are merged.
@@ -701,7 +701,7 @@ Android and iOS remain independent clients. Ghif does not require mobile impleme
 - #71 — non-root API/worker images, default self-hosted Compose stack, multi-architecture GHCR/SBOM/provenance and API/worker Compose readiness/fail-closed profile verification (#84) are merged. Real deployment acceptance is separate in #91.
 - #34 — authorized media delivery; merged.
 - #35 — independent media validation and verified metadata; merged.
-- #88 — restore-time deletion tombstone replay; signed register, read-only plan, apply coordinator/receipt verification and API/worker startup fence are merged. Concrete PostgreSQL/MinIO target (#116), full pre-deletion restore drill (#117) and the runbook aligned to the shipped interface (#118) are implemented; #116/#117 are closed and #118 is receiving its final status refresh.
+- #88 — restore-time deletion tombstone replay; signed register, read-only plan, apply coordinator/receipt verification and API/worker startup fence are merged. Concrete PostgreSQL/MinIO target (#116), full pre-deletion restore drill (#117) and the shipped operator runbook (#118) are complete; #116/#117/#118 and parent #88 were all closed on 2026-12-11. Disposable CI proves implementation behavior only; production RPO/RTO, off-host backup expiry and provider-side erasure remain separate gates (#68/#194).
 - #192 — first-party access-token hardening: PR #201, identity authorization matrix PR #276 and JWT algorithm-rejection PR #278 are merged. Go/race/Compose run #49142399048 and live Kotlin/Swift adapter run #49142399039 passed on the current main tree. IDN-001..014 full profile evidence and independent acceptance of the local-key-set trust profile/JWKS behavior remain open.
 - #193 — receipt abuse-control gate: keyed digests and initial per-IP/per-receipt limits are merged; per-network/global, adaptive, telemetry, CRY-001..016 and receipt-key rotation remain.
 - #194 — DUR-001..015 pass on the current main tree in Go/race/Compose run #49142399048 against pinned disposable PostgreSQL+MinIO; the vector mapping and image digests are recorded in Remote Vault Contract #19. Live Kotlin/Swift adapter runs #49140356365 and #49142399039 are separate adapter coverage. Independent Contract #19 production-profile acceptance and measured RPO/RTO/provider-erasure/backup-expiry evidence remain open.
