@@ -1,5 +1,35 @@
 
 
+### Bootstrap/Gateway reconciliation and repository cleanup — 2026-12-27
+
+This entry preserves the historical checkpoints below and records the post-maintenance repository state. The GHif runtime source baseline remains `ca3bac746fd28566b8c4ec94a9407994fe6f8423`; the current source `main` SHA before this documentation-only PR is `62ee8caab27b1c153164d3c6bb25d91155993810`.
+
+#### Completed software and governance work
+
+- **Bootstrap update:** PR #548 merged at `de5b3736299f1d4e7ef5c0bc6ca5cd4fa5879591`, bringing in 26 reviewed paths from immutable Bootstrap source commit `944e2a687ca46dd47eab3f801056e1f9c04024bc`. Issue #546 is closed. Exact-head policy run [#52112023881](https://github.com/mojtaba-arvin/ghif/actions/runs/52112023881) passed Go/race/integration, Compose E2E, container images, documentation, branch and commit checks, and aggregate policy. The replacement branch was auto-deleted after merge.
+- **Branch resolver compatibility:** the first branch created after the Bootstrap update exposed a genuine contract mismatch: the portable resolver accepted `scripts/validate_branch_name.py` or `scripts/policy.py::validate_branch`, while GHif's declared policy used `scripts/check_branch_name.py::is_valid_branch_name`. The read-only detector failed closed; no ref mutation was attempted. Issue #550 and PR #551 fixed this with a thin adapter and equivalence tests, without changing the GHif regex or weakening CI. PR #551 merged at `62ee8caab27b1c153164d3c6bb25d91155993810`; its aggregate policy run [#52113400406](https://github.com/mojtaba-arvin/ghif/actions/runs/52113400406) passed. Issue #550 is closed.
+- **Gateway qualification:** GHif was qualified against pinned Gateway 0.4.0 at immutable source `1adf15e1a814099b07c9430b4a83ce0162de8e26`, Gateway request [#17927](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17927). Attestation digest: `9ea650a1d3bdadcc6efedbd8777136dbe693634f30ad9408819fcdb706820cd2`; the App installation and required repository permissions were verified.
+
+#### Branch preservation and deletion evidence
+
+- The original `chore/issue-546` branch was superseded by canonical `chore/issue-546-update-shared-template` and the exact same head SHA `949f96e22a6e002a73a413bc6bcf2ac7c5040262` was merged via PR #548. A Git tree/blob SHA comparison proved all 26 changed paths identical on `main`.
+- Gateway GH-005 request [#17931](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17931) deleted only `heads/chore/issue-546` under the exact SHA/default-branch guards. The delete returned HTTP 204 and the exact-ref read-back returned 404. Gateway reported `changed_paths_preserved=true`, `unique_content_discarded=false`, and no discarded unique paths.
+- The empty `docs/issue-549-reconcile-repository-state` ref was initially based on the previous main SHA before PR #551 merged. Gateway GH-005 request [#17945](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17945) verified it was one commit behind with zero changed paths, deleted it with HTTP 204 and confirmed 404. The same canonical ref was recreated from the updated main SHA for this documentation PR.
+- This documentation reconciliation is delivered by PR #552 under Issue #549. Its branch is expected to auto-delete after merge; the final branch/open-PR inventory and pending-work index are read back after merge.
+
+#### Dependency-ordered remaining acceptance gates
+
+1. **Production identity — #534.** Software JWKS implementation is complete. Remaining work is production issuer/key custody, rollout across replicas, measured cache freshness/revocation propagation, tenant-membership source, key overlap/retirement and emergency-compromise evidence.
+2. **Alert delivery operations — #193.** CI incident-drill code is merged. Production receiver configuration, operator key custody/rotation, live delivery/retry evidence, incident drill and deployed edge-proxy redaction remain.
+3. **Durability/provider guarantees — #194 / #68.** Production RPO/RTO, off-host backup expiry and provider-side retention/deletion receipts remain independent operational gates.
+4. **Native iOS consumer acceptance — #306 / #310.** The downstream Simulator flow must pass OTP, upload, transcript projection, restart restoration and sanitized evidence. Keep independent human security review in the iOS-owned issue path; do not self-review or bypass it.
+5. **Remote Vault stable-v1 — #99.** Independent contract/consumer acceptance remains separate from GHif local adapter CI.
+6. **Optional provider dispatch — #91.** Remains `status:deferred`; credentialed external dispatch is not a prerequisite for the local GHif+VoxPipe product path.
+
+After PR #551, no GHif-owned runtime implementation task is currently identified. Issue #287 remains workflow-maintained; never edit it manually. Do not claim production identity, provider erasure, off-host backup expiry, stable-v1 approval or native iOS acceptance from local CI alone.
+
+---
+
 ### Downstream iOS live reconciliation — 2026-12-27
 
 This is a read-only status reconciliation; no GHif runtime change or external acceptance is claimed.
