@@ -1,5 +1,38 @@
 # Ghif
 
+## Live repository reconciliation — 2026-12-27
+
+This governance snapshot updates the branch, PR, issue and Bootstrap/Gateway inventory after the 2026-12-26 runtime checkpoint below. The GHif runtime source baseline remains `ca3bac746fd28566b8c4ec94a9407994fe6f8423`. The current `main` SHA at the start of this documentation reconciliation is `62ee8caab27b1c153164d3c6bb25d91155993810`; this PR changes documentation only.
+
+### Delivered maintenance and validation
+
+- **Bootstrap maintenance PR #548** merged at `de5b3736299f1d4e7ef5c0bc6ca5cd4fa5879591`, importing the reviewed 26-path update from immutable Bootstrap source commit `944e2a687ca46dd47eab3f801056e1f9c04024bc`. Issue #546 is closed.
+- The exact PR #548 policy run [#52112023881](https://github.com/mojtaba-arvin/ghif/actions/runs/52112023881) passed: Go/race/integration, Compose E2E, container images, documentation validation, commit-message and branch-name checks, changed-path classification, and aggregate policy gate. Branch-name enforcement [#52112023880](https://github.com/mojtaba-arvin/ghif/actions/runs/52112023880) also passed on the canonical replacement ref.
+- **Branch resolver compatibility PR #551** merged at `62ee8caab27b1c153164d3c6bb25d91155993810`; Issue #550 is closed. It adds `scripts/validate_branch_name.py` as a thin adapter over the existing canonical `scripts/check_branch_name.py` validator and tests the portable Bootstrap resolver against the same valid/invalid names. The aggregate policy gate [#52113400406](https://github.com/mojtaba-arvin/ghif/actions/runs/52113400406) passed; no naming rule or CI check was weakened.
+- Gateway instance qualification was verified against the target's pinned Gateway 0.4.0 source `1adf15e1a814099b07c9430b4a83ce0162de8e26` in Gateway request [#17927](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17927). The attestation digest is `9ea650a1d3bdadcc6efedbd8777136dbe693634f30ad9408819fcdb706820cd2`; the GitHub App installation and required permissions were verified.
+
+### Branch lifecycle and content preservation
+
+- The canonical replacement branch for PR #548 was automatically deleted after merge. The old `chore/issue-546` ref was deleted through Gateway GH-005 request [#17931](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17931): exact expected SHA guard passed, GitHub returned HTTP 204, and exact-ref read-back returned 404.
+- Before deletion, all 26 PR #548 changed paths were compared by Git tree/blob SHA against current `main`; all 26 matched. Gateway reported `changed_paths_preserved=true`, `unique_content_discarded=false`, and no discarded unique paths.
+- The empty, stale `docs/issue-549-reconcile-repository-state` claim created before PR #551 merged was retired through Gateway GH-005 request [#17945](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17945): it was one commit behind, had zero changed paths and zero unique content, and deletion was verified by HTTP 204 followed by exact-ref HTTP 404. The same canonical ref was then recreated from current `main` `62ee8caab27b1c153164d3c6bb25d91155993810` for this documentation PR.
+- This documentation update is delivered by PR #552 from `docs/issue-549-reconcile-repository-state`. That temporary branch is expected to be auto-deleted on merge; the final branch and open-PR inventory is revalidated by the post-merge pending-work refresh.
+
+### Remaining project and acceptance work
+
+After Issues #546 and #550 close, the remaining project/acceptance Issues are #1, #68, #91, #99, #193, #194, #306, #310 and #534. Workflow-owned Issue #287 remains machine-maintained and must not be edited manually. Issue #549 is the documentation reconciliation delivered by this PR.
+
+- **#534:** production trusted-JWKS issuer/key custody, replica rollout, measured cache freshness/revocation propagation, tenant-membership source, key overlap/retirement and emergency-compromise evidence.
+- **#193:** production alert receiver, operator key custody/rotation and incident drill, plus deployed edge-proxy redaction. GHif CI incident-drill code is already merged.
+- **#194 / #68:** production RPO/RTO, off-host backup expiry and provider-side retention/deletion evidence.
+- **#306 / #310:** downstream native iOS Simulator acceptance, including OTP/upload/transcript/restart assertions and sanitized evidence. Independent review remains in the iOS-owned security-review path.
+- **#99:** independent Remote Vault stable-v1 contract and consumer acceptance.
+- **#91:** optional credentialed provider dispatch remains `status:deferred`; it is not required for the local GHif+VoxPipe product path.
+
+No GHif-owned runtime implementation task is currently identified after PR #551. Do not infer production identity, provider erasure, off-host backup expiry, stable-v1 approval or native iOS acceptance from local CI results.
+
+---
+
 ## Final verified repository snapshot — 2026-12-26 (runtime baseline)
 
 The merged runtime source baseline is protected-main commit `ca3bac746fd28566b8c4ec94a9407994fe6f8423`. The documentation-only reconciliation that follows does not change runtime code.
