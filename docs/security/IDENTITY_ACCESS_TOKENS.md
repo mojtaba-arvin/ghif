@@ -1,6 +1,6 @@
 # First-party access-token trust and key lifecycle
 
-**Status:** the production trusted-JWKS implementation is being added in branch `feat/issue-192-trusted-jwks-cache` for issue #192. The normative Remote Vault Contract requires a trusted per-issuer JWKS source; the former local-key-set-only production profile is not treated as accepted contract conformance. Local/test runtime may continue to use an explicitly configured local key set.
+**Status:** trusted issuer-scoped JWKS verification is implemented and merged by PR #533 (runtime merge `ca3bac746fd28566b8c4ec94a9407994fe6f8423`; exact tested PR head `8d8de3183a07ed2e02e05fcbdaa2e76819d9ce3a`). Exact-head IDN-001..014, Go/race/policy, CRY and Kotlin/Swift adapter checks passed in runs #51936395784, #51936395739, #51936395724 and #51936395730. Production issuer/key custody, replica rollout, measured cache freshness/revocation, tenant-membership configuration and emergency invalidation remain deployment acceptance under #534. Local/test runtime may continue to use an explicitly configured local key set.
 
 ## Trust boundary
 
@@ -70,6 +70,6 @@ Access tokens currently have a 15-minute maximum lifetime. The overlap and retir
 
 ## Verification and acceptance boundary
 
-The implementation branch adds tests for trusted HTTPS JWKS parsing, unknown-key refresh/rate limiting, bounded stale-key use, outage fail-closed behavior, redirect/size limits, ETag refresh, two-replica overlap/retirement and emergency cache invalidation. Production issuer/key custody, real user/tenant membership, rollout timing and external identity-provider operation remain deployment evidence; local CI tests do not substitute for those facts.
+The merged PR #533 implementation includes tests for trusted HTTPS JWKS parsing, unknown-key refresh/rate limiting, bounded stale-key use, outage fail-closed behavior, redirect/size limits, ETag refresh, two-replica overlap/retirement and emergency cache invalidation. Exact-head IDN-001..014 passed in run #51936395739. Production issuer/key custody, real user/tenant membership, rollout timing and external identity-provider operation remain deployment evidence; local CI tests do not substitute for those facts.
 
-Do not claim stable Remote Vault v1 identity conformance until the exact-head IDN-001..014 workflow passes, the trusted issuer configuration is deployed, all-replica rotation/revocation evidence is recorded, and the corresponding contract gate is accepted.
+Do not claim stable Remote Vault v1 identity conformance until the trusted issuer configuration is deployed, all-replica rotation/revocation evidence is recorded, and the corresponding contract gate is independently accepted (#534 / Remote Vault #18).
