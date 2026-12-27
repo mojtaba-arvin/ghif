@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from scripts.check_branch_name import is_valid_branch_name
+from scripts.branch_name_policy import load_branch_name_policy
 
 
 class BranchNameTests(unittest.TestCase):
@@ -80,6 +81,32 @@ class BranchNameTests(unittest.TestCase):
         )
         self.assertEqual(invalid.returncode, 1)
         self.assertIn("Invalid branch name", invalid.stderr)
+
+
+    def test_portable_resolver_uses_the_canonical_ghif_validator(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        policy = load_branch_name_policy(root)
+        self.assertEqual(
+            policy.source,
+            "consumer validator scripts/validate_branch_name.py",
+        )
+        valid_names = (
+            "main",
+            "docs/issue-549-reconcile-repository-state",
+            "fix/issue-550-expose-existing-branch-validator",
+        )
+        invalid_names = (
+            "docs/issue-549-Reconcile-repository-state",
+            "docs/issue-549-reconcile_repository_state",
+            "docs/issue-549",
+            "agent/issue-550-work",
+        )
+        for name in valid_names + invalid_names:
+            with self.subTest(name=name):
+                self.assertEqual(
+                    policy.accepts(name),
+                    is_valid_branch_name(name),
+                )
 
 
 if __name__ == "__main__":
