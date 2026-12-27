@@ -9,6 +9,10 @@ description: Choose an authorized GitHub execution path when an operation is pri
 
 Choose the narrowest authorized execution path when a GitHub operation needs route selection. Routing is capability-based and action-specific; routine operations already supported by the connected integration follow compact repository guidance and do not require loading this full procedure.
 
+## Gateway Issue Inbox transport invariant
+
+The central Gateway does **not** require a dedicated Gateway ChatGPT tool/action, MCP server, or standalone runtime. When the authenticated GitHub integration can create and read Issues, those ordinary Issue operations are the Gateway transport: create one typed request Issue in the exact configured Gateway repository, then read the correlated preview/result from that same Issue. GitHub Actions and the Gateway GitHub App execute the registered privileged operation. A missing direct connector action for a privileged mutation is therefore a routing signal to inspect and use the configured Gateway—not a tooling blocker and not a reason to invent a separate operational tool. Only a genuinely unavailable Issue create/read transport, failed privacy/authorization preflight, missing registered capability, or unmet target permission can block this route.
+
 ## Authority and boundaries
 
 - The user's current scope and the target repository's live governance are authoritative.

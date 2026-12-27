@@ -24,10 +24,31 @@ Do not load merely to rename a branch or inspect one known ref when no lifecycle
 - Never force-push, rewrite shared history, bypass protections, weaken CI, or write directly to a protected default branch.
 - Do not classify the open Issue labeled `bootstrap:state` as project work or close it as stale backlog. It is a machine-maintained pending-work index; agents may read it but must not edit its body, title, label, assignees, or state.
 
+## Branch creation preflight
+
+Before claiming or creating a human-authored branch, invoke the [Branch Naming Skill](../branch-naming/SKILL.md). Derive the name from the real Issue title, check/reuse the exact ref and PR head/base, and create only the canonical primary or justified recovery form. Supported host pre-tool hooks are an additional blocking guard; they do not replace this lifecycle preflight. If a hook denies creation, correct the name rather than retrying or switching transports. Do not create a branch when a suitable Issue-linked branch or open PR already exists; continue that work instead. CI failures, a behind base, an agent/session change, a reset or unavailable local workspace, or cleanup intent do not make an existing branch unsuitable. Create a Recovery ref only under the existing Atomic Issue work claims rule when the primary is genuinely unrecoverable; all creation must pass the target repository's naming Skill and validator.
+
 ## Required inputs and inventory
 ## Atomic Issue work claims
 
-For new Issue-backed execution, claim exactly one deterministic Issue-linked ref using the target repository's own branch-naming policy. Before choosing its name, inspect the target's `AGENTS.md`, branch-naming policy, contribution rules, and any executable branch-name validator. The target's explicit policy and executable validator are hard constraints and take precedence over every example or fallback in this Skill. `work/issue-N-execution` is canonical for this Bootstrap repository only, and for consumers only when they explicitly adopt that pattern; it is not a universal consumer branch name. If a target requires a pattern such as `<type>/issue-N-<slug>`, use the exact accepted form. Never weaken or bypass the target validator, create a second ref to evade a conflict, or guess a branch name. Check the exact ref and open PR head/base before creating anything. GitHub's create-ref operation is the atomic claim: only one concurrent create can succeed. If creation loses with an already-exists/conflict response, resolve the exact ref again and reuse it; never overwrite the ref or choose a different branch name. Before PR creation, query the exact head/base pair; on a conflict, read back and reuse one matching open PR, and stop if the result is missing, multiple, or ambiguous. Existing legacy `issue-N-` branches remain eligible for reuse, but multiple matching branches/PRs are ambiguous. A stale or orphaned record is not deletion authorization.
+For new Issue-backed execution, claim one deterministic ref using the target repository's own
+branch-naming policy. For this Bootstrap repository, the primary ref is
+`<type>/issue-N`, with type derived from the Conventional Issue title. The only
+Recovery form is `<same-type>/issue-N-recovery-K` for a positive integer K;
+slugs are prohibited. The Issue type remains fixed after the first claim.
+For consumers, inspect their own policy and validator instead of imposing this
+Bootstrap pattern. Never weaken a validator, create a second ref to evade a
+conflict, or guess a name. Repair conflicts and failing CI on the existing ref.
+Create a Recovery ref only when the primary cannot be continued, after complete
+ref/PR inventory establishes the smallest unused K. Check the exact ref and
+open PR head/base before creating anything. GitHub's create-ref operation is
+the atomic claim: only one concurrent create can succeed. If creation loses
+with an already-exists/conflict response, resolve and reuse that exact ref;
+never increment K or overwrite it. Before PR creation, query the exact
+head/base pair; on conflict, read back and reuse one matching open PR, and stop
+if the result is missing, multiple, or ambiguous. Legacy refs remain eligible
+for exact resume, but multiple branches/PRs are ambiguous. A stale or orphaned
+record is not deletion authorization.
 
 
 1. Read repository metadata, visibility, relevant instructions, and the exact default-branch SHA.
