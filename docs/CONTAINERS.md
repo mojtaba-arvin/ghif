@@ -1,17 +1,14 @@
-# Production container images
+# Container deployment
 
-Ghif builds separate API and optional processing-worker images from one pinned Go toolchain and one source revision:
+GHif publishes two OCI images from one pinned Go source revision:
+- API: `ghcr.io/mojtaba-arvin/ghif-api`
+- Worker: `ghcr.io/mojtaba-arvin/ghif-worker`
 
-- `ghcr.io/mojtaba-arvin/ghif-api`
-- `ghcr.io/mojtaba-arvin/ghif-worker`
+Images target `linux/amd64` and `linux/arm64`. The publish workflow attaches BuildKit SBOM/provenance and GitHub build attestations. Use immutable SHA-256 digests for deployments; `main` and `sha-<commit>` tags are discovery aliases, not deployment locks. There is no current SemVer product release or GitHub Release; see [release policy](operations/RELEASE_POLICY.md).
 
-The publish workflow runs for pushes to `main` and version tags matching `v*`. Each image is built for `linux/amd64` and `linux/arm64`. It publishes a mutable `main` tag for the default branch, an immutable full-commit `sha-<commit>` tag, and semantic-version tags for version releases. Every published image includes BuildKit SBOM and provenance attestations; GitHub build provenance is also attached to the pushed digest.
+## Standalone local Compose
 
-Use immutable digests for deployments. A tag is a discovery alias, not a deployment lock. The workflow summary records both image digests and the source commit.
-
-## Local self-hosted deployment
-
-A clean checkout can build the local API image and start the API, PostgreSQL and MinIO without a host Go installation:
+For a local GHif-only stack:
 
 ```sh
 cp .env.example .env
@@ -20,61 +17,67 @@ curl --fail http://localhost:8080/healthz
 curl --fail http://localhost:8080/readyz
 ```
 
-The optional processing worker is separate and disabled by default:
+This starts GHif API, PostgreSQL and MinIO. Authentication and processing are disabled by default. To run the standalone worker, configure the operator-owned VoxPipe OIDC service identity and tenant mapping in an untracked secret source, then:
 
 ```sh
 docker compose --profile processing up -d --build worker
 ```
 
-Only enable it after configuring the operator-owned VoxPipe HTTPS endpoint, OIDC issuer/audience, tenant mapping and least-privilege client credentials in an external secret store or untracked `.env`. No provider credential belongs in the repository. The worker refuses incomplete configuration and never forwards end-user JWTs.
+This standalone worker profile is distinct from the integrated GHif + VoxPipe product stack. For real local transcription with an automatically provisioned local identity and isolated VoxPipe service token, use [local product quickstart](operations/local-product-quickstart.md).
 
-## Local product stack with published GHif images
+## Deploying immutable GHif images
 
-The disposable GHif + VoxPipe stack can use already-published GHif API and worker images while continuing to build VoxPipe from its sibling source checkout. This is useful on hosts where the local Docker build environment cannot reliably compile the GHif Go toolchain.
-
-Supply both immutable image digests when starting the stack:
-
-```sh
-GHIF_API_IMAGE='ghcr.io/mojtaba-arvin/ghif-api@sha256:<api-digest>' \
-GHIF_WORKER_IMAGE='ghcr.io/mojtaba-arvin/ghif-worker@sha256:<worker-digest>' \
-python3 scripts/product_dev.py up
-```
-
-The two references must be supplied together and must end in a 64-character SHA-256 digest; moving tags are rejected. The product bootstrap applies a dedicated Compose overlay that removes only the GHif API/worker build definitions. It first builds the six VoxPipe services from the sibling checkout (`voxpipe-postgres`, `voxpipe-bootstrap`, `voxpipe-api`, `voxpipe-worker`, `voxpipe-model-init`, and `voxpipe-workflow-worker`), then starts the complete stack with builds disabled so Docker does not rebuild the pinned GHif images. With neither variable set, the default local GHif source-build path is unchanged. Use digests produced by the publish workflow for the exact GHif source SHA checked out by the consumer, and retain the workflow run and provenance evidence with the test result.
-
-## Deploying a published digest
-
-After the publish workflow completes, take the exact API and worker digest from its run summary. Set the image variables consumed by `compose.production.yaml`, pull both images, then start with builds disabled:
+The production override replaces GHif build targets with required immutable image references and selects `GHIF_RUNTIME_MODE=production` and `GHIF_AUTH_ENABLED=true`:
 
 ```sh
 export GHIF_API_IMAGE='ghcr.io/mojtaba-arvin/ghif-api@sha256:<api-digest>'
 export GHIF_WORKER_IMAGE='ghcr.io/mojtaba-arvin/ghif-worker@sha256:<worker-digest>'
+docker compose -f compose.yaml -f compose.production.yaml config
 docker compose -f compose.yaml -f compose.production.yaml pull api worker
 docker compose -f compose.yaml -f compose.production.yaml up -d --no-build
 ```
 
-The API and worker images use UID/GID 65532, a minimal scratch runtime, a CA trust bundle, a writable temporary directory and `/healthz` liveness checks. Compose overrides service health checks to use `/readyz`, so API readiness includes PostgreSQL/object storage and worker readiness includes its configured provider. The worker profile remains disabled by default and fails closed when provider configuration is incomplete. PostgreSQL and object storage remain externalizable; MinIO is the local default. Authentication and processing remain disabled unless explicitly configured.
+The base Compose file still defines local PostgreSQL and MinIO containers and their named volumes. Therefore this command is an image-pinned self-hosted Compose example, **not a complete managed-infrastructure production deployment**. Before production traffic, adapt the Compose deployment or provide an equivalent orchestrator configuration for the operator's durable PostgreSQL and S3-compatible object store, private networking, TLS/ingress, secret injection, monitoring, backup schedule and restore access. Do not expose databases or MinIO publicly. Do not assume the default example credentials are safe.
+
+### Required production configuration
+
+Production runtime validation requires:
+- `GHIF_RUNTIME_MODE=production` and `GHIF_AUTH_ENABLED=true`.
+- PostgreSQL and complete S3-compatible object-store configuration.
+- Independent 32-byte base64 OTP and refresh-token peppers.
+- Ed25519 access-token private key (32-byte seed or 64-byte private key), key ID, issuer and audience.
+- Absolute HTTPS `GHIF_AUTH_JWKS_URL` for the trusted issuer's public verification keys.
+- `GHIF_OTP_PROVIDER=kavenegar` with `GHIF_KAVENEGAR_API_KEY` and `GHIF_KAVENEGAR_TEMPLATE`, unless another provider is explicitly implemented and supported.
+- For the worker: HTTPS VoxPipe base URL, OIDC token URL, client ID/secret, issuer, audience, tenant UUID mapping and the exact least-privilege scopes required by the worker.
+
+Use a secret manager or protected runtime environment. Never commit secret values, include them in logs, or copy local-product ephemeral secrets into production. Local OTP is prohibited in production. Kavenegar adapter implementation does not prove that a particular API key/template can deliver SMS; verify delivery in an owner-controlled test account before enabling user traffic.
+
+### Deployment sequence
+
+1. Select the exact GHif source revision and read the publish workflow summary for both image digests. Verify SBOM, provenance and GitHub attestations.
+2. Provision durable PostgreSQL and S3-compatible storage, private networking, TLS ingress, secret injection, monitoring and encrypted off-host backups.
+3. Configure and validate production identity/JWKS and OTP delivery. Keep the processing worker disabled until its OIDC service identity, tenant mapping and VoxPipe Consumer API access are tested.
+4. Back up PostgreSQL and object storage at a consistent recovery point before upgrade. Keep metadata and object snapshots paired.
+5. Deploy the API image by digest. Verify migrations, `/healthz`, `/readyz`, authentication and a synthetic upload/retrieval before enabling processing.
+6. Deploy the worker by digest only after API/database health and provider connectivity are verified. Observe queue, retry and result state.
+7. Record source SHA, image digests, attestation links, database backup ID, object snapshot ID and rollout/rollback procedure.
 
 ## Upgrade and rollback
 
-1. Record the current API/worker image digests and source revision.
-2. Take a consistent PostgreSQL backup and an object-store backup/snapshot. Preserve object versions/metadata and keep both backups under the same recovery point.
-3. Pull the new API/worker digests and deploy the API first. API startup applies ordered migrations; verify `/healthz`, `/readyz`, migration logs and a synthetic recording upload/validation/retrieval before enabling processing.
-4. Deploy the worker only after the API and database are healthy. Observe readiness and queue state before enabling production dispatch.
-5. For an application rollback, stop the worker, pin both services to the previous recorded digests, and redeploy. Do not automatically run down-migrations: schema rollback may destroy data or be incompatible with newer writes.
-6. If a migration is not backward-compatible, restore PostgreSQL and object storage together to the pre-upgrade recovery point before restarting the previous binaries. Never restore only one side of the metadata/object pair.
+1. Record currently deployed API/worker digests and source SHA.
+2. Take a consistent PostgreSQL backup and object-store snapshot/version checkpoint.
+3. Deploy the new API digest first and verify migrations and health/readiness.
+4. Deploy the matching worker digest only after the API and dependencies are healthy.
+5. For an application rollback, stop the worker and restore the previous API/worker digests. Do not automatically run down-migrations; schema rollback can destroy data or be incompatible with newer writes.
+6. If a migration is not backward-compatible, restore PostgreSQL and object storage together to the pre-upgrade recovery point before starting the previous binaries. Never restore only one side of the metadata/object pair.
 
-`docker compose down` preserves named volumes. `docker compose down -v` destroys local database and object-store data and is not a production cleanup command.
+`docker compose down` preserves named volumes. `docker compose down -v` destroys them and is not a production cleanup command. CI restore drills are not a measured production RPO/RTO.
 
-The existing paired PostgreSQL/object-store restore drill is deterministic CI evidence only; it is not a measured production RPO/RTO or a substitute for testing the deployment's own backup schedule, IAM, encryption, versioning and restore permissions.
-
-## Image verification
-
-Inspect the multi-architecture manifest and pin its digest:
+## Verify image manifests
 
 ```sh
 docker buildx imagetools inspect ghcr.io/mojtaba-arvin/ghif-api:main
 docker buildx imagetools inspect ghcr.io/mojtaba-arvin/ghif-worker:main
 ```
 
-For production, retain the workflow run URL, source commit, both image digests, SBOM/provenance attestations, database backup identifier and object-store snapshot identifier together as the deployment record.
+Use the digest shown by the publication workflow for deployment, not the tag printed by this inspection.
