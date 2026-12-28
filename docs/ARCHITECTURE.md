@@ -1,83 +1,76 @@
-# Ghif architecture
+# GHif architecture
 
-**Status:** live implementation boundary, 2026-12-14. Protected `main` is `9568f4fa974b25bc5c6beeae5ea237640332afca` after documentation refresh PR #292; latest container publication source is `ec8f76372c730d4985865833eaadb799a7455bf6` after receipt-security PR #290. PR #290 passed exact-head policy, Go/race/integration, Compose, multi-architecture image publication and live Kotlin/Swift adapter checks; it adds cross-subject receipt ownership enforcement and concurrency coverage. Latest immutable API/worker digests and attestations are recorded in [RELEASE_POLICY.md](operations/RELEASE_POLICY.md). Stable mobile auth/device API `1.0.0` is published in PR #291; Android pin update merged in #294 and iOS pin update #285. Android/iOS telemetry senders are merged (#280/#281); stable telemetry `1.0.0` candidate is in Draft PR #295, while protected `main` remains on draft `1.0.0-draft.1`; Android lifecycle/consent and iOS exact-version conformance remain promotion gates. This is implementation and CI evidence, not production certification.
+**Current baseline:** 2026-12-28. This document describes the current implementation boundary, not a production certification. The current protected `main` revision is recorded by GitHub; the published GHif API/worker image baseline remains `ca3bac746fd28566b8c4ec94a9407994fe6f8423`. Later main commits include documentation/governance changes and must not be confused with the runtime image source. See [release policy](operations/RELEASE_POLICY.md) and [roadmap](ROADMAP.md).
 
-## Product and ownership boundaries
+## Product boundary and ownership
 
-Ghif is a self-hostable Go modular monolith and product control plane. It owns:
+GHif is a self-hostable Go modular monolith. It owns:
+- User identity, OTP challenges, sessions, refresh-token rotation, device registration and authorization.
+- Recording metadata, upload sessions, media validation, object lifecycle and authenticated media delivery.
+- Durable processing jobs/outbox, worker leases/retries, VoxPipe dispatch and result reconciliation.
+- Immutable transcript-result revisions, provenance, access audit, retention and deletion orchestration.
 
-- User identity, sessions, device registration and authorization.
-- Recording metadata, upload sessions, integrity verification and object lifecycle.
-- Processing-job orchestration, provider credentials/configuration and user-visible processing state.
-- Persisted result revisions, provenance, access audit, retention and account-deletion orchestration.
+[VoxPipe](https://github.com/mojtaba-arvin/voxpipe) is an independently deployable audio-processing engine. It owns ingestion/workflow execution, model runtime, transcript generation and provider-specific state. GHif integrates only through the versioned VoxPipe Consumer API and a scoped service identity. GHif does not import VoxPipe internal packages/database models and does not forward end-user JWTs.
 
-VoxPipe is an independently deployable audio-processing engine. It owns audio processing and provider-specific processing state. Ghif calls only VoxPipe's documented, versioned Consumer API using a service identity and least-privilege scopes. Ghif does not import VoxPipe internal packages or database models, and never forwards end-user JWTs to VoxPipe.
+The optional Remote Vault contract is maintained separately. It is not required for the local recording/transcription path and its draft contract must not be described as a stable GHif API.
 
-The provisional Remote Vault document is a client-contract proposal, not a dependency of the Ghif backend and not a stable or published API.
+## Runtime topology
 
-## Deployment model
+- **GHif API:** public application boundary, authentication, devices, recording upload/finalization, media retrieval, processing status/results and optional telemetry/push/Remote Vault projections.
+- **GHif worker:** separate process; polls durable work and communicates with VoxPipe. It is optional in standalone Compose and included in the integrated local product stack.
+- **PostgreSQL:** durable GHif metadata, identity, recordings, processing jobs/outbox, transcript results and audit/deletion state.
+- **S3-compatible object storage:** recording bytes and staged uploads. MinIO is the local Compose default.
+- **VoxPipe API and workers:** separate internal services with their own PostgreSQL, staging/object storage and model-cache volume in the local product topology.
 
-- One API process and one separately runnable processing worker, built from the same Go repository.
-- PostgreSQL is the source of truth for identity, devices, recordings, jobs, processing metadata, results, audit and deletion state.
-- MinIO is the local Compose object-store default. An S3-compatible endpoint can be configured; no mandatory cloud service is required.
-- The default Compose profile starts the API and local dependencies. The opt-in `processing` profile adds the worker. Processing remains disabled unless an operator supplies explicit provider URL, OIDC issuer/audience, service credentials and tenant UUID mapping.
-- API and worker images run as non-root. Production Compose requires immutable image digests. Multi-architecture publication, SBOM and provenance are implemented in the merged container release workflow.
+The default standalone Compose stack starts GHif API, PostgreSQL and MinIO. It does not enable authentication or processing. The integrated product stack is a distinct topology: `compose.product.yaml` plus `scripts/product_dev.py` starts both GHif and VoxPipe with isolated data stores, private service networks, ephemeral secrets and a local-only OTP sink. Only GHif API is host-published on loopback. Android and iOS are native clients, not containers.
 
-Ghif is not split into microservices. Kubernetes, a mandatory hosted control plane, paid AI execution and dashboard expansion are non-goals.
+## Request and processing lifecycle
 
-## Implemented module boundaries
+1. A mobile client authenticates with GHif and receives a GHif access/refresh token pair. OTP is delivered by the configured operator-owned provider; the disposable local product stack uses its isolated local OTP sink instead of SMS.
+2. The authenticated owner/device creates an upload session and uploads bounded parts. GHif validates media format, size, duration and content digests; client metadata is not trusted as proof.
+3. Finalization stores verified recording metadata and creates durable processing work. Upload completion is not transcript completion.
+4. The worker leases work, reads verified audio bytes from GHif storage and calls VoxPipe Consumer API v1 with a stable idempotency key and scoped service identity. It does not pass MinIO object keys or user JWTs to VoxPipe.
+5. The worker reconciles ambiguous responses and retries under a bounded attempt/lease policy. It retrieves the immutable, tenant-scoped transcript result, validates source provenance and persists the complete result in GHif.
+6. Only after durable result persistence does GHif mark processing successful. The client reads status and result through GHif endpoints, not VoxPipe endpoints.
 
-The current repository is organized around these logical modules:
-
-- `identity`: OTP/session lifecycle, refresh-token rotation, authentication and account deletion.
-- `recordings`: recording ownership, upload/finalization lifecycle, media validation and retention.
-- `processing`: durable jobs/outbox, worker leases/retries, VoxPipe Consumer API adapter, result persistence and result authorization.
-- `storage`: object-store interface and MinIO/S3-compatible implementation.
-- `database`: PostgreSQL pool, migrations and transaction boundaries.
-- `httpapi` and `config`: HTTP contracts, middleware, readiness and explicit runtime configuration.
-
-These are in-process module boundaries, not independently deployed services. There is no shipped dashboard module or dashboard UI in this delivery scope.
-
-## Recording and processing lifecycle
-
-1. An authenticated owner/device creates an upload session. The API validates media constraints and server-side integrity; client-provided filenames, MIME types and hashes are not trusted without validation.
-2. Finalization commits the verified object and recording metadata, then creates the durable processing job/outbox work. Upload completion is distinct from processing completion.
-3. The worker claims a job with a lease, uses the stable idempotency key and service identity to call VoxPipe, and persists the provider session reference. Retries and lease recovery must not create duplicate logical work.
-4. Provider status is not Ghif success. A job becomes successful only after Ghif has fetched and validated the complete result and durably persisted it.
-
-### Result retrieval status
-
-The versioned VoxPipe Consumer API for tenant-scoped transcript retrieval and Ghif's result integration are merged. Ghif persists immutable result revisions, verifies canonical hashes/provenance, exposes owner/device-scoped retrieval, and only marks processing successful after durable persistence. API/worker readiness and fail-closed processing-profile checks are also merged. Real credentialed provider dispatch remains a separate operator-controlled acceptance gate in #91.
 ## Security and tenant isolation
 
-- User-facing recording, job and result reads are authorized against the authenticated user and device ownership.
-- Worker-to-VoxPipe authentication uses an OIDC service principal with explicit issuer, audience, tenant UUID mapping and the minimum required scopes.
-- Tenant identity is derived from verified service credentials, never from a caller-supplied tenant ID.
-- End-user JWTs, provider tokens, OTPs, phone numbers, signed object URLs, audio and transcript content are not written to ordinary logs.
-- A missing provider mapping or credential is a startup/configuration failure; the worker must not guess a tenant or silently fall back to another identity.
+- User-facing reads and mutations are scoped to authenticated user/device ownership; revoked or cross-tenant access fails closed.
+- Production authentication uses Ed25519-signed GHif tokens and a trusted HTTPS JWKS configuration. The active signing private key stays with GHif; public verification keys are exposed through the JWKS route.
+- OTP and refresh-token peppers are independent secrets. Production OTP requires an operator-configured supported delivery provider. The local OTP file sink is accepted only in local runtime and is not a production fallback.
+- Worker-to-VoxPipe credentials are distinct from end-user credentials. Tenant identity is derived from the verified service credential/mapping, not a caller-supplied tenant field.
+- Missing provider URL, identity, tenant mapping or required scopes cause configuration failure or fail-closed processing; GHif must not guess a tenant or silently fall back.
+- Logs and evidence must not contain OTPs, bearer tokens, private keys, raw audio, transcript bodies, signed object URLs or phone numbers.
 
-## Privacy and deletion
+## Data lifecycle, privacy and recovery
 
-Merged `main` includes receipt-based account deletion, immediate session/device revocation, fenced local cleanup, legal-hold exceptions, provider-reference tracking, and the independent signed tombstone register. Accounts with unresolved provider references remain `provider_pending` or `retention_exception`; local cleanup and VoxPipe local erasure are not provider-side deletion receipts.
+GHif controls original recording metadata and media lifecycle. Deletion orchestration distinguishes GHif local cleanup, VoxPipe local erasure, external provider erasure, backup expiry and legal holds. A local erasure receipt is not evidence of external-provider deletion or backup expiry. Unresolved external references remain pending/exception states rather than being reported as fully deleted.
 
-Restore-time privacy reconciliation is implemented: the PostgreSQL/MinIO snapshot exporter, deterministic plan, explicit apply coordinator, signed receipt ledger, current-register-head verification, and API/worker startup fence are merged. The disposable pre-deletion restore drill passed in workflow [#48817501877](https://github.com/mojtaba-arvin/ghif/actions/runs/48817501877), including partial-failure retry, repeated replay, tenant isolation, and active/released/expired hold behavior. This does not establish production RPO/RTO, off-host backup expiry, or provider-side erasure. Follow [RESTORE_RECONCILIATION.md](operations/RESTORE_RECONCILIATION.md) for every real restore.
+Restore-time privacy reconciliation uses the independent signed tombstone register and requires verification before API/workers start when reconciliation is configured. Follow [backup/restore](operations/BACKUP_RESTORE.md), [restore reconciliation](operations/RESTORE_RECONCILIATION.md) and [tombstone register](operations/TOMBSTONE_REGISTER.md) for production procedures. CI restore drills are not measured production RPO/RTO evidence.
 
-VoxPipe provider-side erasure and retention receipts remain an external dependency tracked by Ghif #68 and VoxPipe #312/#327/#328. Never report end-to-end deletion while those receipts are absent.
-## Remote Vault contract status
+## Optional capabilities
 
-The optional Remote Vault contract is maintained in the separate public [remote-vault-contract](https://github.com/mojtaba-arvin/remote-vault-contract) repository. Its current main is `d343e035ced757316ab7543bd8615744d4e16d6a` and its OpenAPI remains `1.0.0-draft.7`; the tested normative contract pin for runs #49142399048 and #49142399039 is `0196238a28618921baedaaf25dca95603cdf7b7f`. The latest PR #138 refreshes evidence documentation only, not the normative API, vectors or adapter sources. Live Kotlin/Swift adapter conformance runs #49140356365 and #49142399039 passed against four disposable Ghif identities using the pinned adapter suite. PRs #276/#278 add HTTP identity authorization and JWT rejection coverage. The separate Go/race/Compose run #49142399048 passed DUR-001..015 on disposable PostgreSQL+MinIO; production storage/RPO/RTO and independent Contract #19 acceptance remain open. The Ghif-local `REMOTE_VAULT_V1_DRAFT.md` is not a substitute for that independent source of truth. Do not claim stable Android/iOS v1 compatibility.
+These features are independently configured and must not be treated as prerequisites for the core local recording/transcription path:
+- Mobile telemetry ingestion and operator KPI query.
+- APNs/FCM push-token lifecycle (token registration is not proof of push delivery).
+- Remote Vault projections and security alert webhook.
+- Credentialed external provider dispatch beyond the local VoxPipe model path.
 
-## Mobile client contracts and branding
+## Deployment and operational boundaries
 
-- `docs/contracts/MOBILE_CLIENT_API_V1.yaml` is published as stable `1.0.0` in PR #291 at immutable source commit `bd7773158754db477eca896da1f47b0eb8ffbf02`. Route-to-handler validation, deterministic Android/Swift fixtures, and HTTP coverage for OTP, refresh, session, device and account-deletion routes are merged. Android PRs #264/#271 and iOS PR #278 implement and test the client surface; Android stable fixture pin is merged in Android PR #294 and iOS package pin update is pending PR #285. No production SMS activation is implied.
-- `docs/contracts/MOBILE_TELEMETRY_V1.yaml` and `MOBILE_TELEMETRY_EVENT_V1.schema.json` define the five-event stable-v1 candidate `1.0.0` in Draft PR #295; protected `main` remains at `1.0.0-draft.1` until merge and Android lifecycle/consent plus iOS exact-version consumer conformance pass. Authenticated device-bound ingestion, idempotency, rate limits, 90-day raw-event retention and account-deletion purge are covered by PR #253. PR #261 adds 400-day account-linked KPI contributions, 90-day operation-correlation retention, an operator-key-protected aggregate API, client-observed activation/activity/recording/retention metrics, and server upload success from `upload_sessions`; account deletion purges the linked contribution state. PR #264 injects an unavailable telemetry ingester and verifies a 503 response while authenticated recording upload-session creation succeeds. Android's bounded account-linked queue/batch sender is merged in Android PR #280; iOS's authenticated batch sender is merged in iOS PR #281. Both remain optional/manual and do not gate recording/import. PR #295 is rebuilt from current `main`; the superseded stacked PR #273 remains Draft pending closure after replacement acceptance. Store installs and APNs/FCM delivery remain omitted until their authoritative external sources are configured.
-- `ghif.brand-profile/v1` schema, immutable ZIP-byte SHA-256 semantics, same-commit asset pinning, safe archive validation and synthetic readiness tests are merged. Android consumes the full profile/archive in PR #268 with synthetic CI evidence. iOS currently links the canonical profile documentation and has separate Ghif build configuration, but the inspected iOS main does not yet contain equivalent profile/archive ingestion and verification. #208 remains open for that consumer gap and for owner-approved production identifiers, palette, display name, logo/icon assets and real archives. No production values are fabricated.
-- Identity, telemetry, push and Remote Vault remain independently optional. None may gate offline/local recording, playback, export or deletion.
+GHif is a modular monolith, not a GHif microservice fleet. API and worker are separate processes built from one source revision. GHCR images are published for amd64/arm64 with immutable digests, SBOM and provenance. The production Compose override selects digest-pinned images and production runtime/auth settings; it does not provision managed PostgreSQL, managed S3, TLS ingress, secrets management, monitoring or backup infrastructure. Those are operator responsibilities and must be completed using the [deployment guide](operations/DEPLOYMENT_GUIDE.md) before production traffic.
 
-## Operational evidence and limitations
+## Mobile/API contract
 
-- API and worker images are published to GHCR as multi-architecture `linux/amd64` and `linux/arm64` manifests. The workflow attaches BuildKit SBOM/provenance and GitHub build-provenance attestations.
-- Latest `main` publication after receipt-binding PR #290 uses source `ec8f76372c730d4985865833eaadb799a7455bf6` and passed in run [#49269453690](https://github.com/mojtaba-arvin/ghif/actions/runs/49269453690). API digest: `sha256:3910b07c9a92cb9b5f53bb239a91a4970c10b66f29c47732134cfc293df718a9`; worker digest: `sha256:f152cec60de9275652c60de35799af4f4c7915319d32f16f3885ffa170f69cff`. GitHub attestations: [API #80927175](https://github.com/mojtaba-arvin/ghif/attestations/80927175), [worker #80927326](https://github.com/mojtaba-arvin/ghif/attestations/80927326). Both multi-architecture image builds, immutable digest publication, SBOM/provenance and attestations passed. This is an unreleased main snapshot, not a SemVer release.
-- Previous implementation snapshot: PR #264 source `a25762e7616a03d93437b8b7c3df794f5d84f317` passed in run [#49124634485](https://github.com/mojtaba-arvin/ghif/actions/runs/49124634485), with API digest `sha256:8821040f0598718bb2082ab917644fbed5d1bf01ca92d5f504d6d403b1f7610b`, worker digest `sha256:b17744afe76969ce1cfe42aa8ed42848191abf23149927372a8430647a85edd9`, and attestations [API #80585963](https://github.com/mojtaba-arvin/ghif/attestations/80585963) and [worker #80586043](https://github.com/mojtaba-arvin/ghif/attestations/80586043).
-- No GitHub Releases are currently published. The existing release surface is the `publish-containers.yml` GHCR workflow: `main` and immutable `sha-<full-commit>` tags on main pushes, plus SemVer OCI tags when an explicit `v*` tag is published. [RELEASE_POLICY.md](operations/RELEASE_POLICY.md) records the current unreleased snapshot and release decision gate; no product version or release tag is inferred from API/schema versions or image labels.
-- The paired backup/restore and tombstone replay CI drill is verified, but production RPO/RTO, live provider dispatch, provider-side erasure, off-host backup expiry, real SMS/APNs/FCM delivery, and production traffic remain unverified.
+The canonical client-facing HTTP contract is [MOBILE_CLIENT_API_V1.yaml](contracts/MOBILE_CLIENT_API_V1.yaml) (OpenAPI 3.1). It describes mobile-facing operations, schemas and errors. It is not a complete catalogue of internal or conditionally mounted operator routes. Import it into Swagger Editor or Postman to inspect request and response models. The separate telemetry contract is [MOBILE_TELEMETRY_V1.yaml](contracts/MOBILE_TELEMETRY_V1.yaml).
+
+## Acceptance boundary
+
+The local GHif + VoxPipe stack has a real local Faster-Whisper E2E path and CI evidence. That does not establish:
+- Native iOS end-to-end acceptance and independent security review.
+- Real Kavenegar SMS delivery in an owner-controlled account.
+- Production OIDC/service credential rollout or real external provider dispatch.
+- Provider-side erasure, off-host backup expiry, measured production RPO/RTO or operational incident response.
+- App Store/Play Store publication or physical-device certification.
+
+Use [ROADmap](ROADMAP.md) for the current dated state and evidence. Keep these acceptance boundaries explicit in release and deployment claims.
