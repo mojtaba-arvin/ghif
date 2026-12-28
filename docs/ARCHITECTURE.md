@@ -73,4 +73,4 @@ The local GHif + VoxPipe stack has a real local Faster-Whisper E2E path and CI e
 - Provider-side erasure, off-host backup expiry, measured production RPO/RTO or operational incident response.
 - App Store/Play Store publication or physical-device certification.
 
-Use [ROADmap](ROADMAP.md) for the current dated state and evidence. Keep these acceptance boundaries explicit in release and deployment claims.
+Use [Roadmap](ROADMAP.md) for the current dated state and evidence. Keep these acceptance boundaries explicit in release and deployment claims.
