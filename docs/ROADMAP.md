@@ -1,3 +1,26 @@
+## Live reconciliation — 2026-12-28 (current)
+
+This section supersedes earlier dated status snapshots below. Historical evidence is retained for audit; use this section for the current execution state.
+
+### GHif repository and software state
+
+- Protected default branch: `main` at `46ef443249aff92f8391d740f44ab3e1deca191b`. Before this documentation reconciliation, the complete branch inventory contained only `main` and the open-PR inventory was empty. The sole temporary additional branch now is `docs/issue-306-live-acceptance-reconciliation`, linked to #306 and carrying PR #553; no legacy or unrelated branches remain. After merge, delete this exact ref through Gateway GH-005 using its verified head/default-branch SHAs, then confirm the ref returns 404.
+- Generated pending-work Issue [#287](https://github.com/mojtaba-arvin/ghif/issues/287) was refreshed at `2026-12-28T06:20:18Z`, before PR #553/its temporary branch existed. That pre-PR snapshot reports complete branch/Issue/PR coverage, `active_issues=[]`, `open_pull_requests=[]`, and `unlinked_branches=[]`. It must be refreshed after the documentation PR merges and its branch is removed; never edit this machine-maintained Issue manually.
+- Current open GHif Issues are #1, #306, #310 and generated #287. Previously listed gates #68, #91, #99, #193, #194 and #534 were closed on 2026-12-27. #91 retains its deferred label; closure does not claim a real-provider deployment or credentialed dispatch.
+- The published API/worker images still represent the exact GHif runtime baseline `ca3bac746fd28566b8c4ec94a9407994fe6f8423`. Protected `main` advanced to `46ef443...`; the 11 commits after the runtime baseline contain documentation, agent skills, Bootstrap/branch-policy metadata and repository governance changes, with no runtime source files changed. Do not describe the runtime image baseline as the current `main` SHA.
+- No GHif-owned runtime implementation task is currently identified. Do not create a code branch merely to populate the pending-work index.
+
+### Native iOS acceptance — dependency-ordered state
+
+- The active stacked iOS delivery chain is PR #388 (high-risk push-token parent) → #389 (OTP bridge diagnostics) → #390 (XCTest main-actor isolation) → #391 (Simulator/Xcode) → #392 (verified VoxPipe image) → #393 (CoreSimulator inventory bound) → #398 (pending-upload cleanup hardening). PR #396 is a separate documentation reconciliation PR based directly on iOS `main`, not a parent in this stack. Current #398 head: `455eaf4d4e46b49b9dd41aaa2ea80280de17a4b8`.
+- Exact-head Release Preflight [run #52238070752](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/52238070752), attempt 2, passed all 11 jobs, including both iPhone Simulator XCTest jobs, Swift Core, PostgreSQL 16/17, Terraform, audio analyzer and repository policy.
+- Exact-head Product E2E [run #52238133528](https://github.com/mojtaba-arvin/ios-sim-call-recorder/actions/runs/52238133528), attempt 2, is in progress. Attempt 1 failed before product assertions: integrated backend startup exceeded its 420-second bound; diagnostics show the one-shot `voxpipe-bootstrap` container exited and the VoxPipe PostgreSQL server restarted/recovered after a backend process exited with code 2. Speech WAV generation, OTP-backed upload, transcript projection, app-restart restoration, native iOS product assertions and final acceptance evidence were not reached in that attempt. The container's own bootstrap log was not captured, so the precise cause is not yet established; do not attribute this to GHif application code without further evidence.
+- The iOS workflow pins VoxPipe source `a09d3bb4057e37a967f9daa88f57e1738799418c`; current VoxPipe `main` is `033fcd0f15116cdd164b037ea27331fc7007abb5`, 72 commits ahead. This is a deliberate immutable dependency pin until Consumer API compatibility and exact-head E2E are verified; do not silently move it to latest main.
+- iOS Issue #313 remains a genuine independent human security-review gate for PR #388's final exact diff. The current review inventory has zero submitted reviews; no authorized reviewer other than the PR author is configured or recorded. Automated checks and author self-review cannot substitute. Keep Auto Merge disabled on the high-risk parent and do not bypass the review gate.
+- Keep GHif #306/#310 open until the exact current Product E2E passes OTP, WAV upload, transcript projection, app-restart restoration, sanitized evidence upload/read-back and cleanup, and the independent review is recorded. Do not infer production identity, provider deletion, off-host backup expiry, real-provider dispatch or production RPO/RTO from disposable CI.
+
+---
+
 
 
 ### Bootstrap/Gateway reconciliation and repository cleanup — 2026-12-27
